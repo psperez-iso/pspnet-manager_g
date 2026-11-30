@@ -1,0 +1,83 @@
+name: Validación y Despliegue Estático — PSPnet Manager
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: true
+
+jobs:
+  validate-and-build:
+    name: Typecheck, Tests (Vitest) y Build Estático
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código fuente del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20 en runner efímero (sin instalar nada en el PC del usuario)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Detectar raíz del proyecto e instalar dependencias
+        id: detect
+        run: |
+          if [ -f "package.json" ]; then
+            echo "workdir=." >> "$GITHUB_OUTPUT"
+            npm install
+          elif [ -f "pspnet-manager/package.json" ]; then
+            echo "workdir=pspnet-manager" >> "$GITHUB_OUTPUT"
+            cd pspnet-manager && npm install
+          else
+            echo "No se encontró package.json en la raíz ni en pspnet-manager/"
+            exit 1
+          fi
+
+      - name: Verificación estricta de tipos TypeScript
+        working-directory: ${{ steps.detect.outputs.workdir }}
+        run: npm run typecheck
+
+      - name: Ejecutar batería de pruebas automatizadas (Vitest + IndexedDB simulada)
+        working-directory: ${{ steps.detect.outputs.workdir }}
+        run: npm test
+
+      - name: Compilar aplicación estática autónoma (dist/)
+        working-directory: ${{ steps.detect.outputs.workdir }}
+        run: npm run build
+
+      - name: Guardar paquete estático compilado como artefacto descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: pspnet-manager-web-estatica
+          path: ${{ steps.detect.outputs.workdir }}/dist
+          retention-days: 14
+
+      - name: Preparar artefacto para GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Subir artefacto a GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.detect.outputs.workdir }}/dist
+
+  deploy:
+    name: Publicar en GitHub Pages
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Desplegar web estática en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

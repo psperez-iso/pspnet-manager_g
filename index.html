@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="PSPnet Manager — Gestión local de inventario y redes de instalaciones renovables" />
+    <link rel="icon" type="image/svg+xml" href="./icons/pspnet-logo.svg" />
+    <title>PSPnet Manager — Esquemas e Inventario de Red</title>
+    <script>
+      // Sincronización temprana del tema visual local para evitar parpadeo al recargar
+      (function () {
+        try {
+          var cachedTheme = localStorage.getItem('pspnet-theme-cache');
+          if (cachedTheme === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 dark:bg-[#0b1116] dark:text-slate-100 antialiased selection:bg-emerald-500/30">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

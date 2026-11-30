@@ -1,0 +1,289 @@
+import type {
+  ConnectionMediumType,
+  ConnectionValidationState,
+  DeviceRole,
+  GroupType,
+  InstallationType,
+  InterfaceKind,
+  IpCategory,
+  ValidationStatus,
+} from './catalogs';
+
+export interface Installation {
+  id: string;
+  name: string;
+  code?: string;
+  type: InstallationType;
+  location: string;
+  status: ValidationStatus;
+  activeValidatedVersionId?: string;
+  customFields: Record<string, string>;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Group {
+  id: string;
+  installationId: string;
+  parentId?: string;
+  name: string;
+  type: GroupType;
+  collapsed: boolean;
+  hidden: boolean;
+  sortOrder: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Los nombres de dispositivos NO son únicos (p. ej. múltiples 'SWITCH', 'Reserva' o 'RTU Meters'
+ * en un mismo parque o armario). La identidad recae exclusivamente en `id` (UUID).
+ */
+export interface Device {
+  id: string;
+  installationId: string;
+  groupId?: string;
+  parentDeviceId?: string;
+  name: string;
+  role: DeviceRole;
+  vendor: string;
+  model?: string;
+  serialNumber?: string;
+  isHidden: boolean;
+  isVirtual: boolean;
+  incomingPorts?: string;
+  outgoingPorts?: string;
+  externalAccess?: boolean;
+  customFields: Record<string, string>;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NetworkInterface {
+  id: string;
+  deviceId: string;
+  installationId: string;
+  name: string;
+  kind: InterfaceKind;
+  portNumber?: number;
+  portLabel?: string;
+  vlanMode?: 'access' | 'trunk' | 'hybrid';
+  nativeVlanId?: number;
+  allowedVlans?: number[];
+  protocolLabel?: string;
+  hidden: boolean;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Network {
+  id: string;
+  installationId: string;
+  name: string;
+  subsystem?: string;
+  cidr: string;
+  networkInt: number;
+  broadcastInt: number;
+  prefixLength: number;
+  defaultGateway?: string;
+  rangeStart?: string;
+  rangeEnd?: string;
+  vlanId?: number;
+  vlanTag?: string;
+  zoneOrVrf?: string;
+  colorOverride?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpAddress {
+  id: string;
+  installationId: string;
+  deviceId: string;
+  interfaceId?: string;
+  linkedLocalIpId?: string;
+  category: IpCategory;
+  vrfScope?: string;
+  address: string;
+  ipInt: number;
+  prefixLength: number;
+  gateway?: string;
+  networkId?: string;
+  vlanId?: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Connection {
+  id: string;
+  installationId: string;
+  sourceDeviceId: string;
+  sourceInterfaceId?: string;
+  sourcePortLabel?: string;
+  targetDeviceId: string;
+  targetInterfaceId?: string;
+  targetPortLabel?: string;
+  mediumType: ConnectionMediumType;
+  protocolLabel?: string;
+  validationState: ConnectionValidationState;
+  label?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NodeLayoutEntry {
+  entityId: string;
+  entityKind: 'device' | 'group' | 'bus' | 'cloud';
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  hidden?: boolean;
+}
+
+export interface BusSegmentVisual {
+  id: string;
+  networkId?: string;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+}
+
+export interface EdgeLayoutEntry {
+  connectionId: string;
+  waypoints?: Array<{ x: number; y: number }>;
+}
+
+export interface Diagram {
+  id: string;
+  installationId: string;
+  name: string;
+  isPrimary: boolean;
+  viewport: { x: number; y: number; zoom: number };
+  nodeLayouts: Record<string, NodeLayoutEntry>;
+  busSegments: BusSegmentVisual[];
+  edgeLayouts: Record<string, EdgeLayoutEntry>;
+  auxTableConfig: {
+    visible: boolean;
+    x: number;
+    y: number;
+    columns: string[];
+  };
+  layerFlags: {
+    showVlans: boolean;
+    showInterfaces: boolean;
+    showSuggestedLinks: boolean;
+    showNatIps: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ValidationVersion {
+  id: string;
+  installationId: string;
+  versionNumber: number;
+  status: ValidationStatus;
+  createdAt: string;
+  summary: string;
+  snapshot: Record<string, unknown>;
+}
+
+export interface ImportTemplate {
+  id: string;
+  name: string;
+  version: string;
+  isBuiltIn: boolean;
+  isActive: boolean;
+  headerRowHint?: number;
+  sheetRules: Record<string, unknown>;
+  columnMappings: Record<string, string>;
+  learnedAliases: Array<{
+    columnHeader: string;
+    targetField: string;
+    requiresConfirmation: boolean;
+  }>;
+  updatedAt: string;
+}
+
+export interface DiagnosticCheckItem {
+  id: string;
+  order: number;
+  title: string;
+  rationale: string;
+  status: 'pending' | 'ok' | 'failed' | 'not_applicable';
+  notes: string;
+}
+
+export interface DiagnosticSession {
+  id: string;
+  installationId: string;
+  deviceId?: string;
+  symptom: string;
+  checks: DiagnosticCheckItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ChangeEntityType =
+  | 'installation'
+  | 'group'
+  | 'device'
+  | 'interface'
+  | 'network'
+  | 'ipAddress'
+  | 'connection'
+  | 'diagram'
+  | 'validationVersion'
+  | 'importTemplate'
+  | 'settings'
+  | 'system';
+
+export interface ChangeLogEntry {
+  id: string;
+  timestamp: string;
+  installationId?: string;
+  operation: 'create' | 'update' | 'delete' | 'system' | 'restore';
+  entityType: ChangeEntityType;
+  entityId: string;
+  summary: string;
+}
+
+export interface SubnetColorRule {
+  id: string;
+  cidr: string;
+  label: string;
+  colorHex: string;
+  enabled: boolean;
+}
+
+export type ThemeMode = 'dark' | 'light';
+
+export interface AppSettings {
+  id: 'global';
+  schemaVersion: number;
+  appVersion: string;
+  theme: ThemeMode;
+  hoverDelayMs: number;
+  subnetColorRules: SubnetColorRule[];
+  lastBackupAt?: string;
+  persistentStorageGranted?: boolean;
+  initializedAt: string;
+  updatedAt: string;
+}
+
+export interface MigrationHistoryEntry {
+  version: number;
+  description: string;
+  appVersion: string;
+  appliedAt: string;
+}

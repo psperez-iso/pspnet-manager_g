@@ -1,0 +1,34 @@
+# Dependencias
+node_modules/
+.pnp
+.pnp.js
+
+# Compilación
+dist/
+dist-ssr/
+*.local
+
+# Entorno y secretos (NUNCA subir secretos ni datos reales)
+.env
+.env.*
+!.env.example
+
+# Datos reales de usuario y copias de seguridad (PROHIBIDO subir a GitHub)
+*.xlsx
+*.xls
+*.csv
+PSPnet_Backup_*.json
+PSPnet_PreRestore_*.json
+backups/
+datos_reales/
+
+# Logs y editores
+logs
+*.log
+npm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+coverage/
