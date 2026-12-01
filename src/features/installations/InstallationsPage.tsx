@@ -397,8 +397,16 @@ export const InstallationsPage: React.FC = () => {
                       {/* Acciones */}
                       <div className="flex flex-wrap items-center gap-2 self-end lg:self-start">
                         <Link
-                          to={`/inventario?installationId=${encodeURIComponent(inst.id)}`}
+                          to={`/esquemas?installationId=${encodeURIComponent(inst.id)}`}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                        >
+                          <Network className="h-3.5 w-3.5" />
+                          <span>Esquema</span>
+                        </Link>
+
+                        <Link
+                          to={`/inventario?installationId=${encodeURIComponent(inst.id)}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-500/20 dark:text-sky-300"
                         >
                           <Server className="h-3.5 w-3.5" />
                           <span>Inventario</span>

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  CONNECTION_MEDIA,
+  CONNECTION_STATES,
   DEVICE_ROLES,
   GROUP_TYPES,
   INSTALLATION_TYPES,
@@ -259,3 +261,36 @@ export const updatePreferencesSchema = z.object({
     .max(3000, 'El retardo máximo es de 3000 ms.')
     .optional(),
 });
+
+export const createConnectionInputSchema = z
+  .object({
+    installationId: z.string().min(1, 'La instalación es obligatoria.'),
+    sourceDeviceId: z.string().min(1, 'El dispositivo origen es obligatorio.'),
+    sourceInterfaceId: optionalCleanString,
+    sourcePortLabel: optionalCleanString,
+    targetDeviceId: z.string().min(1, 'El dispositivo destino es obligatorio.'),
+    targetInterfaceId: optionalCleanString,
+    targetPortLabel: optionalCleanString,
+    mediumType: z.enum(CONNECTION_MEDIA).optional().default('ethernet'),
+    protocolLabel: optionalCleanString,
+    validationState: z.enum(CONNECTION_STATES).optional().default('confirmed'),
+    label: optionalCleanString,
+    notes: z
+      .string()
+      .optional()
+      .transform((v) => sanitizeMultilineText(v)),
+  })
+  .refine(
+    (data) =>
+      data.sourceDeviceId !== data.targetDeviceId ||
+      (data.sourceInterfaceId !== undefined &&
+        data.targetInterfaceId !== undefined &&
+        data.sourceInterfaceId !== data.targetInterfaceId),
+    {
+      message:
+        'No se puede enlazar un dispositivo consigo mismo salvo entre dos interfaces distintas.',
+      path: ['targetDeviceId'],
+    }
+  );
+
+export type CreateConnectionInput = z.input<typeof createConnectionInputSchema>;

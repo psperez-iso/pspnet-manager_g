@@ -179,3 +179,18 @@ export const IP_CATEGORY_LABELS: Record<IpCategory, string> = {
   tso_telecontrol: 'IP Telecontrol (TSO / LCR)',
   management: 'IP de gestión (OOB / iRMC)',
 };
+
+export const CONNECTION_STATE_LABELS: Record<ConnectionValidationState, string> = {
+  confirmed: 'Confirmado',
+  suggested: 'Sugerido (requiere confirmación)',
+  pending_validation: 'Pendiente de validar',
+};
+
+export const CONNECTION_MEDIUM_LABELS: Record<ConnectionMediumType, string> = {
+  ethernet: 'Cobre Ethernet (RJ45)',
+  fiber: 'Fibra óptica',
+  serial: 'Enlace serie (RS-485 / RS-232 / DLMS)',
+  wireless_vsat: 'Radio / Satélite VSAT',
+  logical: 'Enlace lógico / Túnel / Virtual',
+  lan_bus: 'Conexión a segmento / Bus VLAN',
+};
