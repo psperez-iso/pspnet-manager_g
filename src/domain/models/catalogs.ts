@@ -153,3 +153,29 @@ export const CONNECTION_MEDIA = [
 ] as const;
 
 export type ConnectionMediumType = (typeof CONNECTION_MEDIA)[number];
+
+export const INTERFACE_KIND_LABELS: Record<InterfaceKind, string> = {
+  physical: 'Física (Ethernet / Fibra)',
+  virtual_svi: 'Virtual / VLAN (SVI / Loopback)',
+  subinterface: 'Subinterfaz (802.1Q)',
+  management: 'Puerto dedicado de gestión (iRMC/MGMT)',
+  serial: 'Serie (RS-485 / RS-232 / DLMS)',
+  wireless_vsat: 'Inalámbrica / Satélite VSAT',
+};
+
+export const VLAN_MODES = ['access', 'trunk', 'hybrid'] as const;
+export type VlanMode = (typeof VLAN_MODES)[number];
+
+export const VLAN_MODE_LABELS: Record<VlanMode, string> = {
+  access: 'Access (sin etiquetar)',
+  trunk: 'Trunk (etiquetado 802.1Q)',
+  hybrid: 'Híbrido (nativa + etiquetadas)',
+};
+
+export const IP_CATEGORY_LABELS: Record<IpCategory, string> = {
+  local: 'IP local de planta',
+  additional: 'IP secundaria / adicional',
+  nat_corporate: 'IP corporativa / NAT (EXP)',
+  tso_telecontrol: 'IP Telecontrol (TSO / LCR)',
+  management: 'IP de gestión (OOB / iRMC)',
+};

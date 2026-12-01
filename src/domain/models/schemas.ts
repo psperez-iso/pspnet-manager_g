@@ -3,8 +3,16 @@ import {
   DEVICE_ROLES,
   GROUP_TYPES,
   INSTALLATION_TYPES,
+  INTERFACE_KINDS,
+  IP_CATEGORIES,
   VALIDATION_STATUSES,
+  VLAN_MODES,
 } from './catalogs';
+import {
+  isValidIpv4,
+  parseCidr,
+  parsePrefixOrMask,
+} from '../ipv4/ipv4Engine';
 import {
   sanitizeCustomFields,
   sanitizeMultilineText,
@@ -68,10 +76,6 @@ export const createGroupInputSchema = z.object({
 
 export type CreateGroupInput = z.input<typeof createGroupInputSchema>;
 
-/**
- * Validación de alta/edición de dispositivo.
- * No impone unicidad al nombre (`name`), permitiendo múltiples equipos homónimos.
- */
 export const createDeviceInputSchema = z.object({
   installationId: z.string().min(1, 'Debes seleccionar una instalación.'),
   groupId: optionalCleanString,
@@ -101,6 +105,150 @@ export const createDeviceInputSchema = z.object({
 });
 
 export type CreateDeviceInput = z.input<typeof createDeviceInputSchema>;
+
+export const vlanNumberOptionalSchema = z
+  .union([z.number(), z.string(), z.undefined()])
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (typeof val === 'number') {
+      return Number.isNaN(val) ? undefined : val;
+    }
+    const clean = sanitizeText(val);
+    if (!clean) return undefined;
+    const n = Number(clean);
+    return Number.isInteger(n) ? n : Number.NaN;
+  })
+  .refine(
+    (v) => v === undefined || (Number.isInteger(v) && v >= 1 && v <= 4094),
+    'El ID de VLAN debe ser un número entero entre 1 y 4094.'
+  );
+
+export const createInterfaceInputSchema = z.object({
+  deviceId: z.string().min(1, 'El dispositivo es obligatorio.'),
+  name: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => v.length >= 1, 'El nombre de la interfaz es obligatorio (ej. ETH1, VLAN208, iRMC).')
+    .refine((v) => v.length <= 60, 'El nombre de la interfaz no puede superar 60 caracteres.'),
+  kind: z.enum(INTERFACE_KINDS).optional().default('physical'),
+  portNumber: z
+    .union([z.number(), z.string(), z.undefined()])
+    .transform((val) => {
+      if (val === undefined) return undefined;
+      if (typeof val === 'number') return Number.isNaN(val) ? undefined : val;
+      const clean = sanitizeText(val);
+      if (!clean) return undefined;
+      return Number(clean);
+    })
+    .refine(
+      (v) => v === undefined || (Number.isInteger(v) && v >= 0 && v <= 512),
+      'El número de puerto debe ser un entero entre 0 y 512.'
+    ),
+  portLabel: optionalCleanString,
+  vlanMode: z.enum(VLAN_MODES).optional(),
+  nativeVlanId: vlanNumberOptionalSchema,
+  allowedVlans: z
+    .array(z.number().int().min(1).max(4094))
+    .optional(),
+  protocolLabel: optionalCleanString,
+  hidden: z.boolean().optional().default(false),
+  notes: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeMultilineText(v)),
+});
+
+export type CreateInterfaceInput = z.input<typeof createInterfaceInputSchema>;
+
+export const createNetworkInputSchema = z.object({
+  installationId: z.string().min(1, 'La instalación es obligatoria.'),
+  name: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => v.length >= 1, 'El nombre de la red es obligatorio (ej. LAN_SC_ALJ).')
+    .refine((v) => v.length <= 100, 'El nombre de la red no puede superar 100 caracteres.'),
+  subsystem: optionalCleanString,
+  cidr: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => parseCidr(v) !== null, 'Introduce un rango CIDR IPv4 válido (ej. 172.16.208.0/24).'),
+  defaultGateway: optionalCleanString.refine(
+    (v) => v === undefined || isValidIpv4(v),
+    'El gateway por defecto debe ser una dirección IPv4 válida.'
+  ),
+  rangeStart: optionalCleanString.refine(
+    (v) => v === undefined || isValidIpv4(v),
+    'El inicio de rango debe ser una dirección IPv4 válida.'
+  ),
+  rangeEnd: optionalCleanString.refine(
+    (v) => v === undefined || isValidIpv4(v),
+    'El fin de rango debe ser una dirección IPv4 válida.'
+  ),
+  vlanId: vlanNumberOptionalSchema,
+  vlanTag: optionalCleanString,
+  zoneOrVrf: optionalCleanString,
+  colorOverride: optionalCleanString.refine(
+    (v) => v === undefined || /^#[0-9a-fA-F]{6}$/.test(v),
+    'El color debe estar en formato hexadecimal #RRGGBB.'
+  ),
+  notes: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeMultilineText(v)),
+});
+
+export type CreateNetworkInput = z.input<typeof createNetworkInputSchema>;
+
+export const createIpAddressInputSchema = z.object({
+  deviceId: z.string().min(1, 'El dispositivo es obligatorio.'),
+  interfaceId: optionalCleanString,
+  linkedLocalIpId: optionalCleanString,
+  category: z.enum(IP_CATEGORIES).optional().default('local'),
+  vrfScope: optionalCleanString,
+  address: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => isValidIpv4(v), 'Introduce una dirección IPv4 válida (ej. 172.16.208.11).'),
+  prefixOrMask: z
+    .union([z.number(), z.string()])
+    .transform((val) => parsePrefixOrMask(val))
+    .refine(
+      (v): v is number => v !== null,
+      'Introduce un prefijo (/0 a /32) o una máscara decimal válida (ej. /24 o 255.255.255.0).'
+    ),
+  gateway: optionalCleanString.refine(
+    (v) => v === undefined || isValidIpv4(v),
+    'El gateway debe ser una dirección IPv4 válida.'
+  ),
+  networkId: optionalCleanString,
+  vlanId: vlanNumberOptionalSchema,
+  notes: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeMultilineText(v)),
+});
+
+export type CreateIpAddressInput = z.input<typeof createIpAddressInputSchema>;
+
+export const subnetColorRuleSchema = z.object({
+  id: z.string().min(1),
+  cidr: z
+    .string()
+    .transform((v) => {
+      const spec = parseCidr(v);
+      return spec ? spec.canonicalCidr : sanitizeText(v);
+    })
+    .refine((v) => parseCidr(v) !== null, 'El rango CIDR de la regla de color no es válido.'),
+  label: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => v.length >= 1, 'La etiqueta de la regla de color es obligatoria.'),
+  colorHex: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => /^#[0-9a-fA-F]{6}$/.test(v), 'El color debe tener formato #RRGGBB.'),
+  enabled: z.boolean(),
+});
 
 export const updatePreferencesSchema = z.object({
   theme: z.enum(['dark', 'light']).optional(),

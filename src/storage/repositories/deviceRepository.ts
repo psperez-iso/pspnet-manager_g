@@ -17,13 +17,32 @@ import {
 import { db, type PSPnetDatabase } from '../db';
 import { markPendingReviewIfValidated } from './versioningHelper';
 
+import {
+  evaluateIpCoherence,
+  resolveNetworkColor,
+} from '../../domain/ipv4/ipv4Engine';
+import type { IpCategory } from '../../domain/models/catalogs';
+
 export interface DeviceSearchFilters {
   installationId?: string | 'all';
   query?: string;
   role?: DeviceRole | 'all';
   groupId?: string | 'all' | 'unassigned';
   vendor?: string | 'all';
+  networkId?: string | 'all';
   visibility?: 'visible_only' | 'all' | 'hidden_only';
+}
+
+export interface DeviceIpBadgeInfo {
+  id: string;
+  cidrDisplay: string;
+  category: IpCategory;
+  vrfScope?: string;
+  vlanId?: number;
+  interfaceName?: string;
+  colorHex: string;
+  hasWarningOrError: boolean;
+  issueTooltip?: string;
 }
 
 export interface DeviceListItem {
@@ -33,6 +52,7 @@ export interface DeviceListItem {
   parentDeviceName?: string;
   childDevicesCount: number;
   ipSummaries: string[];
+  ipBadges: DeviceIpBadgeInfo[];
   interfacesCount: number;
   duplicateNameCount: number;
 }
@@ -95,24 +115,32 @@ export class DeviceRepository {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
   }
 
-  /**
-   * Búsqueda y filtrado reactivo de inventario con soporte de homónimos, jerarquía y campos ampliables.
-   */
   async search(filters: DeviceSearchFilters = {}): Promise<DeviceListItem[]> {
-    const [installations, groups, allDevices, allIps, allInterfaces] =
-      await Promise.all([
-        this.database.installations.toArray(),
-        this.database.groups.toArray(),
-        this.database.devices.toArray(),
-        this.database.ipAddresses.toArray(),
-        this.database.interfaces.toArray(),
-      ]);
+    const [
+      installations,
+      groups,
+      allDevices,
+      allIps,
+      allInterfaces,
+      allNetworks,
+      settings,
+    ] = await Promise.all([
+      this.database.installations.toArray(),
+      this.database.groups.toArray(),
+      this.database.devices.toArray(),
+      this.database.ipAddresses.toArray(),
+      this.database.interfaces.toArray(),
+      this.database.networks.toArray(),
+      this.database.appSettings.get('global'),
+    ]);
 
     const installationMap = new Map(installations.map((i) => [i.id, i.name]));
     const groupMap = new Map(groups.map((g) => [g.id, g.name]));
     const deviceMap = new Map(allDevices.map((d) => [d.id, d]));
+    const ifaceMap = new Map(allInterfaces.map((i) => [i.id, i]));
+    const netMap = new Map(allNetworks.map((n) => [n.id, n]));
+    const colorRules = settings?.subnetColorRules ?? [];
 
-    // Conteo de hijos y nombres repetidos dentro de cada instalación
     const childrenCountMap = new Map<string, number>();
     const nameFrequencyByInst = new Map<string, number>();
 
@@ -130,25 +158,81 @@ export class DeviceRepository {
       );
     }
 
-    const ipsByDevice = new Map<string, string[]>();
+    const ipFreqByInst = new Map<string, number>();
     for (const ip of allIps) {
+      const k = `${ip.installationId}::${ip.address}`;
+      ipFreqByInst.set(k, (ipFreqByInst.get(k) ?? 0) + 1);
+    }
+
+    const ipsByDevice = new Map<string, string[]>();
+    const badgesByDevice = new Map<string, DeviceIpBadgeInfo[]>();
+    const networkIdsByDevice = new Set<string>();
+
+    for (const ip of allIps) {
+      const cidrDisplay = `${ip.address}/${ip.prefixLength}`;
       const list = ipsByDevice.get(ip.deviceId) ?? [];
-      list.push(`${ip.address}/${ip.prefixLength}`);
+      list.push(cidrDisplay);
       ipsByDevice.set(ip.deviceId, list);
+
+      if (ip.networkId) {
+        networkIdsByDevice.add(`${ip.deviceId}::${ip.networkId}`);
+      }
+
+      const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
+      const iface = ip.interfaceId ? ifaceMap.get(ip.interfaceId) : undefined;
+      const dupCount = ipFreqByInst.get(`${ip.installationId}::${ip.address}`) ?? 1;
+      const issues = evaluateIpCoherence({
+        address: ip.address,
+        prefixLength: ip.prefixLength,
+        gateway: ip.gateway,
+        associatedNetworkCidr: assocNet?.cidr,
+        associatedNetworkVlan: assocNet?.vlanId,
+        ipVlanId: ip.vlanId,
+      });
+
+      const messages = issues.map((i) => i.message);
+      if (dupCount > 1) {
+        messages.unshift(
+          `IP duplicada (${dupCount} asignaciones en la instalación).`
+        );
+      }
+
+      const colorHex = assocNet
+        ? resolveNetworkColor(assocNet.cidr, colorRules, assocNet.colorOverride)
+        : resolveNetworkColor(ip.address, colorRules);
+
+      const badgeList = badgesByDevice.get(ip.deviceId) ?? [];
+      badgeList.push({
+        id: ip.id,
+        cidrDisplay,
+        category: ip.category,
+        vrfScope: ip.vrfScope,
+        vlanId: ip.vlanId ?? assocNet?.vlanId,
+        interfaceName: iface?.name,
+        colorHex,
+        hasWarningOrError: messages.length > 0,
+        issueTooltip: messages.length > 0 ? messages.join(' ') : undefined,
+      });
+      badgesByDevice.set(ip.deviceId, badgeList);
     }
 
     const ifacesCountByDevice = new Map<string, number>();
+    const ifaceTextByDevice = new Map<string, string[]>();
     for (const iface of allInterfaces) {
       ifacesCountByDevice.set(
         iface.deviceId,
         (ifacesCountByDevice.get(iface.deviceId) ?? 0) + 1
       );
+      const tList = ifaceTextByDevice.get(iface.deviceId) ?? [];
+      tList.push(`${iface.name} ${iface.protocolLabel ?? ''}`);
+      ifaceTextByDevice.set(iface.deviceId, tList);
     }
 
     const instFilter = filters.installationId ?? 'all';
     const roleFilter = filters.role ?? 'all';
     const groupFilter = filters.groupId ?? 'all';
     const vendorFilter = filters.vendor ?? 'all';
+    const netFilter = filters.networkId ?? 'all';
     const visibility = filters.visibility ?? 'visible_only';
     const q = normalizeForSearch(filters.query);
 
@@ -170,6 +254,13 @@ export class DeviceRepository {
         continue;
       }
 
+      if (
+        netFilter !== 'all' &&
+        !networkIdsByDevice.has(`${dev.id}::${netFilter}`)
+      ) {
+        continue;
+      }
+
       const installationName =
         installationMap.get(dev.installationId) ?? 'Instalación desconocida';
       const groupName = dev.groupId ? groupMap.get(dev.groupId) : undefined;
@@ -177,11 +268,17 @@ export class DeviceRepository {
         ? deviceMap.get(dev.parentDeviceId)?.name
         : undefined;
       const ipSummaries = ipsByDevice.get(dev.id) ?? [];
+      const ipBadges = badgesByDevice.get(dev.id) ?? [];
 
       if (q) {
         const customText = Object.entries(dev.customFields)
           .map(([k, v]) => `${k} ${v}`)
           .join(' ');
+        const vlanTokens = ipBadges
+          .map((b) => (b.vlanId ? `vlan${b.vlanId} vlan ${b.vlanId}` : ''))
+          .join(' ');
+        const ifaceTokens = (ifaceTextByDevice.get(dev.id) ?? []).join(' ');
+
         const searchable = normalizeForSearch(
           [
             dev.name,
@@ -195,6 +292,8 @@ export class DeviceRepository {
             dev.notes,
             customText,
             ipSummaries.join(' '),
+            vlanTokens,
+            ifaceTokens,
             dev.id,
           ].join(' ')
         );
@@ -212,6 +311,7 @@ export class DeviceRepository {
         parentDeviceName,
         childDevicesCount: childrenCountMap.get(dev.id) ?? 0,
         ipSummaries,
+        ipBadges,
         interfacesCount: ifacesCountByDevice.get(dev.id) ?? 0,
         duplicateNameCount: nameFrequencyByInst.get(normNameKey) ?? 1,
       });

@@ -1,5 +1,15 @@
-import type { AppSettings, MigrationHistoryEntry, ThemeMode } from '../../domain/models/entities';
-import { updatePreferencesSchema } from '../../domain/models/schemas';
+import { z } from 'zod';
+import type {
+  AppSettings,
+  MigrationHistoryEntry,
+  SubnetColorRule,
+  ThemeMode,
+} from '../../domain/models/entities';
+import { DEFAULT_SUBNET_COLOR_RULES } from '../../domain/models/defaults';
+import {
+  subnetColorRuleSchema,
+  updatePreferencesSchema,
+} from '../../domain/models/schemas';
 import { generateId, nowIso } from '../../utils/id';
 import { db, initializeDatabase, type PSPnetDatabase } from '../db';
 
@@ -63,6 +73,43 @@ export class SettingsRepository {
     }
 
     return updated;
+  }
+
+  async updateSubnetColorRules(rules: SubnetColorRule[]): Promise<AppSettings> {
+    this.database.assertWritable();
+    const validatedRules = z.array(subnetColorRuleSchema).parse(rules);
+
+    let updated!: AppSettings;
+    await this.database.transaction(
+      'rw',
+      [this.database.appSettings, this.database.changeLogs],
+      async () => {
+        const current = await this.getSettings();
+        const now = nowIso();
+        updated = {
+          ...current,
+          subnetColorRules: validatedRules,
+          updatedAt: now,
+        };
+        await this.database.appSettings.put(updated);
+        await this.database.changeLogs.add({
+          id: generateId(),
+          timestamp: now,
+          operation: 'update',
+          entityType: 'settings',
+          entityId: 'global',
+          summary: `Actualización de reglas globales de color por subred CIDR (${validatedRules.length} reglas).`,
+        });
+      }
+    );
+
+    return updated;
+  }
+
+  async resetSubnetColorRules(): Promise<AppSettings> {
+    return this.updateSubnetColorRules(
+      DEFAULT_SUBNET_COLOR_RULES.map((r) => ({ ...r }))
+    );
   }
 
   async markPersistentStorage(granted: boolean): Promise<AppSettings> {

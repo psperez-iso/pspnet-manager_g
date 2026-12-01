@@ -8,18 +8,18 @@ Aplicación web **local-first**, individual y estática en español para gestion
 - **100 % local en el navegador:** Toda tu información de trabajo se almacena únicamente en **IndexedDB** (`PSPnetManagerDB`) de tu navegador Chrome o Edge.
 - **Sin servidor ni nube de datos:** GitHub aloja únicamente el código fuente estático y compila el frontal mediante GitHub Actions. Tus datos de instalaciones, IPs y esquemas **jamás** se suben a GitHub ni a ningún servidor externo.
 
-## Estado actual: Fase 2 completada (v0.2.0)
+## Estado actual: Fase 3 completada (v0.3.0)
 
-Incluye todo lo validado en la Fase 1 más:
-- **Instalaciones completas:** Alta, edición completa en ficha modal, baja en cascada con confirmación, búsqueda/filtros por tipo y estado documental, **campos ampliables personalizados**, vista rápida de dispositivos/ubicaciones/IPs y degradación automática segura de `Validado` a `Pendiente de revisión` conservando snapshot previo.
-- **Ubicaciones, armarios y agrupaciones (`groups`):** Gestión jerárquica (`Subestación SET ▸ Armario SCADA`, `CT`, `PB`, `Power Station`, `Nube`), prevención de ciclos, ocultación y borrado seguro sin eliminar los dispositivos contenidos.
-- **Inventario completo de dispositivos (`devices`):** CRUD manual prioritario con **UUIDs internos estables**, **nombres repetidos permitidos** (con indicador de homónimos y acción rápida de **Duplicar**), jerarquía de chasis/virtualización (`parentDeviceId` sin ciclos), campos ampliables personalizados, **ocultar/mostrar sin borrar** y filtrado multicriterio instantáneo.
-- **Conservación total de datos de Fase 1:** Mantiene `CURRENT_SCHEMA_VERSION = 1`, por lo que al actualizar en GitHub Pages conservarás todas las instalaciones y preferencias que ya hubieras creado en tu navegador.
+Incluye las Fases 1 y 2 completas más:
+- **Motor matemático IPv4/CIDR (`ipv4Engine.ts`):** Conversión bidireccional máscara decimal ↔ prefijo (`/0..32`), rechazo de máscaras discontinuas, normalización CIDR canónica, validación de gateway/rango/broadcast y resolución de color por prefijo más específico (*longest-prefix match*).
+- **Redes CIDR y VLANs (`NetworksManagerPanel`):** Gestión por instalación de subredes con vista previa instantánea de máscara, broadcast y hosts útiles, VLAN ID/tag, zona/VRF (`PLANT`, `EXP`, `TSO`) y color propio opcional.
+- **Interfaces físicas, virtuales y serie (`DeviceAddressingModal`):** Soporte de bocas Ethernet/fibra, interfaces virtuales `SVI`, subinterfaces `802.1Q`, gestión dedicada (`iRMC`), serie (`DLMS`/Modbus) y VSAT, con generador rápido en lote (`ETH1…ETHn`), ocultación individual y borrado seguro sin eliminar IPs.
+- **Direccionamiento IPv4 múltiple y NAT:** Distinción clara entre IP local, adicional, corporativa NAT (`EXP`), telecontrol (`TSO`) con vínculo explícito a la IP local traducida e IP de gestión, sin inventar interfaces físicas ni bloquear colisiones reales de Excel (marcadas con alerta visual en inventario y Dashboard).
+- **Reglas globales de color editables en Administración:** Edición, adición y restauración de reglas CIDR iniciales (`192.168.0.0/16` amarillo, `10.205.0.0/16` verde, `10.61.0.0/16` azul) propagadas en vivo.
 
-## Cómo actualizar a la Fase 2 desde tu navegador (1 minuto)
+## Cómo actualizar a la Fase 3 desde tu navegador (1 minuto)
 
-1. Descomprime `pspnet-manager-fase2-web.zip` en una carpeta temporal de Windows.
-2. En tu repositorio de GitHub (`github.com`), pulsa **Add file → Upload files** (o usa `github.dev` si lo prefieres).
-3. Entra en la carpeta descomprimida `pspnet-manager`, selecciona su contenido interior y **arrástralo** al recuadro de subida de GitHub.
-4. Pulsa el botón verde **Commit changes**.
-5. Espera ~1 minuto a que termine en verde la pestaña **Actions** y recarga tu enlace de GitHub Pages (`Ctrl + F5`).
+1. Descomprime `pspnet-manager-fase3-web.zip` en una carpeta temporal de Windows.
+2. En la raíz de tu repositorio de GitHub (`github.com`), pulsa **Add file → Upload files**.
+3. Entra en la carpeta descomprimida `pspnet-manager`, selecciona todo su contenido interior y **arrástralo** al recuadro de subida de GitHub.
+4. Pulsa el botón verde **Commit changes**, espera ~1 minuto a que la pestaña **Actions** marque todo en verde y recarga tu enlace de GitHub Pages (`Ctrl + F5`).

@@ -2,10 +2,13 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  AlertTriangle,
+  Cable,
   Copy,
   Eye,
   EyeOff,
   FolderTree,
+  Network as NetworkIcon,
   Pencil,
   Plus,
   Search,
@@ -16,18 +19,23 @@ import {
 import {
   DEVICE_ROLES,
   DEVICE_ROLE_LABELS,
+  IP_CATEGORY_LABELS,
   type DeviceRole,
 } from '../../domain/models/catalogs';
 import type { Device } from '../../domain/models/entities';
 import { installationRepository } from '../../storage/repositories/installationRepository';
 import { groupRepository } from '../../storage/repositories/groupRepository';
+import { networkRepository } from '../../storage/repositories/networkRepository';
 import {
   deviceRepository,
   type DeviceSearchFilters,
 } from '../../storage/repositories/deviceRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { StatusBadge } from '../../components/ui/StatusBadge';
 import { GroupsManagerPanel } from './GroupsManagerPanel';
+import { NetworksManagerPanel } from './NetworksManagerPanel';
 import { DeviceFormModal } from './DeviceFormModal';
+import { DeviceAddressingModal } from './DeviceAddressingModal';
 import { useAppContext } from '../../app/AppContext';
 
 export const InventoryPage: React.FC = () => {
@@ -39,13 +47,16 @@ export const InventoryPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<DeviceRole | 'all'>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
+  const [networkFilter, setNetworkFilter] = useState<string>('all');
   const [vendorFilter, setVendorFilter] = useState<string>('all');
   const [visibility, setVisibility] =
     useState<NonNullable<DeviceSearchFilters['visibility']>>('visible_only');
 
   const [showGroupsPanel, setShowGroupsPanel] = useState(false);
+  const [showNetworksPanel, setShowNetworksPanel] = useState(false);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
+  const [addressingDevice, setAddressingDevice] = useState<Device | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -70,6 +81,15 @@ export const InventoryPage: React.FC = () => {
     []
   );
 
+  const networksForFilter = useLiveQuery(
+    () =>
+      selectedInstallationId !== 'all'
+        ? networkRepository.listByInstallation(selectedInstallationId)
+        : Promise.resolve([]),
+    [selectedInstallationId],
+    []
+  );
+
   const distinctVendors = useLiveQuery(
     () =>
       deviceRepository.listDistinctVendors(
@@ -86,6 +106,7 @@ export const InventoryPage: React.FC = () => {
         query,
         role: roleFilter,
         groupId: groupFilter,
+        networkId: networkFilter,
         vendor: vendorFilter,
         visibility,
       }),
@@ -94,6 +115,7 @@ export const InventoryPage: React.FC = () => {
       query,
       roleFilter,
       groupFilter,
+      networkFilter,
       vendorFilter,
       visibility,
     ],
@@ -102,12 +124,23 @@ export const InventoryPage: React.FC = () => {
 
   const handleSelectInstallation = (nextId: string) => {
     setGroupFilter('all');
+    setNetworkFilter('all');
     if (nextId === 'all') {
       setSearchParams({});
       setShowGroupsPanel(false);
+      setShowNetworksPanel(false);
     } else {
       setSearchParams({ installationId: nextId });
     }
+  };
+
+  const ensureSingleInstallationSelected = (): boolean => {
+    if (selectedInstallation) return true;
+    if (installations[0]) {
+      handleSelectInstallation(installations[0].id);
+      return true;
+    }
+    return false;
   };
 
   const handleOpenCreateDevice = () => {
@@ -170,37 +203,56 @@ export const InventoryPage: React.FC = () => {
     query.trim().length > 0 ||
     roleFilter !== 'all' ||
     groupFilter !== 'all' ||
+    networkFilter !== 'all' ||
     vendorFilter !== 'all' ||
     visibility !== 'visible_only';
 
   return (
     <div className="space-y-6">
-      {/* Cabecera */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Inventario de dispositivos
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Inventario y Direccionamiento
+            </h1>
+            {selectedInstallation && (
+              <StatusBadge status={selectedInstallation.status} />
+            )}
+          </div>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            CRUD local con IDs estables, nombres repetidos permitidos, jerarquía físico/virtual, ubicaciones y ocultación no destructiva.
+            Dispositivos, interfaces físicas/virtuales, redes CIDR, VLANs y direccionamiento IPv4 (local, adicional, NAT EXP/TSO y gestión).
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {installations.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!selectedInstallation && installations[0]) {
-                  handleSelectInstallation(installations[0].id);
-                }
-                setShowGroupsPanel((prev) => !prev);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3.5 py-2.5 text-xs font-semibold text-purple-800 transition hover:bg-purple-500/20 dark:text-purple-300"
-            >
-              <FolderTree className="h-4 w-4" />
-              <span>Ubicaciones / Armarios</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (ensureSingleInstallationSelected()) {
+                    setShowNetworksPanel((prev) => !prev);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+              >
+                <NetworkIcon className="h-4 w-4" />
+                <span>Redes CIDR / VLANs</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (ensureSingleInstallationSelected()) {
+                    setShowGroupsPanel((prev) => !prev);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3.5 py-2.5 text-xs font-semibold text-purple-800 transition hover:bg-purple-500/20 dark:text-purple-300"
+              >
+                <FolderTree className="h-4 w-4" />
+                <span>Ubicaciones / Armarios</span>
+              </button>
+            </>
           )}
 
           <button
@@ -222,7 +274,7 @@ export const InventoryPage: React.FC = () => {
             Primero necesitas crear al menos una instalación
           </h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Cada dispositivo, armario y esquema pertenece a un parque, planta o subestación en IndexedDB.
+            Cada dispositivo, red CIDR, armario y esquema pertenece a un parque, planta o subestación en IndexedDB.
           </p>
           <Link
             to="/instalaciones"
@@ -259,7 +311,14 @@ export const InventoryPage: React.FC = () => {
         </div>
       )}
 
-      {/* Panel desplegable de gestión de ubicaciones y armarios */}
+      {showNetworksPanel && selectedInstallation && (
+        <NetworksManagerPanel
+          installation={selectedInstallation}
+          readOnly={readOnly}
+          onClose={() => setShowNetworksPanel(false)}
+        />
+      )}
+
       {showGroupsPanel && selectedInstallation && (
         <GroupsManagerPanel
           installation={selectedInstallation}
@@ -268,7 +327,6 @@ export const InventoryPage: React.FC = () => {
         />
       )}
 
-      {/* Barra multicriterio de filtros y búsqueda */}
       {installations.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
@@ -308,7 +366,7 @@ export const InventoryPage: React.FC = () => {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Nombre, serie, proveedor, grupo, campo extra o ID…"
+                  placeholder="Nombre, IP, VLAN, interfaz, serie, proveedor o ID…"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
@@ -360,7 +418,6 @@ export const InventoryPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Segunda fila de filtros: Ubicación/Armario y Proveedor */}
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <select
@@ -379,6 +436,24 @@ export const InventoryPage: React.FC = () => {
               </select>
             </div>
 
+            {selectedInstallationId !== 'all' && (
+              <div>
+                <select
+                  aria-label="Filtrar por subred CIDR o VLAN"
+                  value={networkFilter}
+                  onChange={(e) => setNetworkFilter(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todas las redes CIDR / VLANs</option>
+                  {networksForFilter.map((net) => (
+                    <option key={net.id} value={net.id}>
+                      {net.name} ({net.cidr}{net.vlanId ? ` · VLAN ${net.vlanId}` : ''})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <select
                 aria-label="Filtrar por proveedor"
@@ -396,19 +471,20 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             {hasActiveFilters && (
-              <div className="flex items-center justify-end sm:col-span-2">
+              <div className="flex items-center justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     setQuery('');
                     setRoleFilter('all');
                     setGroupFilter('all');
+                    setNetworkFilter('all');
                     setVendorFilter('all');
                     setVisibility('visible_only');
                   }}
                   className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
                 >
-                  Restablecer filtros de búsqueda
+                  Restablecer filtros
                 </button>
               </div>
             )}
@@ -416,7 +492,6 @@ export const InventoryPage: React.FC = () => {
         </section>
       )}
 
-      {/* Listado / Tabla de dispositivos */}
       {installations.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
@@ -424,7 +499,7 @@ export const InventoryPage: React.FC = () => {
               Dispositivos encontrados ({items.length})
             </h2>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              Haz clic en «Duplicar» para clonar equipos repetitivos conservando nuevo UUID independiente
+              Pulsa «IPs» en cualquier fila para gestionar sus interfaces físicas/virtuales y direcciones IPv4
             </span>
           </div>
 
@@ -440,13 +515,13 @@ export const InventoryPage: React.FC = () => {
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[880px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
                     <th className="py-2.5 pr-3 font-semibold">Dispositivo e ID</th>
                     <th className="px-3 py-2.5 font-semibold">Tipo y Proveedor</th>
                     <th className="px-3 py-2.5 font-semibold">Instalación / Ubicación</th>
-                    <th className="px-3 py-2.5 font-semibold">Direccionamiento / Atributos</th>
+                    <th className="px-3 py-2.5 font-semibold">Interfaces y Direccionamiento IPv4</th>
                     <th className="py-2.5 pl-3 text-right font-semibold">Acciones</th>
                   </tr>
                 </thead>
@@ -524,45 +599,87 @@ export const InventoryPage: React.FC = () => {
                         </td>
 
                         <td className="px-3 py-3">
-                          {item.ipSummaries.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {item.ipSummaries.map((ip) => (
-                                <span
-                                  key={ip}
-                                  className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-800 dark:text-emerald-300"
-                                >
-                                  {ip}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 dark:text-slate-500">
-                              Sin IP asignada (Fase 3)
-                            </span>
-                          )}
+                          <div className="space-y-1.5">
+                            {item.ipBadges.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {item.ipBadges.map((b) => (
+                                  <span
+                                    key={b.id}
+                                    title={
+                                      b.issueTooltip ??
+                                      `${IP_CATEGORY_LABELS[b.category]}${b.interfaceName ? ` (${b.interfaceName})` : ''}`
+                                    }
+                                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                                      b.hasWarningOrError
+                                        ? 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300'
+                                        : 'border-slate-300/80 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    <span
+                                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                      style={{ backgroundColor: b.colorHex }}
+                                    />
+                                    <span>{b.cidrDisplay}</span>
+                                    {b.vrfScope && (
+                                      <span className="rounded bg-slate-200 px-1 text-[9px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                        {b.vrfScope}
+                                      </span>
+                                    )}
+                                    {b.vlanId !== undefined && (
+                                      <span className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                                        V{b.vlanId}
+                                      </span>
+                                    )}
+                                    {b.hasWarningOrError && (
+                                      <AlertTriangle className="h-3 w-3 text-red-500" />
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setAddressingDevice(dev)}
+                                className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                              >
+                                + Asignar IP / interfaces ({item.interfacesCount} int.)
+                              </button>
+                            )}
 
-                          {customEntries.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {customEntries.map(([k, v]) => (
-                                <span
-                                  key={k}
-                                  className="rounded border border-slate-300/80 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                                >
-                                  <strong>{k}:</strong> {v}
-                                </span>
-                              ))}
-                            </div>
-                          )}
+                            {item.interfacesCount > 0 && item.ipBadges.length > 0 && (
+                              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.interfacesCount} interfaz(ces) configurada(s)
+                              </span>
+                            )}
 
-                          {dev.notes && (
-                            <p className="mt-1 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
-                              {dev.notes}
-                            </p>
-                          )}
+                            {customEntries.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {customEntries.map(([k, v]) => (
+                                  <span
+                                    key={k}
+                                    className="rounded border border-slate-300/80 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                  >
+                                    <strong>{k}:</strong> {v}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </td>
 
                         <td className="py-3 pl-3 text-right">
                           <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setAddressingDevice(dev)}
+                              title="Gestionar interfaces y direcciones IPv4"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                              aria-label={`Interfaces e IPs de ${dev.name}`}
+                            >
+                              <Cable className="h-3.5 w-3.5" />
+                              <span>IPs</span>
+                            </button>
+
                             <button
                               type="button"
                               disabled={readOnly}
@@ -647,6 +764,13 @@ export const InventoryPage: React.FC = () => {
               : 'Nuevo dispositivo registrado en IndexedDB.'
           );
         }}
+      />
+
+      <DeviceAddressingModal
+        open={addressingDevice !== null}
+        device={addressingDevice}
+        readOnly={readOnly}
+        onClose={() => setAddressingDevice(null)}
       />
 
       <ConfirmDialog

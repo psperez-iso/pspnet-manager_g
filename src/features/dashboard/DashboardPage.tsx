@@ -237,6 +237,7 @@ export const DashboardPage: React.FC = () => {
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex items-center gap-2">
             {(metrics?.duplicateIpsDetected ?? 0) > 0 ||
+            (metrics?.incoherentIpsDetected ?? 0) > 0 ||
             (metrics?.pendingConnections ?? 0) > 0 ? (
               <AlertCircle className="h-5 w-5 text-amber-500" />
             ) : (
@@ -248,9 +249,21 @@ export const DashboardPage: React.FC = () => {
           </div>
           <ul className="mt-4 space-y-2 text-sm text-slate-600 dark:text-slate-400">
             <li>
+              Redes CIDR / Direcciones IP registradas:{' '}
+              <strong className="text-slate-900 dark:text-white">
+                {metrics?.totalNetworks ?? 0} redes · {metrics?.totalIpAddresses ?? 0} IPs ({metrics?.totalInterfaces ?? 0} interfaces)
+              </strong>
+            </li>
+            <li>
               Direcciones IP duplicadas detectadas:{' '}
               <strong className="text-slate-900 dark:text-white">
                 {metrics?.duplicateIpsDetected ?? 0}
+              </strong>
+            </li>
+            <li>
+              Incoherencias de subred / gateway / VLAN:{' '}
+              <strong className="text-slate-900 dark:text-white">
+                {metrics?.incoherentIpsDetected ?? 0}
               </strong>
             </li>
             <li>

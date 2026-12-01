@@ -512,7 +512,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           <div className="flex items-start gap-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
             <span>
-              La configuración detallada de interfaces físicas/virtuales y direccionamiento IPv4 múltiple (IP local, adicional, NAT corporativa EXP/TSO y gestión) se habilita en la <strong>Fase 3</strong> sobre este mismo registro.
+              Tras guardar el dispositivo, pulsa el botón <strong>IPs</strong> en la fila del inventario para registrar sus interfaces físicas/virtuales y múltiples direcciones IPv4 (locales, adicionales, NAT corporativas EXP/TSO o gestión).
             </span>
           </div>
 
