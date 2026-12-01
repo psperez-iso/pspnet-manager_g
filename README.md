@@ -8,15 +8,18 @@ Aplicación web **local-first**, individual y estática en español para gestion
 - **100 % local en el navegador:** Toda tu información de trabajo se almacena únicamente en **IndexedDB** (`PSPnetManagerDB`) de tu navegador Chrome o Edge.
 - **Sin servidor ni nube de datos:** GitHub aloja únicamente el código fuente estático y compila el frontal mediante GitHub Actions. Tus datos de instalaciones, IPs y esquemas **jamás** se suben a GitHub ni a ningún servidor externo.
 
-## Cómo publicar y probar desde el navegador (0 instalaciones en tu PC)
+## Estado actual: Fase 2 completada (v0.2.0)
 
-1. Entra en [github.com](https://github.com) desde tu navegador y crea un repositorio nuevo (por ejemplo `pspnet-manager`, sin archivos reales de datos).
-2. En el repositorio recién creado, ve a **Settings → Pages** y en **Build and deployment → Source** selecciona **GitHub Actions**.
-3. Abre la página principal de tu repositorio en el navegador y pulsa la tecla punto (`.`) de tu teclado: se abrirá el editor web **`github.dev`** directamente en el navegador sin instalar nada.
-4. Descomprime el archivo ZIP de la fase en una carpeta temporal de tu PC y **arrastra el contenido interior de `pspnet-manager/`** (incluyendo `.github`, `src`, `public`, `tests`, `package.json`, `index.html`, etc.) al panel izquierdo de archivos de `github.dev`.
-5. En el icono lateral de **Source Control** (ramificación) de `github.dev`, escribe un mensaje (ej. `Fase 1`) y pulsa **Commit & Push**.
-6. Vuelve a tu repositorio en `github.com`, entra en la pestaña **Actions** y verás cómo en ~1 minuto se ejecutan solos:
-   - Verificación estricta de TypeScript (`typecheck`).
-   - Batería de pruebas automatizadas (`Vitest` + `fake-indexeddb`).
-   - Compilación y publicación automática en `https://<tu-usuario>.github.io/<tu-repositorio>/`.
-7. Abre esa URL de GitHub Pages en tu navegador habitual: ya puedes probar la persistencia creando instalaciones, cambiando el tema y cerrando/abriendo el navegador.
+Incluye todo lo validado en la Fase 1 más:
+- **Instalaciones completas:** Alta, edición completa en ficha modal, baja en cascada con confirmación, búsqueda/filtros por tipo y estado documental, **campos ampliables personalizados**, vista rápida de dispositivos/ubicaciones/IPs y degradación automática segura de `Validado` a `Pendiente de revisión` conservando snapshot previo.
+- **Ubicaciones, armarios y agrupaciones (`groups`):** Gestión jerárquica (`Subestación SET ▸ Armario SCADA`, `CT`, `PB`, `Power Station`, `Nube`), prevención de ciclos, ocultación y borrado seguro sin eliminar los dispositivos contenidos.
+- **Inventario completo de dispositivos (`devices`):** CRUD manual prioritario con **UUIDs internos estables**, **nombres repetidos permitidos** (con indicador de homónimos y acción rápida de **Duplicar**), jerarquía de chasis/virtualización (`parentDeviceId` sin ciclos), campos ampliables personalizados, **ocultar/mostrar sin borrar** y filtrado multicriterio instantáneo.
+- **Conservación total de datos de Fase 1:** Mantiene `CURRENT_SCHEMA_VERSION = 1`, por lo que al actualizar en GitHub Pages conservarás todas las instalaciones y preferencias que ya hubieras creado en tu navegador.
+
+## Cómo actualizar a la Fase 2 desde tu navegador (1 minuto)
+
+1. Descomprime `pspnet-manager-fase2-web.zip` en una carpeta temporal de Windows.
+2. En tu repositorio de GitHub (`github.com`), pulsa **Add file → Upload files** (o usa `github.dev` si lo prefieres).
+3. Entra en la carpeta descomprimida `pspnet-manager`, selecciona su contenido interior y **arrástralo** al recuadro de subida de GitHub.
+4. Pulsa el botón verde **Commit changes**.
+5. Espera ~1 minuto a que termine en verde la pestaña **Actions** y recarga tu enlace de GitHub Pages (`Ctrl + F5`).

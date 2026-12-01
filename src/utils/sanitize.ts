@@ -27,6 +27,31 @@ export function sanitizeMultilineText(input: string | null | undefined): string 
     .trim();
 }
 
+/**
+ * Normaliza cadenas para búsquedas rápidas en español (insensible a mayúsculas, tildes y NBSP).
+ */
+export function normalizeForSearch(input: string | null | undefined): string {
+  const clean = sanitizeText(input).toLowerCase();
+  return clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Limpia un diccionario de campos ampliables descartando claves vacías y sanitizando textos.
+ */
+export function sanitizeCustomFields(
+  raw: Record<string, string> | undefined | null
+): Record<string, string> {
+  if (!raw) return {};
+  const result: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const cleanKey = sanitizeText(k);
+    if (cleanKey.length > 0) {
+      result[cleanKey] = sanitizeText(v);
+    }
+  }
+  return result;
+}
+
 export function formatDateTimeEs(isoString: string | undefined): string {
   if (!isoString) return 'Sin registro';
   const d = new Date(isoString);

@@ -4,6 +4,7 @@ import { AppProvider, useAppContext } from './AppContext';
 import { Layout } from './Layout';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { InstallationsPage } from '../features/installations/InstallationsPage';
+import { InventoryPage } from '../features/inventory/InventoryPage';
 import { DiagramsOverviewPage } from '../features/diagrams/DiagramsOverviewPage';
 import { PhaseModuleNoticePage } from '../features/common/PhaseModuleNoticePage';
 import { AdminPage } from '../features/admin/AdminPage';
@@ -41,20 +42,7 @@ const AppShell: React.FC = () => {
         <Route element={<Layout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/instalaciones" element={<InstallationsPage />} />
-          <Route
-            path="/inventario"
-            element={
-              <PhaseModuleNoticePage
-                title="Inventario y Direccionamiento"
-                subtitle="Gestión unificada de dispositivos, interfaces físicas/virtuales, redes CIDR y VLAN."
-                targetPhase="Fase 2 y Fase 3"
-                scopePoints={[
-                  'Fase 2: CRUD completo de dispositivos y grupos/armarios con nombres duplicados permitidos, jerarquía físico/virtual y campos ampliables.',
-                  'Fase 3: Interfaces físicas/virtuales/serie, IPs locales, adicionales, corporativas NAT (EXP/TSO) y validadores IPv4/CIDR.',
-                ]}
-              />
-            }
-          />
+          <Route path="/inventario" element={<InventoryPage />} />
           <Route path="/esquemas" element={<DiagramsOverviewPage />} />
           <Route
             path="/importaciones"

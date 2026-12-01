@@ -49,13 +49,22 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <Link
-          to="/instalaciones"
-          className="inline-flex items-center gap-2 self-start rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Gestionar instalaciones</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/inventario"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-100 dark:hover:bg-slate-800"
+          >
+            <Server className="h-4 w-4 text-sky-500" />
+            <span>Ir a Inventario</span>
+          </Link>
+          <Link
+            to="/instalaciones"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Gestionar instalaciones</span>
+          </Link>
+        </div>
       </div>
 
       {/* Tarjetas KPI principales */}
@@ -69,6 +78,9 @@ export const DashboardPage: React.FC = () => {
               <p className="mt-3 text-3xl font-bold text-slate-900 dark:text-white">
                 {metrics?.totalInstallations ?? 0}
               </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {metrics?.totalGroups ?? 0} ubicaciones/armarios
+              </p>
             </div>
             <div className="rounded-xl bg-emerald-500/15 p-3 text-emerald-600 dark:text-emerald-400">
               <Wind className="h-5 w-5" />
@@ -80,10 +92,15 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                Dispositivos
+                Dispositivos visibles
               </p>
               <p className="mt-3 text-3xl font-bold text-slate-900 dark:text-white">
                 {metrics?.totalDevices ?? 0}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {(metrics?.hiddenDevices ?? 0) > 0
+                  ? `${metrics?.hiddenDevices} ocultos conservados`
+                  : '0 ocultos'}
               </p>
             </div>
             <div className="rounded-xl bg-sky-500/15 p-3 text-sky-600 dark:text-sky-400">
@@ -156,11 +173,11 @@ export const DashboardPage: React.FC = () => {
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Dispositivos por tipo
+            Dispositivos visibles por tipo
           </h2>
           {deviceRoleEntries.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-              Sin dispositivos registrados todavía.
+              Sin dispositivos visibles registrados todavía.
             </p>
           ) : (
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">

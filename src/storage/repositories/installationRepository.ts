@@ -3,9 +3,45 @@ import {
   createInstallationInputSchema,
   type CreateInstallationInput,
 } from '../../domain/models/schemas';
+import {
+  INSTALLATION_TYPE_LABELS,
+  type InstallationType,
+  type ValidationStatus,
+} from '../../domain/models/catalogs';
 import { generateId, nowIso } from '../../utils/id';
-import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
+import {
+  normalizeForSearch,
+  sanitizeCustomFields,
+  sanitizeMultilineText,
+  sanitizeText,
+} from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import {
+  createValidatedSnapshot,
+  markPendingReviewIfValidated,
+} from './versioningHelper';
+
+export interface InstallationSummaryItem {
+  installation: Installation;
+  visibleDevicesCount: number;
+  hiddenDevicesCount: number;
+  groupsCount: number;
+  ipCount: number;
+  sampleIps: string[];
+}
+
+export interface InstallationFilterCriteria {
+  query?: string;
+  type?: InstallationType | 'all';
+  status?: ValidationStatus | 'all';
+}
+
+export type UpdateInstallationPatch = Partial<
+  Pick<
+    Installation,
+    'name' | 'code' | 'type' | 'location' | 'status' | 'notes' | 'customFields'
+  >
+>;
 
 export class InstallationRepository {
   constructor(private readonly database: PSPnetDatabase = db) {}
@@ -13,6 +49,53 @@ export class InstallationRepository {
   async listAll(): Promise<Installation[]> {
     const items = await this.database.installations.toArray();
     return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async listSummaries(
+    filters?: InstallationFilterCriteria
+  ): Promise<InstallationSummaryItem[]> {
+    const [installations, devices, groups, ips] = await Promise.all([
+      this.listAll(),
+      this.database.devices.toArray(),
+      this.database.groups.toArray(),
+      this.database.ipAddresses.toArray(),
+    ]);
+
+    const q = normalizeForSearch(filters?.query);
+    const typeFilter = filters?.type ?? 'all';
+    const statusFilter = filters?.status ?? 'all';
+
+    const filtered = installations.filter((inst) => {
+      if (typeFilter !== 'all' && inst.type !== typeFilter) return false;
+      if (statusFilter !== 'all' && inst.status !== statusFilter) return false;
+      if (!q) return true;
+
+      const customValues = Object.entries(inst.customFields)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(' ');
+
+      const haystack = normalizeForSearch(
+        `${inst.name} ${inst.code ?? ''} ${inst.location} ${INSTALLATION_TYPE_LABELS[inst.type]} ${inst.notes} ${customValues} ${inst.id}`
+      );
+      return haystack.includes(q);
+    });
+
+    return filtered.map((installation) => {
+      const instDevices = devices.filter((d) => d.installationId === installation.id);
+      const visibleDevicesCount = instDevices.filter((d) => !d.isHidden).length;
+      const hiddenDevicesCount = instDevices.length - visibleDevicesCount;
+      const groupsCount = groups.filter((g) => g.installationId === installation.id).length;
+      const instIps = ips.filter((ip) => ip.installationId === installation.id);
+
+      return {
+        installation,
+        visibleDevicesCount,
+        hiddenDevicesCount,
+        groupsCount,
+        ipCount: instIps.length,
+        sampleIps: instIps.slice(0, 3).map((ip) => `${ip.address}/${ip.prefixLength}`),
+      };
+    });
   }
 
   async getById(id: string): Promise<Installation | undefined> {
@@ -73,10 +156,26 @@ export class InstallationRepository {
 
     await this.database.transaction(
       'rw',
-      [this.database.installations, this.database.diagrams, this.database.changeLogs],
+      [
+        this.database.installations,
+        this.database.diagrams,
+        this.database.validationVersions,
+        this.database.changeLogs,
+      ],
       async () => {
         await this.database.installations.add(installation);
         await this.database.diagrams.add(primaryDiagram);
+
+        if (installation.status === 'validated') {
+          const snap = await createValidatedSnapshot(
+            this.database,
+            installationId,
+            `Validación inicial de «${installation.name}».`
+          );
+          installation.activeValidatedVersionId = snap.id;
+          await this.database.installations.put(installation);
+        }
+
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -94,14 +193,29 @@ export class InstallationRepository {
 
   async updateBasicInfo(
     id: string,
-    patch: Partial<Pick<Installation, 'name' | 'code' | 'type' | 'location' | 'status' | 'notes'>>
+    patch: UpdateInstallationPatch
   ): Promise<Installation> {
+    return this.update(id, patch);
+  }
+
+  async update(id: string, patch: UpdateInstallationPatch): Promise<Installation> {
     this.database.assertWritable();
     let updated!: Installation;
 
     await this.database.transaction(
       'rw',
-      [this.database.installations, this.database.changeLogs],
+      [
+        this.database.installations,
+        this.database.groups,
+        this.database.devices,
+        this.database.interfaces,
+        this.database.networks,
+        this.database.ipAddresses,
+        this.database.connections,
+        this.database.diagrams,
+        this.database.validationVersions,
+        this.database.changeLogs,
+      ],
       async () => {
         const existing = await this.database.installations.get(id);
         if (!existing) {
@@ -113,29 +227,97 @@ export class InstallationRepository {
         if (nextName.length < 2) {
           throw new Error('El nombre de la instalación debe tener al menos 2 caracteres.');
         }
+        if (nextName.length > 120) {
+          throw new Error('El nombre de la instalación no puede superar 120 caracteres.');
+        }
 
+        const contentChanged =
+          (patch.name !== undefined && nextName !== existing.name) ||
+          (patch.code !== undefined &&
+            (sanitizeText(patch.code) || undefined) !== existing.code) ||
+          (patch.type !== undefined && patch.type !== existing.type) ||
+          (patch.location !== undefined &&
+            sanitizeText(patch.location) !== existing.location) ||
+          (patch.notes !== undefined &&
+            sanitizeMultilineText(patch.notes) !== existing.notes) ||
+          patch.customFields !== undefined;
+
+        if (
+          existing.status === 'validated' &&
+          contentChanged &&
+          patch.status === undefined
+        ) {
+          await markPendingReviewIfValidated(
+            this.database,
+            id,
+            `Edición de ficha de instalación «${existing.name}»`
+          );
+        }
+
+        const latestExisting = (await this.database.installations.get(id))!;
         const now = nowIso();
+        const requestedStatus = patch.status ?? latestExisting.status;
+
         updated = {
-          ...existing,
+          ...latestExisting,
           name: nextName,
           code:
             patch.code !== undefined
               ? sanitizeText(patch.code) || undefined
-              : existing.code,
-          type: patch.type ?? existing.type,
+              : latestExisting.code,
+          type: patch.type ?? latestExisting.type,
           location:
             patch.location !== undefined
               ? sanitizeText(patch.location)
-              : existing.location,
-          status: patch.status ?? existing.status,
+              : latestExisting.location,
+          status: requestedStatus,
+          customFields:
+            patch.customFields !== undefined
+              ? sanitizeCustomFields(patch.customFields)
+              : latestExisting.customFields,
           notes:
             patch.notes !== undefined
               ? sanitizeMultilineText(patch.notes)
-              : existing.notes,
+              : latestExisting.notes,
           updatedAt: now,
         };
 
         await this.database.installations.put(updated);
+
+        // Si cambió el nombre, sincronizar el título por defecto del esquema principal
+        if (nextName !== existing.name) {
+          const diagrams = await this.database.diagrams
+            .where('installationId')
+            .equals(id)
+            .toArray();
+          for (const diag of diagrams) {
+            if (
+              diag.isPrimary &&
+              diag.name === `Esquema principal — ${existing.name}`
+            ) {
+              await this.database.diagrams.put({
+                ...diag,
+                name: `Esquema principal — ${nextName}`,
+                updatedAt: now,
+              });
+            }
+          }
+        }
+
+        // Si transiciona a Validado, crear snapshot inmutable de validación
+        if (existing.status !== 'validated' && requestedStatus === 'validated') {
+          const snap = await createValidatedSnapshot(
+            this.database,
+            id,
+            `Validación manual de la instalación «${updated.name}».`
+          );
+          updated = {
+            ...updated,
+            activeValidatedVersionId: snap.id,
+          };
+          await this.database.installations.put(updated);
+        }
+
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -143,7 +325,7 @@ export class InstallationRepository {
           operation: 'update',
           entityType: 'installation',
           entityId: id,
-          summary: `Edición de instalación «${updated.name}».`,
+          summary: `Edición de instalación «${updated.name}» (estado: ${updated.status}).`,
         });
       }
     );

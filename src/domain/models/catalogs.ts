@@ -55,6 +55,17 @@ export const GROUP_TYPES = [
 
 export type GroupType = (typeof GROUP_TYPES)[number];
 
+export const GROUP_TYPE_LABELS: Record<GroupType, string> = {
+  cabinet: 'Armario / Bastidor',
+  substation: 'Subestación (SET)',
+  power_station: 'Power Station (ITS)',
+  ct: 'Centro de transformación (CT)',
+  tracker_pb: 'Cuadro de trackers / String (PB)',
+  building: 'Edificio / Sala de control',
+  cloud: 'Nube / Red externa',
+  other: 'Otra ubicación o grupo',
+};
+
 export const DEVICE_ROLES = [
   'router',
   'switch',

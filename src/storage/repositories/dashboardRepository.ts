@@ -8,6 +8,8 @@ import { db, type PSPnetDatabase } from '../db';
 export interface DashboardMetrics {
   totalInstallations: number;
   totalDevices: number;
+  hiddenDevices: number;
+  totalGroups: number;
   totalDiagrams: number;
   validatedInstallations: number;
   totalNetworks: number;
@@ -24,16 +26,25 @@ export class DashboardRepository {
   constructor(private readonly database: PSPnetDatabase = db) {}
 
   async getMetrics(): Promise<DashboardMetrics> {
-    const [installations, devices, diagrams, networks, connections, ipAddresses, settings] =
-      await Promise.all([
-        this.database.installations.toArray(),
-        this.database.devices.toArray(),
-        this.database.diagrams.toArray(),
-        this.database.networks.toArray(),
-        this.database.connections.toArray(),
-        this.database.ipAddresses.toArray(),
-        this.database.appSettings.get('global'),
-      ]);
+    const [
+      installations,
+      groups,
+      devices,
+      diagrams,
+      networks,
+      connections,
+      ipAddresses,
+      settings,
+    ] = await Promise.all([
+      this.database.installations.toArray(),
+      this.database.groups.toArray(),
+      this.database.devices.toArray(),
+      this.database.diagrams.toArray(),
+      this.database.networks.toArray(),
+      this.database.connections.toArray(),
+      this.database.ipAddresses.toArray(),
+      this.database.appSettings.get('global'),
+    ]);
 
     const installationsByType: Partial<Record<InstallationType, number>> = {};
     const installationsByStatus: Partial<Record<ValidationStatus, number>> = {};
@@ -48,9 +59,14 @@ export class DashboardRepository {
     }
 
     const devicesByRole: Partial<Record<DeviceRole, number>> = {};
+    let visibleCount = 0;
+    let hiddenCount = 0;
     for (const dev of devices) {
       if (!dev.isHidden) {
-        devicesByRole[dev.role] = (devicesByRole[dev.role] ?? 0) + 1;
+        visibleCount += 1;
+        devicesByRole[dev.role] = (devicesByRole[dev.role] ?? 1 - 1) + 1;
+      } else {
+        hiddenCount += 1;
       }
     }
 
@@ -72,7 +88,9 @@ export class DashboardRepository {
 
     return {
       totalInstallations: installations.length,
-      totalDevices: devices.filter((d) => !d.isHidden).length,
+      totalDevices: visibleCount,
+      hiddenDevices: hiddenCount,
+      totalGroups: groups.length,
       totalDiagrams: diagrams.length,
       validatedInstallations,
       totalNetworks: networks.length,
