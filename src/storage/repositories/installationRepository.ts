@@ -18,6 +18,7 @@ import {
 import { db, type PSPnetDatabase } from '../db';
 import {
   createValidatedSnapshot,
+  getSnapshotTransactionTables,
   markPendingReviewIfValidated,
 } from './versioningHelper';
 
@@ -156,12 +157,7 @@ export class InstallationRepository {
 
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         await this.database.installations.add(installation);
         await this.database.diagrams.add(primaryDiagram);
@@ -204,18 +200,7 @@ export class InstallationRepository {
 
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         const existing = await this.database.installations.get(id);
         if (!existing) {

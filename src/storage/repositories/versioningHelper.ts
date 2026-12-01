@@ -3,6 +3,25 @@ import { generateId, nowIso } from '../../utils/id';
 import type { PSPnetDatabase } from '../db';
 
 /**
+ * Devuelve la lista completa de tablas requeridas por cualquier transacción Dexie
+ * que invoque `createValidatedSnapshot` o `markPendingReviewIfValidated`.
+ */
+export function getSnapshotTransactionTables(database: PSPnetDatabase) {
+  return [
+    database.installations,
+    database.groups,
+    database.devices,
+    database.interfaces,
+    database.networks,
+    database.ipAddresses,
+    database.connections,
+    database.diagrams,
+    database.validationVersions,
+    database.changeLogs,
+  ];
+}
+
+/**
  * Construye una instantánea completa e inmutable de una instalación y sus entidades asociadas.
  */
 export async function createValidatedSnapshot(
