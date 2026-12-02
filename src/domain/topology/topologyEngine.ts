@@ -612,10 +612,12 @@ export function computeSnapAlignAdjustment(params: {
     return d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2 ? 86 : 140;
   };
 
-  // Ordenar de mayor grado (Switches/Firewalls ancla) a menor grado para alinear hojas respecto al Hub
-  const byDegreeDesc = [...rootDevices].sort(
-    (a, b) => (degMap.get(b.id) ?? 0) - (degMap.get(a.id) ?? 0)
-  );
+  // Ordenar de mayor grado a menor grado, y a igual grado anclar primero Switches/Firewalls/Routers para que las hojas se alineen hacia el Switch y no al revés
+  const byDegreeDesc = [...rootDevices].sort((a, b) => {
+    const degDiff = (degMap.get(b.id) ?? 0) - (degMap.get(a.id) ?? 0);
+    if (degDiff !== 0) return degDiff;
+    return getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role);
+  });
   const anchored = new Set<string>();
 
   for (const hub of byDegreeDesc) {
