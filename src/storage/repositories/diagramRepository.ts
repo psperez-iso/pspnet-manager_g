@@ -7,7 +7,11 @@ import type {
   EdgeLayoutEntry,
   NodeLayoutEntry,
 } from '../../domain/models/entities';
-import { computeDeterministicAutoLayout } from '../../domain/topology/topologyEngine';
+import {
+  computeDeterministicAutoLayout,
+  computeExpandedGroupEnvelope,
+  computeSnapAlignAdjustment,
+} from '../../domain/topology/topologyEngine';
 import { resolveNetworkColor } from '../../domain/ipv4/ipv4Engine';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeText } from '../../utils/sanitize';
@@ -79,6 +83,7 @@ export class DiagramRepository {
         showInterfaces: true,
         showSuggestedLinks: true,
         showNatIps: true,
+        showUnconnectedDevices: true,
       },
       createdAt: now,
       updatedAt: now,
@@ -243,6 +248,37 @@ export class DiagramRepository {
             height: rh,
             hidden: prev?.hidden ?? false,
           };
+        }
+
+        // Si se movió manualmente un dispositivo dentro de un armario en vista Con armarios, ajustar el cuadro del armario para que siga permaneciendo dentro
+        if (
+          mode === 'with_cabinets' &&
+          updates.some((u) => u.entityKind === 'device' && (u.x !== undefined || u.y !== undefined))
+        ) {
+          const allDevs = await this.database.devices
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray();
+          const touchedGroupIds = new Set<string>();
+          for (const u of updates) {
+            if (u.entityKind === 'device') {
+              const dv = allDevs.find((d) => d.id === u.entityId);
+              if (dv?.groupId) touchedGroupIds.add(dv.groupId);
+            }
+          }
+          for (const gId of touchedGroupIds) {
+            const grp = await this.database.groups.get(gId);
+            if (grp && !grp.collapsed && !grp.hidden) {
+              const env = computeExpandedGroupEnvelope({
+                groupId: gId,
+                devices: allDevs,
+                layouts: baseMap,
+              });
+              if (env) {
+                baseMap[gId] = env;
+              }
+            }
+          }
         }
 
         await markPendingReviewIfValidated(
@@ -550,6 +586,75 @@ export class DiagramRepository {
           entityId: existing.id,
           summary: `Auto-ordenación aplicada (${mode === 'with_cabinets' ? 'Con armarios' : 'Sin armarios'}, puntos manuales: ${preserveHandles ? 'respetados' : 'recalculados'}).`,
         });
+      }
+    );
+
+    return updated;
+  }
+
+  /**
+   * Ejecuta «Ajustar»: endereza líneas y centra puntos de conexión próximos SIN perder
+   * la estructura general que el usuario ha organizado manualmente.
+   */
+  async runSnapAlignAdjustment(
+    diagramId: string,
+    targetViewMode?: DiagramCabinetViewMode
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    let updated!: Diagram;
+
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        const existing = await this.database.diagrams.get(diagramId);
+        if (!existing) throw new Error('Esquema no encontrado.');
+
+        const mode = targetViewMode ?? existing.viewMode ?? 'with_cabinets';
+        const [devices, groups, connections] = await Promise.all([
+          this.database.devices
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray(),
+          this.database.groups
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray(),
+          this.database.connections
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray(),
+        ]);
+
+        const currentMap =
+          mode === 'without_cabinets'
+            ? existing.nodeLayoutsNoCabinets ?? {}
+            : existing.nodeLayouts;
+
+        const alignedMap = computeSnapAlignAdjustment({
+          devices,
+          groups,
+          connections,
+          currentLayouts: currentMap,
+          viewMode: mode,
+        });
+
+        await markPendingReviewIfValidated(
+          this.database,
+          existing.installationId,
+          'Ajuste fino de alineación en esquema'
+        );
+
+        updated = {
+          ...existing,
+          ...(mode === 'without_cabinets'
+            ? { nodeLayoutsNoCabinets: alignedMap }
+            : { nodeLayouts: alignedMap }),
+          edgeLayouts: {}, // Reoptimiza puntos de unión más próximos y rectos
+          updatedAt: nowIso(),
+        };
+
+        await this.database.diagrams.put(updated);
       }
     );
 

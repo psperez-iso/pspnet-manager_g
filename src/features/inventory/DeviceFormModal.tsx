@@ -3,19 +3,16 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
   Cable,
-  ImagePlus,
+  Palette,
   Plus,
   RotateCcw,
   Shield,
   X,
 } from 'lucide-react';
 import {
-  BUILTIN_ICON_KEYS,
-  BUILTIN_ICON_LABELS,
   CONNECTION_STATES,
   CONNECTION_STATE_LABELS,
-  DEVICE_ROLES,
-  DEVICE_ROLE_LABELS,
+  SELECTABLE_DEVICE_ROLES,
   mapPortTypeToInterfaceKind,
   mapPortTypeToMedium,
   type CablePortType,
@@ -36,8 +33,10 @@ import {
 } from '../../components/ui/CustomFieldsEditor';
 import {
   DeviceIconBadge,
-  readAndResizeIconImageFile,
+  getRoleDisplayLabel,
+  resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
+import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
 import {
   buildCanonicalPortName,
   PortSelectorControl,
@@ -108,6 +107,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   const [parentDeviceId, setParentDeviceId] = useState('');
   const [natFirewallDeviceId, setNatFirewallDeviceId] = useState('');
   const [iconOverride, setIconOverride] = useState<string>('');
+  const [textColorOverride, setTextColorOverride] = useState<string>('');
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [isVirtual, setIsVirtual] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
   const [incomingPorts, setIncomingPorts] = useState('');
@@ -151,6 +152,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       setParentDeviceId(editingDevice.parentDeviceId ?? '');
       setNatFirewallDeviceId(editingDevice.natFirewallDeviceId ?? '');
       setIconOverride(editingDevice.iconOverride ?? '');
+      setTextColorOverride(editingDevice.textColorOverride ?? '');
       setIsVirtual(editingDevice.isVirtual);
       setIsHidden(editingDevice.isHidden);
       setIncomingPorts(editingDevice.incomingPorts ?? '');
@@ -173,6 +175,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       setParentDeviceId('');
       setNatFirewallDeviceId('');
       setIconOverride('');
+      setTextColorOverride('');
       setIsVirtual(false);
       setIsHidden(false);
       setIncomingPorts('');
@@ -295,23 +298,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     setRemoteDevInput('');
   };
 
-  const handleUploadCustomIcon = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const dataUrl = await readAndResizeIconImageFile(file);
-      setIconOverride(dataUrl);
-      setError(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'No se pudo cargar el icono.'
-      );
-    } finally {
-      e.target.value = '';
-    }
-  };
+
 
   const handleInstallationChange = (nextInstId: string) => {
     setInstallationId(nextInstId);
@@ -340,6 +327,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           parentDeviceId: parentDeviceId || undefined,
           natFirewallDeviceId: natFirewallDeviceId || undefined,
           iconOverride: iconOverride || undefined,
+          textColorOverride: textColorOverride || undefined,
+          textColorOverride: textColorOverride || undefined,
           isVirtual,
           isHidden,
           incomingPorts,
@@ -360,6 +349,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           parentDeviceId: parentDeviceId || undefined,
           natFirewallDeviceId: natFirewallDeviceId || undefined,
           iconOverride: iconOverride || undefined,
+          textColorOverride: textColorOverride || undefined,
+          textColorOverride: textColorOverride || undefined,
           isVirtual,
           isHidden,
           incomingPorts,
@@ -590,9 +581,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 onChange={(e) => setRole(e.target.value as DeviceRole)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
-                {DEVICE_ROLES.map((r) => (
+                {SELECTABLE_DEVICE_ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {DEVICE_ROLE_LABELS[r]}
+                    {getRoleDisplayLabel(r, settings?.roleCustomLabels)}
                   </option>
                 ))}
               </select>
@@ -700,7 +691,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   .filter((d) => d.id !== editingDevice?.id && !d.parentDeviceId)
                   .map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({DEVICE_ROLE_LABELS[d.role]})
+                      {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels)})
                     </option>
                   ))}
               </select>
@@ -724,72 +715,61 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 <option value="">Sin enlace NAT directo a Firewall</option>
                 {firewallCandidates.map((fw) => (
                   <option key={fw.id} value={fw.id}>
-                    {fw.name} ({DEVICE_ROLE_LABELS[fw.role]})
+                    {fw.name} ({getRoleDisplayLabel(fw.role, settings?.roleCustomLabels)})
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* Selector manual de Icono o subida de imagen */}
+          {/* Selector visual de icono y color de texto (con galería completa y colores en uso) */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <DeviceIconBadge
-                  role={role}
-                  iconOverride={iconOverride}
-                  roleDefaultIcons={settings?.roleDefaultIcons}
-                />
+              <button
+                type="button"
+                disabled={readOnly || submitting}
+                onClick={() => setIconPickerOpen(true)}
+                className="flex items-center gap-3 text-left"
+              >
+                <span className="rounded-xl ring-1 ring-slate-300 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
+                  <DeviceIconBadge
+                    role={role}
+                    iconOverride={iconOverride}
+                    roleDefaultIcons={settings?.roleDefaultIcons}
+                    accentColor={textColorOverride || settings?.roleTextColors?.[role] || '#10b981'}
+                  />
+                </span>
                 <div>
-                  <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    Icono del dispositivo
+                  <span
+                    style={textColorOverride ? { color: textColorOverride } : undefined}
+                    className="block text-xs font-bold text-slate-900 dark:text-white"
+                  >
+                    Icono y color de texto del dispositivo
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                    Por defecto según rol, manual del catálogo o imagen propia subida.
+                    Haz clic en el icono para elegir entre los 36 símbolos renovables/redes, subir tu foto o usar colores de la app.
                   </span>
                 </div>
-              </div>
+              </button>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Seleccionar icono manual"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
                   disabled={readOnly || submitting}
-                  value={iconOverride.startsWith('data:image/') ? '__custom__' : iconOverride}
-                  onChange={(e) => {
-                    if (e.target.value !== '__custom__') {
-                      setIconOverride(e.target.value);
-                    }
-                  }}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  onClick={() => setIconPickerOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
                 >
-                  <option value="">Por defecto ({DEVICE_ROLE_LABELS[role]})</option>
-                  {BUILTIN_ICON_KEYS.map((k) => (
-                    <option key={k} value={k}>
-                      {BUILTIN_ICON_LABELS[k]}
-                    </option>
-                  ))}
-                  {iconOverride.startsWith('data:image/') && (
-                    <option value="__custom__">Imagen personalizada subida</option>
-                  )}
-                </select>
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>Subir imagen</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={readOnly || submitting}
-                    onChange={(e) => void handleUploadCustomIcon(e)}
-                    className="hidden"
-                  />
-                </label>
-
-                {iconOverride && (
+                  <Palette className="h-3.5 w-3.5" />
+                  <span>Cambiar icono / color</span>
+                </button>
+                {(iconOverride || textColorOverride) && (
                   <button
                     type="button"
-                    onClick={() => setIconOverride('')}
-                    title="Restaurar icono por defecto del rol"
+                    onClick={() => {
+                      setIconOverride('');
+                      setTextColorOverride('');
+                    }}
+                    title="Restaurar icono y color por defecto del rol"
                     className="rounded-lg border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-200 dark:border-slate-700 dark:text-slate-300"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -1076,6 +1056,25 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </button>
           </div>
         </form>
+
+        <RoleIconPickerModal
+          open={iconPickerOpen}
+          role={role}
+          currentIconSpec={resolveEffectiveDeviceIconSpec(
+            role,
+            iconOverride,
+            settings?.roleDefaultIcons
+          )}
+          currentLabel={name || getRoleDisplayLabel(role, settings?.roleCustomLabels)}
+          currentTextColor={textColorOverride}
+          readOnly={readOnly || submitting}
+          allowEditRoleName={false}
+          onSave={(res) => {
+            setIconOverride(res.iconSpec);
+            setTextColorOverride(res.textColor ?? '');
+          }}
+          onClose={() => setIconPickerOpen(false)}
+        />
       </div>
     </div>
   );

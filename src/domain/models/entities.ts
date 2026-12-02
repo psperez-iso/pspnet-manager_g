@@ -44,6 +44,8 @@ export interface Device {
   installationId: string;
   groupId?: string;
   parentDeviceId?: string;
+  /** ID del cuadro agrupado contraído al que pertenece (ej. Tracker 1..20 combinados dentro de «Trackers»). */
+  clusterParentId?: string;
   natFirewallDeviceId?: string;
   name: string;
   role: DeviceRole;
@@ -51,6 +53,7 @@ export interface Device {
   model?: string;
   serialNumber?: string;
   iconOverride?: string;
+  textColorOverride?: string;
   isHidden: boolean;
   isVirtual: boolean;
   incomingPorts?: string;
@@ -194,6 +197,7 @@ export interface Diagram {
     showInterfaces: boolean;
     showSuggestedLinks: boolean;
     showNatIps: boolean;
+    showUnconnectedDevices?: boolean;
   };
   createdAt: string;
   updatedAt: string;
@@ -293,6 +297,8 @@ export interface AppSettings {
   showInventoryIcons?: boolean;
   inventoryColumns?: InventoryColumnKey[];
   roleDefaultIcons?: RoleIconMapping;
+  roleCustomLabels?: Record<string, string>;
+  roleTextColors?: Record<string, string>;
   subnetColorRules: SubnetColorRule[];
   lastBackupAt?: string;
   persistentStorageGranted?: boolean;

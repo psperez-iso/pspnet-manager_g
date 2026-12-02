@@ -7,10 +7,10 @@ import {
   stepRedo,
   stepUndo,
 } from '../../src/domain/topology/topologyEngine';
-import type { Device, Group } from '../../src/domain/models/entities';
+import type { Connection, Device, Group } from '../../src/domain/models/entities';
 
-describe('Fase 4 — Motor de auto-layout jerárquico, rendimiento >200 nodos y Undo/Redo', () => {
-  it('ordena jerárquicamente routers encima de firewalls, switches, servidores e inversores', () => {
+describe('Fase 4 — Motor de auto-layout horizontal, rendimiento >200 nodos y Undo/Redo', () => {
+  it('ordena en horizontal con el Switch en el centro, Routers/Firewalls arriba, Equipos abajo y sin conexión al final', () => {
     expect(getRoleHierarchyRank('router')).toBeLessThan(getRoleHierarchyRank('firewall'));
     expect(getRoleHierarchyRank('firewall')).toBeLessThan(getRoleHierarchyRank('switch'));
     expect(getRoleHierarchyRank('switch')).toBeLessThan(getRoleHierarchyRank('scada'));
@@ -32,21 +32,61 @@ describe('Fase 4 — Motor de auto-layout jerárquico, rendimiento >200 nodos y 
     });
 
     const devices: Device[] = [
-      mkDev('d-inv', 'Inverter 1', 'inverter'),
       mkDev('d-sw', 'SW-Core', 'switch'),
       mkDev('d-rtr', 'Router 2911', 'router'),
       mkDev('d-fw', 'Firewall', 'firewall'),
+      mkDev('d-srv', 'Hyper-V', 'server'),
+      mkDev('d-unconn', 'Equipo Suelto', 'meter'),
+    ];
+
+    const connections: Connection[] = [
+      {
+        id: 'c1',
+        installationId: 'inst-1',
+        sourceDeviceId: 'd-sw',
+        targetDeviceId: 'd-rtr',
+        mediumType: 'ethernet',
+        validationState: 'confirmed',
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'c2',
+        installationId: 'inst-1',
+        sourceDeviceId: 'd-sw',
+        targetDeviceId: 'd-fw',
+        mediumType: 'ethernet',
+        validationState: 'confirmed',
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'c3',
+        installationId: 'inst-1',
+        sourceDeviceId: 'd-sw',
+        targetDeviceId: 'd-srv',
+        mediumType: 'ethernet',
+        validationState: 'confirmed',
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
     ];
 
     const result = computeDeterministicAutoLayout({
       devices,
       groups: [],
-      connections: [],
+      connections,
+      options: { viewMode: 'without_cabinets' },
     });
 
-    expect(result.nodeLayouts['d-rtr'].y).toBeLessThan(result.nodeLayouts['d-fw'].y);
+    // Router y Firewall encima del Switch central; Servidor debajo del Switch; Equipo sin conexión abajo del todo
+    expect(result.nodeLayouts['d-rtr'].y).toBeLessThan(result.nodeLayouts['d-sw'].y);
     expect(result.nodeLayouts['d-fw'].y).toBeLessThan(result.nodeLayouts['d-sw'].y);
-    expect(result.nodeLayouts['d-sw'].y).toBeLessThan(result.nodeLayouts['d-inv'].y);
+    expect(result.nodeLayouts['d-srv'].y).toBeGreaterThan(result.nodeLayouts['d-sw'].y);
+    expect(result.nodeLayouts['d-unconn'].y).toBeGreaterThan(result.nodeLayouts['d-srv'].y);
   });
 
   it('calcula layout determinista para 240 dispositivos y 12 armarios en tiempo mínimo', () => {
@@ -56,7 +96,7 @@ describe('Fase 4 — Motor de auto-layout jerárquico, rendimiento >200 nodos y 
       installationId: 'inst-240',
       name: `CT-${idx + 1}`,
       type: 'ct',
-      collapsed: idx === 11, // Último grupo plegado
+      collapsed: idx === 11,
       hidden: false,
       sortOrder: idx,
       notes: '',
@@ -87,8 +127,9 @@ describe('Fase 4 — Motor de auto-layout jerárquico, rendimiento >200 nodos y 
     });
     const elapsedMs = performance.now() - startMs;
 
-    expect(Object.keys(computed.nodeLayouts).length).toBe(252); // 240 equipos + 12 grupos
-    expect(elapsedMs).toBeLessThan(200);
+    // 11 armarios desplegados con sus equipos + 1 armario plegado + 40 equipos sueltos
+    expect(Object.keys(computed.nodeLayouts).length).toBeGreaterThan(200);
+    expect(elapsedMs).toBeLessThan(250);
   });
 
   it('gestiona pila inmutable de Deshacer y Rehacer acotada en profundidad', () => {

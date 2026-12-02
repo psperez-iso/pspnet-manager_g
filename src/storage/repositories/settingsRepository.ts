@@ -37,6 +37,8 @@ export class SettingsRepository {
           ...DEFAULT_ROLE_ICON_MAP,
           ...(existing.roleDefaultIcons ?? {}),
         },
+        roleCustomLabels: existing.roleCustomLabels ?? {},
+        roleTextColors: existing.roleTextColors ?? {},
       };
     }
     const result = await initializeDatabase(this.database);
@@ -54,6 +56,8 @@ export class SettingsRepository {
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
     roleDefaultIcons?: RoleIconMapping;
+    roleCustomLabels?: Record<string, string>;
+    roleTextColors?: Record<string, string>;
   }): Promise<AppSettings> {
     this.database.assertWritable();
     const parsed = updatePreferencesSchema.parse(input);
@@ -86,6 +90,12 @@ export class SettingsRepository {
                 },
               }
             : {}),
+          ...(parsed.roleCustomLabels !== undefined
+            ? { roleCustomLabels: parsed.roleCustomLabels }
+            : {}),
+          ...(parsed.roleTextColors !== undefined
+            ? { roleTextColors: parsed.roleTextColors }
+            : {}),
           updatedAt: now,
         };
         await this.database.appSettings.put(updated);
@@ -114,6 +124,8 @@ export class SettingsRepository {
   async resetRoleDefaultIcons(): Promise<AppSettings> {
     return this.updatePreferences({
       roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
+      roleCustomLabels: {},
+      roleTextColors: {},
     });
   }
 

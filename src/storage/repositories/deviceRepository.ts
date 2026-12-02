@@ -53,6 +53,8 @@ export interface DeviceListItem {
   installationName: string;
   groupName?: string;
   parentDeviceName?: string;
+  clusterParentName?: string;
+  clusteredMembersCount: number;
   natFirewallName?: string;
   childDevicesCount: number;
   ipSummaries: string[];
@@ -71,8 +73,10 @@ export type UpdateDevicePatch = Partial<
     | 'serialNumber'
     | 'groupId'
     | 'parentDeviceId'
+    | 'clusterParentId'
     | 'natFirewallDeviceId'
     | 'iconOverride'
+    | 'textColorOverride'
     | 'isHidden'
     | 'isVirtual'
     | 'incomingPorts'
@@ -148,6 +152,7 @@ export class DeviceRepository {
     const colorRules = settings?.subnetColorRules ?? [];
 
     const childrenCountMap = new Map<string, number>();
+    const clusterCountMap = new Map<string, number>();
     const nameFrequencyByInst = new Map<string, number>();
 
     for (const dev of allDevices) {
@@ -155,6 +160,12 @@ export class DeviceRepository {
         childrenCountMap.set(
           dev.parentDeviceId,
           (childrenCountMap.get(dev.parentDeviceId) ?? 0) + 1
+        );
+      }
+      if (dev.clusterParentId) {
+        clusterCountMap.set(
+          dev.clusterParentId,
+          (clusterCountMap.get(dev.clusterParentId) ?? 0) + 1
         );
       }
       const normNameKey = `${dev.installationId}::${normalizeForSearch(dev.name)}`;
@@ -287,6 +298,9 @@ export class DeviceRepository {
       const natFirewallName = dev.natFirewallDeviceId
         ? deviceMap.get(dev.natFirewallDeviceId)?.name
         : undefined;
+      const clusterParentName = dev.clusterParentId
+        ? deviceMap.get(dev.clusterParentId)?.name
+        : undefined;
       const ipSummaries = ipsByDevice.get(dev.id) ?? [];
       const ipBadges = badgesByDevice.get(dev.id) ?? [];
 
@@ -329,6 +343,8 @@ export class DeviceRepository {
         installationName,
         groupName,
         parentDeviceName,
+        clusterParentName,
+        clusteredMembersCount: clusterCountMap.get(dev.id) ?? 0,
         natFirewallName,
         childDevicesCount: childrenCountMap.get(dev.id) ?? 0,
         ipSummaries,
@@ -442,6 +458,7 @@ export class DeviceRepository {
           installationId: validated.installationId,
           groupId: validated.groupId,
           parentDeviceId: validated.parentDeviceId,
+          clusterParentId: validated.clusterParentId,
           natFirewallDeviceId: validated.natFirewallDeviceId,
           name: validated.name,
           role: validated.role,
@@ -449,6 +466,7 @@ export class DeviceRepository {
           model: validated.model,
           serialNumber: validated.serialNumber,
           iconOverride: validated.iconOverride,
+          textColorOverride: validated.textColorOverride,
           isHidden: validated.isHidden,
           isVirtual: validated.isVirtual,
           incomingPorts: validated.incomingPorts,
@@ -574,10 +592,18 @@ export class DeviceRepository {
             'natFirewallDeviceId' in patch
               ? sanitizeText(patch.natFirewallDeviceId) || undefined
               : existing.natFirewallDeviceId,
+          clusterParentId:
+            'clusterParentId' in patch
+              ? sanitizeText(patch.clusterParentId) || undefined
+              : existing.clusterParentId,
           iconOverride:
             'iconOverride' in patch
               ? patch.iconOverride?.trim() || undefined
               : existing.iconOverride,
+          textColorOverride:
+            'textColorOverride' in patch
+              ? sanitizeText(patch.textColorOverride) || undefined
+              : existing.textColorOverride,
           isHidden: patch.isHidden ?? existing.isHidden,
           isVirtual: patch.isVirtual ?? existing.isVirtual,
           incomingPorts:
@@ -805,6 +831,258 @@ export class DeviceRepository {
         });
       }
     );
+  }
+
+  /**
+   * Crea de una sola vez `count` copias de un dispositivo (`1` a `200`).
+   * Si el nombre termina en número (ej. «Tracker 1»), incrementa correlativamente («Tracker 2», «Tracker 3»…);
+   * si no termina en número y `count > 1`, añade sufijo «1..N» opcional.
+   */
+  async duplicateMany(
+    id: string,
+    count: number,
+    autoNumber = true
+  ): Promise<Device[]> {
+    this.database.assertWritable();
+    const safeCount = Math.max(1, Math.min(200, Math.floor(count)));
+    const existing = await this.database.devices.get(id);
+    if (!existing) {
+      throw new Error('No se encontró el dispositivo base para duplicar.');
+    }
+
+    const trailingNumMatch = /^(.*?)[\s_-]*(\d+)$/.exec(existing.name.trim());
+    const basePrefix = trailingNumMatch
+      ? trailingNumMatch[1].trim()
+      : existing.name.trim();
+    const startNumber = trailingNumMatch ? Number(trailingNumMatch[2]) + 1 : 2;
+
+    const createdList: Device[] = [];
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        await markPendingReviewIfValidated(
+          this.database,
+          existing.installationId,
+          `Duplicación múltiple (×${safeCount}) de «${existing.name}»`
+        );
+
+        const now = nowIso();
+        for (let i = 0; i < safeCount; i += 1) {
+          const seqName =
+            autoNumber && safeCount > 1
+              ? `${basePrefix} ${startNumber + i}`
+              : existing.name;
+
+          const clone: Device = {
+            ...existing,
+            id: generateId(),
+            name: seqName,
+            serialNumber: undefined,
+            customFields: { ...existing.customFields },
+            createdAt: now,
+            updatedAt: now,
+          };
+          await this.database.devices.add(clone);
+          createdList.push(clone);
+        }
+
+        await this.database.changeLogs.add({
+          id: generateId(),
+          timestamp: now,
+          installationId: existing.installationId,
+          operation: 'create',
+          entityType: 'device',
+          entityId: existing.id,
+          summary: `Creadas ${createdList.length} copia(s) a partir de «${existing.name}».`,
+        });
+      }
+    );
+
+    return createdList;
+  }
+
+  /**
+   * Combina múltiples dispositivos individuales (ej. Tracker 1, Tracker 2… Tracker 20)
+   * dentro de un único cuadro agrupado contraído (ej. «Trackers») que se representa en el esquema
+   * como un solo bloque con una única línea hacia su Switch/Router, conservando todos los equipos
+   * individuales accesibles en una ventana emergente.
+   */
+  async combineDevicesIntoCluster(params: {
+    installationId: string;
+    deviceIds: string[];
+    clusterName: string;
+    groupId?: string;
+    connectToPeerDeviceId?: string;
+  }): Promise<Device> {
+    this.database.assertWritable();
+    const cleanName = sanitizeText(params.clusterName);
+    if (!cleanName) {
+      throw new Error('Indica un nombre para el conjunto agrupado (ej. Trackers).');
+    }
+    if (params.deviceIds.length < 2) {
+      throw new Error('Selecciona al menos 2 dispositivos para combinarlos.');
+    }
+
+    let clusterDevice!: Device;
+
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        const members: Device[] = [];
+        for (const dId of params.deviceIds) {
+          const d = await this.database.devices.get(dId);
+          if (d && d.installationId === params.installationId && d.role !== 'device_cluster') {
+            members.push(d);
+          }
+        }
+        if (members.length < 2) {
+          throw new Error('Selecciona al menos 2 dispositivos válidos de la misma instalación.');
+        }
+
+        await markPendingReviewIfValidated(
+          this.database,
+          params.installationId,
+          `Combinación de ${members.length} equipos en «${cleanName}»`
+        );
+
+        const now = nowIso();
+        const inferredGroupId = params.groupId ?? members[0].groupId;
+
+        clusterDevice = {
+          id: generateId(),
+          installationId: params.installationId,
+          groupId: inferredGroupId,
+          name: cleanName,
+          role: 'device_cluster',
+          vendor: members[0].vendor,
+          isHidden: false,
+          isVirtual: false,
+          customFields: {
+            'Rol agrupado': DEVICE_ROLE_LABELS[members[0].role],
+          },
+          notes: `Agrupación contraída de ${members.length} dispositivos (${members[0].name}…).`,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        await this.database.devices.add(clusterDevice);
+
+        // Asignar clusterParentId a todos los miembros
+        const memberIdSet = new Set(members.map((m) => m.id));
+        for (const member of members) {
+          await this.database.devices.put({
+            ...member,
+            clusterParentId: clusterDevice.id,
+            updatedAt: now,
+          });
+        }
+
+        // Detectar a qué Switch/equipo estaban unidos los miembros (o usar connectToPeerDeviceId)
+        // para asegurar que exista UNA ÚNICA línea limpia entre el cuadro contraído y dicho Switch!
+        const allConns = await this.database.connections
+          .where('installationId')
+          .equals(params.installationId)
+          .toArray();
+
+        let targetHubId = params.connectToPeerDeviceId;
+        if (!targetHubId) {
+          const peerFreq = new Map<string, number>();
+          for (const c of allConns) {
+            if (memberIdSet.has(c.sourceDeviceId) && !memberIdSet.has(c.targetDeviceId)) {
+              peerFreq.set(c.targetDeviceId, (peerFreq.get(c.targetDeviceId) ?? 0) + 1);
+            } else if (memberIdSet.has(c.targetDeviceId) && !memberIdSet.has(c.sourceDeviceId)) {
+              peerFreq.set(c.sourceDeviceId, (peerFreq.get(c.sourceDeviceId) ?? 0) + 1);
+            }
+          }
+          let bestCount = 0;
+          for (const [peerId, cnt] of peerFreq.entries()) {
+            if (cnt > bestCount) {
+              bestCount = cnt;
+              targetHubId = peerId;
+            }
+          }
+        }
+
+        if (targetHubId) {
+          await this.database.connections.add({
+            id: generateId(),
+            installationId: params.installationId,
+            sourceDeviceId: targetHubId,
+            targetDeviceId: clusterDevice.id,
+            mediumType: 'ethernet',
+            validationState: 'confirmed',
+            label: `${members.length} eq.`,
+            notes: `Enlace troncal único hacia el conjunto contraído «${cleanName}».`,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        await this.database.changeLogs.add({
+          id: generateId(),
+          timestamp: now,
+          installationId: params.installationId,
+          operation: 'create',
+          entityType: 'device',
+          entityId: clusterDevice.id,
+          summary: `Combinados ${members.length} dispositivos dentro del cuadro contraído «${cleanName}».`,
+        });
+      }
+    );
+
+    return clusterDevice;
+  }
+
+  /**
+   * Descombina un cuadro agrupado devolviendo sus dispositivos miembros a equipos independientes.
+   */
+  async uncombineCluster(clusterDeviceId: string): Promise<number> {
+    this.database.assertWritable();
+    let releasedCount = 0;
+
+    await this.database.transaction(
+      'rw',
+      [
+        ...getSnapshotTransactionTables(this.database),
+        this.database.diagnosticSessions,
+      ],
+      async () => {
+        const cluster = await this.database.devices.get(clusterDeviceId);
+        if (!cluster) return;
+
+        const allInstDevs = await this.database.devices
+          .where('installationId')
+          .equals(cluster.installationId)
+          .toArray();
+        const members = allInstDevs.filter(
+          (d) => d.clusterParentId === clusterDeviceId
+        );
+
+        const now = nowIso();
+        for (const m of members) {
+          await this.database.devices.put({
+            ...m,
+            clusterParentId: undefined,
+            updatedAt: now,
+          });
+          releasedCount += 1;
+        }
+
+        await this.database.connections
+          .where('sourceDeviceId')
+          .equals(clusterDeviceId)
+          .delete();
+        await this.database.connections
+          .where('targetDeviceId')
+          .equals(clusterDeviceId)
+          .delete();
+        await this.database.devices.delete(clusterDeviceId);
+      }
+    );
+
+    return releasedCount;
   }
 }
 

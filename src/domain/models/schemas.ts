@@ -83,6 +83,7 @@ export const createDeviceInputSchema = z.object({
   installationId: z.string().min(1, 'Debes seleccionar una instalación.'),
   groupId: optionalCleanString,
   parentDeviceId: optionalCleanString,
+  clusterParentId: optionalCleanString,
   natFirewallDeviceId: optionalCleanString,
   name: z
     .string()
@@ -97,6 +98,7 @@ export const createDeviceInputSchema = z.object({
   model: optionalCleanString,
   serialNumber: optionalCleanString,
   iconOverride: z.string().optional().transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined)),
+  textColorOverride: optionalCleanString,
   isHidden: z.boolean().optional().default(false),
   isVirtual: z.boolean().optional().default(false),
   incomingPorts: optionalCleanString,
@@ -268,6 +270,8 @@ export const updatePreferencesSchema = z.object({
   showInventoryIcons: z.boolean().optional(),
   inventoryColumns: z.array(z.enum(INVENTORY_COLUMN_KEYS)).min(1).optional(),
   roleDefaultIcons: z.record(z.string(), z.string()).optional(),
+  roleCustomLabels: z.record(z.string(), z.string()).optional(),
+  roleTextColors: z.record(z.string(), z.string()).optional(),
 });
 
 export const createConnectionInputSchema = z

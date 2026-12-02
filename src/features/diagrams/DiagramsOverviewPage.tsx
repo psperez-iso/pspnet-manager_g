@@ -24,6 +24,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import {
+  AlignCenterHorizontal,
   Box,
   Cable,
   ClipboardPaste,
@@ -35,6 +36,7 @@ import {
   LayoutGrid,
   MousePointerSquareDashed,
   Network as NetworkIcon,
+  Pencil,
   Plus,
   Redo2,
   Search,
@@ -43,7 +45,10 @@ import {
   Undo2,
   Wind,
 } from 'lucide-react';
-import { isNonNetworkElementRole } from '../../domain/models/catalogs';
+import {
+  isNonNetworkElementRole,
+  type DeviceRole,
+} from '../../domain/models/catalogs';
 import type {
   BusSegmentVisual,
   Connection,
@@ -78,8 +83,13 @@ import {
 } from '../../storage/repositories/diagramRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import {
+  getDeviceEffectiveTextColor,
+  getRoleDisplayLabel,
+} from '../../components/ui/DeviceIconBadge';
 import { DeviceFormModal } from '../inventory/DeviceFormModal';
 import { DeviceAddressingModal } from '../inventory/DeviceAddressingModal';
+import { ClusterMembersModal } from '../inventory/ClusterMembersModal';
 import {
   DeviceTopologyNode,
   GroupContainerNode,
@@ -124,6 +134,8 @@ function extractChildDeviceIdFromHandle(
   return m ? m[1] : undefined;
 }
 
+const AUTO_CLUSTER_THRESHOLD = 4;
+
 const TopologyCanvasInner: React.FC<{
   installationId: string;
   readOnly: boolean;
@@ -133,6 +145,9 @@ const TopologyCanvasInner: React.FC<{
 }> = ({ installationId, readOnly, hoverDelayMs, theme, showTechnicalIds }) => {
   const reactFlow = useReactFlow();
   const canvasWrapperRef = useRef<HTMLDivElement | null>(null);
+
+  // Modo Visualización (false, sin puntos ni controles de edición) vs Modo Edición (true)
+  const [editMode, setEditMode] = useState(false);
 
   const [diagram, setDiagram] = useState<Diagram | null>(null);
   const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>([]);
@@ -158,6 +173,12 @@ const TopologyCanvasInner: React.FC<{
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [addressingDevice, setAddressingDevice] = useState<Device | null>(null);
+
+  // Ventana emergente de detalle para cuadros contraídos (ej. Trackers x20)
+  const [clusterPopupState, setClusterPopupState] = useState<{
+    clusterDevice: Device;
+    virtualMembers?: Device[];
+  } | null>(null);
 
   const [connectionModalOpen, setConnectionModalOpen] = useState(false);
   const [editingConnection, setEditingConnection] =
@@ -271,6 +292,11 @@ const TopologyCanvasInner: React.FC<{
         viewMode: liveDiagram.viewMode ?? 'with_cabinets',
         autoAdjustRouting: liveDiagram.autoAdjustRouting ?? true,
         nodeLayoutsNoCabinets: liveDiagram.nodeLayoutsNoCabinets ?? {},
+        layerFlags: {
+          ...liveDiagram.layerFlags,
+          showUnconnectedDevices:
+            liveDiagram.layerFlags.showUnconnectedDevices ?? true,
+        },
       });
     }
   }, [liveDiagram]);
@@ -278,8 +304,10 @@ const TopologyCanvasInner: React.FC<{
   const activeViewMode: DiagramCabinetViewMode =
     diagram?.viewMode ?? 'with_cabinets';
   const autoAdjustEnabled = diagram?.autoAdjustRouting ?? true;
+  const showUnconnectedDevices =
+    diagram?.layerFlags.showUnconnectedDevices ?? true;
+  const canEdit = editMode && !readOnly;
 
-  // Arrastre solidario en tiempo real de todos los dispositivos de un armario
   const handleNodesChange = useCallback(
     (changes: NodeChange<Node>[]) => {
       onNodesChangeBase(changes);
@@ -320,7 +348,6 @@ const TopologyCanvasInner: React.FC<{
     [onNodesChangeBase, setNodes]
   );
 
-  // Guardar redimensionado manual de Armarios, Barra Switch o Barra VLAN
   const handleNodeResizeEnd = useCallback(
     async (
       entityId: string,
@@ -328,7 +355,7 @@ const TopologyCanvasInner: React.FC<{
       width: number,
       height: number
     ) => {
-      if (readOnly || !diagram) return;
+      if (!canEdit || !diagram) return;
       const updated = await diagramRepository.updateNodePositions(
         diagram.id,
         [{ entityId, entityKind, width, height }],
@@ -345,7 +372,7 @@ const TopologyCanvasInner: React.FC<{
           : null
       );
     },
-    [activeViewMode, diagram, readOnly]
+    [activeViewMode, canEdit, diagram]
   );
 
   const handleOpenEditDeviceById = useCallback(
@@ -371,18 +398,17 @@ const TopologyCanvasInner: React.FC<{
 
   const handleHideDevice = useCallback(
     async (devId: string) => {
-      if (readOnly) return;
+      if (!canEdit) return;
       await deviceRepository.setHidden(devId, true);
-      setFeedback('Dispositivo ocultado (puedes restaurarlo con «Mostrar ocultos»).');
+      setFeedback('Dispositivo ocultado.');
     },
-    [readOnly]
+    [canEdit]
   );
 
   const handleToggleCollapseGroup = useCallback(
     async (grpId: string) => {
-      if (readOnly) return;
       const grp = groups.find((g) => g.id === grpId);
-      if (!grp) return;
+      if (!grp || readOnly) return;
       await groupRepository.update(grpId, { collapsed: !grp.collapsed });
     },
     [groups, readOnly]
@@ -390,16 +416,16 @@ const TopologyCanvasInner: React.FC<{
 
   const handleHideGroup = useCallback(
     async (grpId: string) => {
-      if (readOnly) return;
+      if (!canEdit) return;
       await groupRepository.update(grpId, { hidden: true });
-      setFeedback('Armario/grupo ocultado sin eliminar sus dispositivos.');
+      setFeedback('Armario ocultado sin eliminar sus dispositivos.');
     },
-    [readOnly]
+    [canEdit]
   );
 
   const handleDeleteBus = useCallback(
     async (busId: string) => {
-      if (readOnly || !diagram) return;
+      if (!canEdit || !diagram) return;
       const next = await diagramRepository.removeBusSegment(diagram.id, busId);
       setUndoState((prev) =>
         prev
@@ -412,11 +438,12 @@ const TopologyCanvasInner: React.FC<{
           : null
       );
     },
-    [diagram, readOnly]
+    [canEdit, diagram]
   );
 
   const handleSelectConnection = useCallback(
     (connId: string) => {
+      if (!editMode) return;
       const found = connections.find((c) => c.id === connId);
       if (found) {
         setEditingConnection(found);
@@ -424,7 +451,7 @@ const TopologyCanvasInner: React.FC<{
         setConnectionModalOpen(true);
       }
     },
-    [connections]
+    [connections, editMode]
   );
 
   const handleConfirmSuggested = useCallback(
@@ -436,7 +463,109 @@ const TopologyCanvasInner: React.FC<{
     [readOnly]
   );
 
-  // Construir nodos y líneas del esquema según la vista activa ("Con armarios" vs "Sin armarios")
+  // Detectar agrupaciones automáticas contraídas cuando haya >= 4 dispositivos del mismo rol conectados como hojas a un mismo Switch/Hub
+  const autoClusterInfo = useMemo(() => {
+    const visibleDevs = devices.filter((d) => !d.isHidden);
+    const visMap = new Map(visibleDevs.map((d) => [d.id, d]));
+
+    const manualClusterMembers = new Map<string, Device[]>();
+    for (const d of visibleDevs) {
+      if (d.clusterParentId && visMap.has(d.clusterParentId)) {
+        const list = manualClusterMembers.get(d.clusterParentId) ?? [];
+        list.push(d);
+        manualClusterMembers.set(d.clusterParentId, list);
+      }
+    }
+
+    // Buscar hojas independientes con exactamente 1 enlace hacia un mismo Switch/Hub y mismo rol + mismo armario
+    const connsByDev = new Map<string, Connection[]>();
+    for (const c of connections) {
+      const l1 = connsByDev.get(c.sourceDeviceId) ?? [];
+      l1.push(c);
+      connsByDev.set(c.sourceDeviceId, l1);
+      const l2 = connsByDev.get(c.targetDeviceId) ?? [];
+      l2.push(c);
+      connsByDev.set(c.targetDeviceId, l2);
+    }
+
+    const buckets = new Map<
+      string,
+      { hubId: string; role: DeviceRole; groupId?: string; members: Device[] }
+    >();
+
+    for (const d of visibleDevs) {
+      if (
+        d.parentDeviceId ||
+        d.clusterParentId ||
+        d.role === 'switch' ||
+        d.role === 'router' ||
+        d.role === 'firewall' ||
+        d.role === 'device_cluster'
+      ) {
+        continue;
+      }
+      const dConns = connsByDev.get(d.id) ?? [];
+      if (dConns.length !== 1) continue;
+      const single = dConns[0];
+      const hubId =
+        single.sourceDeviceId === d.id
+          ? single.targetDeviceId
+          : single.sourceDeviceId;
+      const key = `${hubId}::${d.role}::${d.groupId ?? 'none'}`;
+      const b = buckets.get(key) ?? {
+        hubId,
+        role: d.role,
+        groupId: d.groupId,
+        members: [],
+      };
+      b.members.push(d);
+      buckets.set(key, b);
+    }
+
+    const autoRepresentativeMap = new Map<string, Device[]>(); // repDevice.id -> all members (including rep)
+    const suppressedAutoMemberIds = new Set<string>();
+
+    for (const bucket of buckets.values()) {
+      if (bucket.members.length >= AUTO_CLUSTER_THRESHOLD) {
+        const sorted = [...bucket.members].sort((a, b) =>
+          a.name.localeCompare(b.name, 'es', { numeric: true })
+        );
+        const rep = sorted[0];
+        autoRepresentativeMap.set(rep.id, sorted);
+        for (let i = 1; i < sorted.length; i += 1) {
+          suppressedAutoMemberIds.add(sorted[i].id);
+        }
+      }
+    }
+
+    return {
+      manualClusterMembers,
+      autoRepresentativeMap,
+      suppressedAutoMemberIds,
+    };
+  }, [connections, devices]);
+
+  const handleOpenClusterDetailById = useCallback(
+    (deviceId: string) => {
+      const dev = devices.find((d) => d.id === deviceId);
+      if (!dev) return;
+      const autoMembers = autoClusterInfo.autoRepresentativeMap.get(deviceId);
+      if (autoMembers) {
+        setClusterPopupState({
+          clusterDevice: {
+            ...dev,
+            name: `${getRoleDisplayLabel(dev.role, appSettings?.roleCustomLabels)}s`,
+          },
+          virtualMembers: autoMembers,
+        });
+      } else {
+        setClusterPopupState({ clusterDevice: dev });
+      }
+    },
+    [appSettings?.roleCustomLabels, autoClusterInfo.autoRepresentativeMap, devices]
+  );
+
+  // Construcción del grafo sincronizado
   useEffect(() => {
     if (!diagram) return;
 
@@ -447,8 +576,11 @@ const TopologyCanvasInner: React.FC<{
 
     const rules = appSettings?.subnetColorRules ?? [];
     const roleIcons = appSettings?.roleDefaultIcons;
+    const roleCustomLabels = appSettings?.roleCustomLabels;
+    const roleTextColors = appSettings?.roleTextColors;
     const netMap = new Map(networks.map((n) => [n.id, n]));
     const ifaceMap = new Map(interfaces.map((i) => [i.id, i]));
+
     const visibleGroups =
       activeViewMode === 'with_cabinets'
         ? groups.filter((g) => !g.hidden)
@@ -462,11 +594,14 @@ const TopologyCanvasInner: React.FC<{
         ? new Set(groups.filter((g) => g.hidden).map((g) => g.id))
         : new Set<string>();
 
-    const visibleDevices = devices.filter((d) => !d.isHidden);
+    const visibleDevices = devices.filter(
+      (d) => !d.isHidden && !autoClusterInfo.suppressedAutoMemberIds.has(d.id)
+    );
     const visibleDevMap = new Map(visibleDevices.map((d) => [d.id, d]));
 
     const childrenByRootId = new Map<string, Device[]>();
     for (const dev of visibleDevices) {
+      if (dev.clusterParentId) continue; // Los miembros de un cluster manual van dentro del popup del cuadro contraído
       const rootId = resolveRootHostDeviceId(dev.id, visibleDevMap);
       if (rootId !== dev.id) {
         const list = childrenByRootId.get(rootId) ?? [];
@@ -480,6 +615,12 @@ const TopologyCanvasInner: React.FC<{
       if (
         !diagram.layerFlags.showSuggestedLinks &&
         conn.validationState === 'suggested'
+      ) {
+        continue;
+      }
+      if (
+        autoClusterInfo.suppressedAutoMemberIds.has(conn.sourceDeviceId) ||
+        autoClusterInfo.suppressedAutoMemberIds.has(conn.targetDeviceId)
       ) {
         continue;
       }
@@ -545,7 +686,7 @@ const TopologyCanvasInner: React.FC<{
     >();
     const allObstacleBoxes: ObstacleBox[] = [];
 
-    // 1. Armarios visibles (solo en modo 'with_cabinets')
+    // 1. Armarios
     visibleGroups.forEach((grp, gIdx) => {
       const saved = activeLayoutMap[grp.id];
       const x = saved?.x ?? 80 + (gIdx % 3) * 580;
@@ -558,6 +699,7 @@ const TopologyCanvasInner: React.FC<{
         name: grp.name,
         groupType: grp.type,
         collapsed: grp.collapsed,
+        editMode: canEdit,
         memberCount: memberCountByGroup.get(grp.id) ?? 0,
         onToggleCollapse: handleToggleCollapseGroup,
         onHideGroup: handleHideGroup,
@@ -569,6 +711,7 @@ const TopologyCanvasInner: React.FC<{
         type: 'groupNode',
         position: { x, y },
         style: { width, height },
+        draggable: canEdit,
         zIndex: -1,
         data: groupData,
       });
@@ -590,6 +733,7 @@ const TopologyCanvasInner: React.FC<{
           label: bus.label,
           color: bus.color,
           width: bus.width,
+          editMode: canEdit,
           onDeleteBus: handleDeleteBus,
           onResizeEnd: handleNodeResizeEnd,
         };
@@ -598,31 +742,31 @@ const TopologyCanvasInner: React.FC<{
           type: 'vlanBusNode',
           position: { x: bus.x, y: bus.y },
           style: { width: bus.width, height: 44 },
+          draggable: canEdit,
           zIndex: 0,
           data: busData,
         });
       }
     }
 
-    // 3. Dispositivos raíz (con sus módulos hijos unificados)
-    const visibleRootDeviceIds = new Set<string>();
-    const groupMemberCounter = new Map<string, number>();
+    // Precalcular posiciones iniciales de nodos raíz para saber de qué lado (izquierdo/derecho) entra el cable de iRMC
+    const tempPositions = new Map<string, { x: number; y: number }>();
     let ungroupedCounter = 0;
+    const groupMemberCounter = new Map<string, number>();
 
     for (const dev of visibleDevices) {
       const rootHostId = resolveRootHostDeviceId(dev.id, visibleDevMap);
       if (rootHostId !== dev.id) continue;
-
       if (dev.groupId && hiddenGroupIds.has(dev.groupId)) continue;
       if (dev.groupId && collapsedGroupIds.has(dev.groupId)) continue;
       if (activeLayoutMap[dev.id]?.hidden) continue;
 
-      visibleRootDeviceIds.add(dev.id);
+      const deg = rootDegreeMap.get(dev.id) ?? 0;
+      if (!showUnconnectedDevices && deg === 0) continue;
 
       const saved = activeLayoutMap[dev.id];
-      let position: { x: number; y: number };
       if (saved) {
-        position = { x: saved.x, y: saved.y };
+        tempPositions.set(dev.id, { x: saved.x, y: saved.y });
       } else if (
         activeViewMode === 'with_cabinets' &&
         dev.groupId &&
@@ -630,23 +774,93 @@ const TopologyCanvasInner: React.FC<{
       ) {
         const idxInGrp = groupMemberCounter.get(dev.groupId) ?? 0;
         groupMemberCounter.set(dev.groupId, idxInGrp + 1);
-        position = computeFallbackNodePosition(
-          idxInGrp,
-          activeLayoutMap[dev.groupId]
+        tempPositions.set(
+          dev.id,
+          computeFallbackNodePosition(idxInGrp, activeLayoutMap[dev.groupId])
         );
       } else {
-        position = computeFallbackNodePosition(ungroupedCounter);
+        // Si no tiene conexión y aún no tenía posición guardada, colocarlo abajo del todo por defecto!
+        if (deg === 0) {
+          tempPositions.set(dev.id, {
+            x: 220 + (ungroupedCounter % 5) * 285,
+            y: 790 + Math.floor(ungroupedCounter / 5) * 165,
+          });
+        } else {
+          tempPositions.set(dev.id, computeFallbackNodePosition(ungroupedCounter));
+        }
         ungroupedCounter += 1;
       }
+    }
 
-      const isSwitchBus =
-        dev.role === 'switch' && (rootDegreeMap.get(dev.id) ?? 0) >= 2;
+    // Detectar qué tarjetas hijas (iRMC) tienen cable externo por la izquierda o por la derecha para dibujar su trazo profundo
+    const childCableSides = new Map<
+      string,
+      { left: boolean; right: boolean }
+    >();
+
+    for (const conn of connections) {
+      if (
+        !diagram.layerFlags.showSuggestedLinks &&
+        conn.validationState === 'suggested'
+      ) {
+        continue;
+      }
+      const sRoot = resolveRootHostDeviceId(conn.sourceDeviceId, visibleDevMap);
+      const tRoot = resolveRootHostDeviceId(conn.targetDeviceId, visibleDevMap);
+      if (sRoot === tRoot) continue;
+      const sPos = tempPositions.get(sRoot);
+      const tPos = tempPositions.get(tRoot);
+      if (!sPos || !tPos) continue;
+
+      if (conn.sourceDeviceId !== sRoot) {
+        const peerIsStrictlyRight = tPos.x > sPos.x + 110;
+        const cur = childCableSides.get(conn.sourceDeviceId) ?? {
+          left: false,
+          right: false,
+        };
+        if (peerIsStrictlyRight) cur.right = true;
+        else cur.left = true;
+        childCableSides.set(conn.sourceDeviceId, cur);
+      }
+      if (conn.targetDeviceId !== tRoot) {
+        const peerIsStrictlyRight = sPos.x > tPos.x + 110;
+        const cur = childCableSides.get(conn.targetDeviceId) ?? {
+          left: false,
+          right: false,
+        };
+        if (peerIsStrictlyRight) cur.right = true;
+        else cur.left = true;
+        childCableSides.set(conn.targetDeviceId, cur);
+      }
+    }
+
+    // 3. Crear nodos raíz visibles
+    const visibleRootDeviceIds = new Set<string>();
+
+    for (const [devId, position] of tempPositions.entries()) {
+      const dev = visibleDevMap.get(devId)!;
+      visibleRootDeviceIds.add(dev.id);
+
+      const saved = activeLayoutMap[dev.id];
+      const deg = rootDegreeMap.get(dev.id) ?? 0;
+      const isSwitchBus = dev.role === 'switch' && deg >= 2;
       const childrenList = childrenByRootId.get(dev.id) ?? [];
 
-      const estWidth = saved?.width ?? (isSwitchBus ? 460 : 245);
+      const manualClusterList =
+        autoClusterInfo.manualClusterMembers.get(dev.id) ?? [];
+      const autoClusterList =
+        autoClusterInfo.autoRepresentativeMap.get(dev.id) ?? [];
+      const isClusterBox =
+        dev.role === 'device_cluster' || autoClusterList.length > 0;
+      const clusteredCount =
+        dev.role === 'device_cluster'
+          ? manualClusterList.length
+          : autoClusterList.length;
+
+      const estWidth = saved?.width ?? (isSwitchBus ? 480 : 245);
       const estHeight =
         saved?.height ??
-        (isSwitchBus ? 88 : 135 + childrenList.length * 56);
+        (isSwitchBus ? 86 : 135 + childrenList.length * 56);
 
       rootNodePositions.set(dev.id, {
         x: position.x,
@@ -665,31 +879,52 @@ const TopologyCanvasInner: React.FC<{
       });
 
       const embeddedChildren: EmbeddedChildDeviceItem[] = childrenList.map(
-        (ch) => ({
-          deviceId: ch.id,
-          name: ch.name,
-          role: ch.role,
-          iconOverride: ch.iconOverride,
-          ipLines: (ipsByDevice.get(ch.id) ?? []).map((l) => ({
-            id: l.id,
-            display: l.display,
-            colorHex: l.colorHex,
-            isNat: l.isNat,
-          })),
-        })
+        (ch) => {
+          const sides = childCableSides.get(ch.id);
+          return {
+            deviceId: ch.id,
+            name: ch.name,
+            role: ch.role,
+            iconOverride: ch.iconOverride,
+            textColor: getDeviceEffectiveTextColor(
+              ch.role,
+              ch.textColorOverride,
+              roleTextColors
+            ),
+            hasLeftCable: sides?.left ?? false,
+            hasRightCable: sides?.right ?? false,
+            ipLines: (ipsByDevice.get(ch.id) ?? []).map((l) => ({
+              id: l.id,
+              display: l.display,
+              colorHex: l.colorHex,
+              isNat: l.isNat,
+            })),
+          };
+        }
       );
 
       const natFwName = dev.natFirewallDeviceId
         ? visibleDevMap.get(dev.natFirewallDeviceId)?.name
         : undefined;
 
+      const displayClusterTitle =
+        autoClusterList.length > 0
+          ? `${getRoleDisplayLabel(dev.role, roleCustomLabels)}s`
+          : dev.name;
+
       const devData: DeviceNodeData = {
         deviceId: dev.id,
-        name: dev.name,
+        name: displayClusterTitle,
         role: dev.role,
         vendor: dev.vendor,
         iconOverride: dev.iconOverride,
+        textColor: getDeviceEffectiveTextColor(
+          dev.role,
+          dev.textColorOverride,
+          roleTextColors
+        ),
         roleDefaultIcons: roleIcons,
+        roleCustomLabels,
         groupName:
           activeViewMode === 'with_cabinets' && dev.groupId
             ? groupMap.get(dev.groupId)?.name
@@ -697,7 +932,10 @@ const TopologyCanvasInner: React.FC<{
         natFirewallName: natFwName,
         isVirtual: dev.isVirtual,
         isSwitchBus,
+        isClusterBox,
+        clusteredCount,
         customWidth: saved?.width,
+        editMode: canEdit,
         showTechnicalIds,
         duplicateNameCount: nameFreq.get(normalizeForSearch(dev.name)) ?? 1,
         ipLines: ipsByDevice.get(dev.id) ?? [],
@@ -709,6 +947,7 @@ const TopologyCanvasInner: React.FC<{
         highlighted: highlightedDeviceId === dev.id,
         onSelectEdit: handleOpenEditDeviceById,
         onSelectIps: handleOpenIpsById,
+        onOpenClusterDetail: handleOpenClusterDetailById,
         onHideFromDiagram: handleHideDevice,
         onResizeEnd: handleNodeResizeEnd,
         hoverDelayMs,
@@ -719,25 +958,36 @@ const TopologyCanvasInner: React.FC<{
         type: 'deviceNode',
         position,
         style: isSwitchBus && saved?.width ? { width: saved.width } : undefined,
+        draggable: canEdit,
         zIndex: 2,
         data: devData,
       });
     }
 
-    // 4. Construir aristas soportando cables independientes de iRMC, handles manuales reconectables y evasión de obstáculos
+    // 4. Construir aristas (omitiendo los N-1 enlaces redundantes de un auto-cluster y dirigiendo iRMC por el flanco exterior sin cruzar Hyper-V)
     interface RawEdgeSpec {
       conn: Connection;
       sourceRootId: string;
       targetRootId: string;
       fixedSourceHandle?: string;
       fixedTargetHandle?: string;
+      isAutoClusterSummary?: boolean;
+      autoClusterCount?: number;
     }
 
     const rawSpecs: RawEdgeSpec[] = [];
+    const seenRootPairsForClusters = new Set<string>();
+
     for (const conn of connections) {
       if (
         !diagram.layerFlags.showSuggestedLinks &&
         conn.validationState === 'suggested'
+      ) {
+        continue;
+      }
+      if (
+        autoClusterInfo.suppressedAutoMemberIds.has(conn.sourceDeviceId) ||
+        autoClusterInfo.suppressedAutoMemberIds.has(conn.targetDeviceId)
       ) {
         continue;
       }
@@ -759,20 +1009,47 @@ const TopologyCanvasInner: React.FC<{
         continue;
       }
 
+      // Si alguno de los dos es un cluster manual/automático, garantizar UNA ÚNICA línea entre el cluster y ese vecino
+      const autoListSrc = autoClusterInfo.autoRepresentativeMap.get(sourceRootId);
+      const autoListTgt = autoClusterInfo.autoRepresentativeMap.get(targetRootId);
+      const isClusterEdge =
+        Boolean(autoListSrc) ||
+        Boolean(autoListTgt) ||
+        visibleDevMap.get(sourceRootId)?.role === 'device_cluster' ||
+        visibleDevMap.get(targetRootId)?.role === 'device_cluster';
+
+      if (isClusterEdge) {
+        const pk =
+          sourceRootId < targetRootId
+            ? `${sourceRootId}::${targetRootId}`
+            : `${targetRootId}::${sourceRootId}`;
+        if (seenRootPairsForClusters.has(pk)) continue;
+        seenRootPairsForClusters.add(pk);
+      }
+
       const savedEdgeLayout = diagram.edgeLayouts[conn.id];
       const srcBox = rootNodePositions.get(sourceRootId);
       const tgtBox = rootNodePositions.get(targetRootId);
-      const peerIsRight = (tgtBox?.x ?? 0) >= (srcBox?.x ?? 0);
 
-      // Si el extremo pertenece a una tarjeta hija integrada (ej. iRMC dentro de Hyper-V), sale de su propia sub-caja!
       let childSourceHandle: string | undefined;
       if (conn.sourceDeviceId !== sourceRootId) {
-        childSourceHandle = `child-out-${peerIsRight ? 'right' : 'left'}-${conn.sourceDeviceId}`;
+        const peerRight = (tgtBox?.x ?? 0) > (srcBox?.x ?? 0) + 110;
+        childSourceHandle = `child-out-${peerRight ? 'right' : 'left'}-${conn.sourceDeviceId}`;
       }
 
       let childTargetHandle: string | undefined;
       if (conn.targetDeviceId !== targetRootId) {
-        childTargetHandle = `child-in-${peerIsRight ? 'left' : 'right'}-${conn.targetDeviceId}`;
+        const peerRight = (srcBox?.x ?? 0) > (tgtBox?.x ?? 0) + 110;
+        childTargetHandle = `child-in-${peerRight ? 'right' : 'left'}-${conn.targetDeviceId}`;
+      }
+
+      // Si conecta con un iRMC lateral izquierdo, pedir también la ranura izquierda del Switch (`slot 0`) para bajar recto por el flanco exterior sin pasar jamás por detrás de Hyper-V!
+      let preferredPeerHandleForChildSrc: string | undefined;
+      let preferredPeerHandleForChildTgt: string | undefined;
+      if (childTargetHandle?.includes('-left-') && tgtBox && srcBox && srcBox.y < tgtBox.y) {
+        preferredPeerHandleForChildSrc = 'perim-out-bottom-0';
+      } else if (childSourceHandle?.includes('-left-') && srcBox && tgtBox && tgtBox.y < srcBox.y) {
+        preferredPeerHandleForChildTgt = 'perim-in-bottom-0';
       }
 
       rawSpecs.push({
@@ -780,9 +1057,15 @@ const TopologyCanvasInner: React.FC<{
         sourceRootId,
         targetRootId,
         fixedSourceHandle:
-          savedEdgeLayout?.manualSourceHandle ?? childSourceHandle,
+          savedEdgeLayout?.manualSourceHandle ??
+          childSourceHandle ??
+          preferredPeerHandleForChildSrc,
         fixedTargetHandle:
-          savedEdgeLayout?.manualTargetHandle ?? childTargetHandle,
+          savedEdgeLayout?.manualTargetHandle ??
+          childTargetHandle ??
+          preferredPeerHandleForChildTgt,
+        isAutoClusterSummary: Boolean(autoListSrc || autoListTgt),
+        autoClusterCount: autoListSrc?.length ?? autoListTgt?.length,
       });
     }
 
@@ -804,15 +1087,32 @@ const TopologyCanvasInner: React.FC<{
       const srcDev = visibleDevMap.get(conn.sourceDeviceId);
       const tgtDev = visibleDevMap.get(conn.targetDeviceId);
       const srcRootDev = visibleDevMap.get(spec.sourceRootId);
-      const tgtRootDev = visibleDevMap.get(spec.targetRootId);
+      const tgtRootDev = visibleDevMap.get(spec.targetDeviceId);
 
-      // Obstáculos que NO son ni los dos equipos extremos ni los propios armarios donde residen esos dos extremos
-      const ownAllowedIds = new Set<string>([
-        spec.sourceRootId,
-        spec.targetRootId,
-      ]);
+      // Importante: si el extremo es una tarjeta hija (ej. iRMC), NO excluir el cuerpo de Hyper-V de los obstáculos salvo su margen lateral, para que la línea nunca atraviese Hyper-V por detrás!
+      const isChildEndpoint =
+        conn.sourceDeviceId !== spec.sourceRootId ||
+        conn.targetDeviceId !== spec.targetRootId;
+
+      const ownAllowedIds = new Set<string>();
+      if (!isChildEndpoint) {
+        ownAllowedIds.add(spec.sourceRootId);
+        ownAllowedIds.add(spec.targetRootId);
+      } else {
+        if (conn.sourceDeviceId === spec.sourceRootId) {
+          ownAllowedIds.add(spec.sourceRootId);
+        }
+        if (conn.targetDeviceId === spec.targetRootId) {
+          ownAllowedIds.add(spec.targetRootId);
+        }
+      }
+
       if (srcRootDev?.groupId) ownAllowedIds.add(`group::${srcRootDev.groupId}`);
       if (tgtRootDev?.groupId) ownAllowedIds.add(`group::${tgtRootDev.groupId}`);
+      const tgtRootActual = visibleDevMap.get(spec.targetRootId);
+      if (tgtRootActual?.groupId) {
+        ownAllowedIds.add(`group::${tgtRootActual.groupId}`);
+      }
 
       const obstaclesForEdge = autoAdjustEnabled
         ? allObstacleBoxes.filter((ob) => !ownAllowedIds.has(ob.id))
@@ -830,14 +1130,22 @@ const TopologyCanvasInner: React.FC<{
         ? ifaceMap.get(conn.targetInterfaceId)
         : undefined;
 
+      const effectiveLabel = spec.isAutoClusterSummary
+        ? `${spec.autoClusterCount} enlaces agrupados`
+        : conn.label;
+
       const edgeData: TopologyEdgeData = {
         connectionId: conn.id,
-        sourcePortLabel: conn.sourcePortLabel,
-        targetPortLabel: conn.targetPortLabel,
+        sourcePortLabel: spec.isAutoClusterSummary
+          ? undefined
+          : conn.sourcePortLabel,
+        targetPortLabel: spec.isAutoClusterSummary
+          ? undefined
+          : conn.targetPortLabel,
         sourcePortState: srcIface?.validationState,
         targetPortState: tgtIface?.validationState,
         protocolLabel: conn.protocolLabel,
-        label: conn.label,
+        label: effectiveLabel,
         isNatLink: conn.isNatLink,
         isNonNetworkElementLink,
         routeLaneOffset: routing?.routeLaneOffset ?? 0,
@@ -846,7 +1154,7 @@ const TopologyCanvasInner: React.FC<{
         validationState: conn.validationState,
         showInterfaces: diagram.layerFlags.showInterfaces,
         onSelectConnection: handleSelectConnection,
-        onConfirmSuggested: handleConfirmSuggested,
+        onConfirmSuggested: canEdit ? handleConfirmSuggested : undefined,
       };
 
       return {
@@ -856,7 +1164,7 @@ const TopologyCanvasInner: React.FC<{
         sourceHandle: routing?.sourceHandle ?? 'default-out',
         targetHandle: routing?.targetHandle ?? 'default-in',
         type: 'portEdge',
-        reconnectable: !readOnly,
+        reconnectable: canEdit,
         data: edgeData,
       };
     });
@@ -874,6 +1182,8 @@ const TopologyCanvasInner: React.FC<{
     diagram,
     activeViewMode,
     autoAdjustEnabled,
+    showUnconnectedDevices,
+    canEdit,
     devices,
     groups,
     interfaces,
@@ -881,12 +1191,13 @@ const TopologyCanvasInner: React.FC<{
     networks,
     connections,
     appSettings,
-    readOnly,
+    autoClusterInfo,
     highlightedDeviceId,
     hoverDelayMs,
     showTechnicalIds,
     handleOpenEditDeviceById,
     handleOpenIpsById,
+    handleOpenClusterDetailById,
     handleHideDevice,
     handleToggleCollapseGroup,
     handleHideGroup,
@@ -900,7 +1211,7 @@ const TopologyCanvasInner: React.FC<{
 
   const persistDraggedNodes = useCallback(
     async (movedNodes: Node[]) => {
-      if (readOnly || !diagram || movedNodes.length === 0) return;
+      if (!canEdit || !diagram || movedNodes.length === 0) return;
 
       const updates = movedNodes.map((n) => {
         if (n.id.startsWith('group::')) {
@@ -944,12 +1255,12 @@ const TopologyCanvasInner: React.FC<{
           : null
       );
     },
-    [activeViewMode, diagram, readOnly]
+    [activeViewMode, canEdit, diagram]
   );
 
   const handleConnect = useCallback(
     (params: FlowConnection) => {
-      if (readOnly || !params.source || !params.target) return;
+      if (!canEdit || !params.source || !params.target) return;
       if (
         params.source.startsWith('group::') ||
         params.target.startsWith('group::') ||
@@ -971,13 +1282,12 @@ const TopologyCanvasInner: React.FC<{
       });
       setConnectionModalOpen(true);
     },
-    [readOnly]
+    [canEdit]
   );
 
-  // Pinchar y arrastrar el pequeño círculo extremo de una línea hacia otro punto de conexión o equipo
   const handleReconnectEdge = useCallback(
     async (oldEdge: Edge, newConnection: FlowConnection) => {
-      if (readOnly || !diagram || !newConnection.source || !newConnection.target) {
+      if (!canEdit || !diagram || !newConnection.source || !newConnection.target) {
         return;
       }
       if (
@@ -1036,11 +1346,32 @@ const TopologyCanvasInner: React.FC<{
       );
       setFeedback('Punto de unión actualizado manualmente.');
     },
-    [connections, diagram, readOnly]
+    [canEdit, connections, diagram]
   );
 
+  const handleSnapAlignAdjust = async () => {
+    if (!canEdit || !diagram) return;
+    const updated = await diagramRepository.runSnapAlignAdjustment(
+      diagram.id,
+      activeViewMode
+    );
+    setUndoState((prev) =>
+      prev
+        ? pushUndoSnapshot(prev, {
+            nodeLayouts: updated.nodeLayouts,
+            nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
+            edgeLayouts: updated.edgeLayouts,
+            busSegments: updated.busSegments,
+          })
+        : null
+    );
+    setFeedback(
+      'Dispositivos cuadradados y unidos por sus puntos más próximos y rectos conservando tu estructura.'
+    );
+  };
+
   const handleGenerateAutoConnections = async () => {
-    if (readOnly || !diagram) return;
+    if (!canEdit || !diagram) return;
     const { createdCount } =
       await connectionRepository.generateSuggestedTopologyConnections(
         installationId
@@ -1060,13 +1391,13 @@ const TopologyCanvasInner: React.FC<{
         : null
     );
     setTimeout(() => {
-      void reactFlow.fitView({ padding: 0.14, duration: 350 });
+      void reactFlow.fitView({ padding: 0.12, duration: 350 });
     }, 80);
 
     setFeedback(
       createdCount > 0
-        ? `Generadas ${createdCount} sugerencias (incluyendo iRMC, Switch y NAT) y ordenado el esquema.`
-        : 'Esquema reordenado centrando el elemento predominante.'
+        ? `Generadas ${createdCount} sugerencias y ordenado el esquema en horizontal.`
+        : 'Esquema reordenado en disposición horizontal apaisada.'
     );
   };
 
@@ -1088,12 +1419,10 @@ const TopologyCanvasInner: React.FC<{
         : null
     );
     setTimeout(() => {
-      void reactFlow.fitView({ padding: 0.14, duration: 350 });
+      void reactFlow.fitView({ padding: 0.12, duration: 350 });
     }, 70);
     setFeedback(
-      preserveManualHandles
-        ? 'Esquema centrado y ordenado respetando tus puntos de conexión manuales.'
-        : 'Esquema centrado y ordenado recalculando óptimamente todos los puntos de conexión.'
+      'Esquema ordenado en disposición horizontal apaisada sin solapamientos.'
     );
   };
 
@@ -1104,17 +1433,22 @@ const TopologyCanvasInner: React.FC<{
     );
     setFeedback(
       removed > 0
-        ? `Eliminadas ${removed} sugerencia(s) de conexión (puedes deshacer abajo a la derecha).`
+        ? `Eliminadas ${removed} sugerencia(s) de conexión.`
         : 'No había conexiones en estado Sugerido.'
     );
   };
 
+  // Al exportar a PDF forzamos temporalmente Visualización limpia (cero circulitos de unión)
   const handleExportSinglePagePdf = async () => {
     if (!canvasWrapperRef.current || !installation) return;
+    const wasEdit = editMode;
     setExportingPdf(true);
+    if (wasEdit) {
+      setEditMode(false);
+    }
     try {
-      await reactFlow.fitView({ padding: 0.12, duration: 0 });
-      await new Promise((r) => setTimeout(r, 120));
+      await reactFlow.fitView({ padding: 0.1, duration: 0 });
+      await new Promise((r) => setTimeout(r, 160));
       await exportDiagramSinglePageLandscapePdf({
         canvasContainerEl: canvasWrapperRef.current,
         installation,
@@ -1125,13 +1459,14 @@ const TopologyCanvasInner: React.FC<{
         theme,
       });
       setFeedback(
-        'PDF descargado correctamente en una única página horizontal A4.'
+        'PDF descargado en una única página horizontal A4 limpia (sin puntos de edición).'
       );
     } catch (err) {
       setFeedback(
         err instanceof Error ? err.message : 'No se pudo generar el PDF.'
       );
     } finally {
+      if (wasEdit) setEditMode(true);
       setExportingPdf(false);
     }
   };
@@ -1139,7 +1474,6 @@ const TopologyCanvasInner: React.FC<{
   const handleSwitchViewMode = async (nextMode: DiagramCabinetViewMode) => {
     if (!diagram || nextMode === activeViewMode) return;
     await diagramRepository.setViewMode(diagram.id, nextMode);
-    // Si la vista destino aún no tenía posiciones guardadas, calcularle una ordenación limpia inicial
     const mapForTarget =
       nextMode === 'without_cabinets'
         ? diagram.nodeLayoutsNoCabinets ?? {}
@@ -1151,12 +1485,12 @@ const TopologyCanvasInner: React.FC<{
       });
     }
     setTimeout(() => {
-      void reactFlow.fitView({ padding: 0.14, duration: 300 });
+      void reactFlow.fitView({ padding: 0.12, duration: 300 });
     }, 80);
   };
 
   const handleUndo = useCallback(async () => {
-    if (readOnly || !diagram || !undoState || undoState.past.length === 0) {
+    if (!canEdit || !diagram || !undoState || undoState.past.length === 0) {
       return;
     }
     const nextUndo = stepUndo(undoState);
@@ -1165,10 +1499,10 @@ const TopologyCanvasInner: React.FC<{
       diagram.id,
       nextUndo.present
     );
-  }, [diagram, readOnly, undoState]);
+  }, [canEdit, diagram, undoState]);
 
   const handleRedo = useCallback(async () => {
-    if (readOnly || !diagram || !undoState || undoState.future.length === 0) {
+    if (!canEdit || !diagram || !undoState || undoState.future.length === 0) {
       return;
     }
     const nextRedo = stepRedo(undoState);
@@ -1177,7 +1511,7 @@ const TopologyCanvasInner: React.FC<{
       diagram.id,
       nextRedo.present
     );
-  }, [diagram, readOnly, undoState]);
+  }, [canEdit, diagram, undoState]);
 
   const handleCopySelection = useCallback(() => {
     const selectedDeviceNodes = nodes.filter(
@@ -1205,7 +1539,7 @@ const TopologyCanvasInner: React.FC<{
   }, [nodes]);
 
   const handlePasteSelection = useCallback(async () => {
-    if (readOnly || !diagram || !clipboard || clipboard.items.length === 0) {
+    if (!canEdit || !diagram || !clipboard || clipboard.items.length === 0) {
       return;
     }
     const pasted = await diagramRepository.pasteDevicesToDiagram(
@@ -1226,36 +1560,7 @@ const TopologyCanvasInner: React.FC<{
         : null
     );
     setFeedback(`Pegados ${pasted.length} dispositivo(s) en esquema e inventario.`);
-  }, [clipboard, diagram, installationId, readOnly]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        void handleUndo();
-      } else if (
-        (e.ctrlKey || e.metaKey) &&
-        (e.key.toLowerCase() === 'y' ||
-          (e.key.toLowerCase() === 'z' && e.shiftKey))
-      ) {
-        e.preventDefault();
-        void handleRedo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-        handleCopySelection();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
-        if (clipboard) {
-          e.preventDefault();
-          void handlePasteSelection();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clipboard, handleCopySelection, handlePasteSelection, handleRedo, handleUndo]);
+  }, [canEdit, clipboard, diagram, installationId]);
 
   const matchingDevices = useMemo(() => {
     const q = normalizeForSearch(searchTerm);
@@ -1290,7 +1595,7 @@ const TopologyCanvasInner: React.FC<{
       void reactFlow.setCenter(
         targetNode.position.x + 130,
         targetNode.position.y + 70,
-        { zoom: 1.12, duration: 400 }
+        { zoom: 1.1, duration: 400 }
       );
     }
   };
@@ -1317,7 +1622,7 @@ const TopologyCanvasInner: React.FC<{
   const auxTableRows: AuxTableRowData[] = useMemo(() => {
     const grpMap = new Map(groups.map((g) => [g.id, g.name]));
     return devices
-      .filter((d) => !d.isHidden)
+      .filter((d) => !d.isHidden && d.role !== 'device_cluster')
       .map((dev) => {
         const devIps = ipAddresses.filter((i) => i.deviceId === dev.id);
         const locals = devIps
@@ -1366,38 +1671,72 @@ const TopologyCanvasInner: React.FC<{
 
   return (
     <div className="space-y-3">
-      {/* Barra superior del editor de esquemas */}
+      {/* BARRA PRINCIPAL SEPARADA EN MODO VISUALIZACIÓN vs MODO EDICIÓN */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#111921]">
-        {/* Conmutador de esquemas independientes: CON ARMARIOS vs SIN ARMARIOS */}
-        <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => void handleSwitchViewMode('with_cabinets')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              activeViewMode === 'with_cabinets'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-            }`}
-          >
-            <FolderTree className="h-3.5 w-3.5" />
-            <span>Con armarios</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSwitchViewMode('without_cabinets')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              activeViewMode === 'without_cabinets'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-            }`}
-          >
-            <NetworkIcon className="h-3.5 w-3.5" />
-            <span>Sin armarios</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Selector principal: VISUALIZACIÓN (limpio sin puntos) vs EDICIÓN */}
+          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => {
+                setEditMode(false);
+                setBoxSelectMode(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                !editMode
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Visualización</span>
+            </button>
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => setEditMode(true)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                editMode
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>Edición</span>
+            </button>
+          </div>
+
+          {/* Conmutador de vistas: CON ARMARIOS vs SIN ARMARIOS */}
+          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => void handleSwitchViewMode('with_cabinets')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                activeViewMode === 'with_cabinets'
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              <FolderTree className="h-3.5 w-3.5 text-purple-500" />
+              <span>Con armarios</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSwitchViewMode('without_cabinets')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                activeViewMode === 'without_cabinets'
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              <NetworkIcon className="h-3.5 w-3.5 text-emerald-500" />
+              <span>Sin armarios</span>
+            </button>
+          </div>
         </div>
 
-        {/* Buscador */}
-        <div className="relative min-w-[195px] flex-1 sm:max-w-xs">
+        {/* Buscador (disponible tanto en Visualización como en Edición) */}
+        <div className="relative min-w-[190px] flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
           <input
             type="search"
@@ -1424,152 +1763,17 @@ const TopologyCanvasInner: React.FC<{
           )}
         </div>
 
-        {/* Herramientas principales */}
+        {/* Botones de consulta / exportación (siempre disponibles en Modo Visualización y Edición) */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => {
-              setEditingDevice(null);
-              setDeviceModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Equipo</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={readOnly || devices.length < 1}
-            onClick={() => {
-              setEditingConnection(null);
-              setDraftConnection(null);
-              setConnectionModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-500/20 disabled:opacity-50 dark:text-sky-300"
-          >
-            <Cable className="h-3.5 w-3.5" />
-            <span>Enlace</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={readOnly || devices.length < 2}
-            onClick={() => void handleGenerateAutoConnections()}
-            title="Genera enlaces sugeridos automáticos (incluyendo iRMC, Switch y NAT) y centra el esquema"
-            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-300"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Unir red auto</span>
-          </button>
-
-          {suggestedLinksCount > 0 && (
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() => setConfirmClearSuggestedOpen(true)}
-              title="Eliminar todas las sugerencias de conexiones sin tocar las confirmadas"
-              className="inline-flex items-center gap-1 rounded-xl border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-500/20 dark:text-red-300"
-            >
-              <Eraser className="h-3.5 w-3.5" />
-              <span>Quitar sugerencias ({suggestedLinksCount})</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => setShowBusAdder((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
-          >
-            <Box className="h-3.5 w-3.5" />
-            <span>Barra LAN</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={readOnly || devices.length === 0}
-            onClick={() => setAutoOrderDialogOpen(true)}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <span>Auto-ordenar</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={exportingPdf || devices.length === 0}
-            onClick={() => void handleExportSinglePagePdf()}
-            title="Descargar esquema ajustado a una única página PDF en horizontal (A4)"
-            className="inline-flex items-center gap-1 rounded-xl bg-sky-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            <span>{exportingPdf ? 'Generando…' : 'PDF 1 pág.'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setBoxSelectMode((v) => !v)}
-            title="Selección múltiple por recuadro"
-            className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-medium transition ${
-              boxSelectMode
-                ? 'border-purple-500 bg-purple-500/15 text-purple-800 dark:text-purple-300'
-                : 'border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <MousePointerSquareDashed className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={readOnly || !undoState || undoState.past.length === 0}
-            onClick={() => void handleUndo()}
-            title="Deshacer (Ctrl+Z)"
-            className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={readOnly || !undoState || undoState.future.length === 0}
-            onClick={() => void handleRedo()}
-            title="Rehacer (Ctrl+Y)"
-            className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopySelection}
-            title="Copiar (Ctrl+C)"
-            className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={readOnly || !clipboard}
-            onClick={() => void handlePasteSelection()}
-            title="Pegar (Ctrl+V)"
-            className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
-          >
-            <ClipboardPaste className="h-3.5 w-3.5" />
-          </button>
-
           {diagram && (
             <button
               type="button"
-              disabled={readOnly}
               onClick={() =>
                 void diagramRepository.updateAuxTableConfig(diagram.id, {
                   visible: !diagram.auxTableConfig.visible,
                 })
               }
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
                 diagram.auxTableConfig.visible
                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
                   : 'border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300'
@@ -1579,33 +1783,189 @@ const TopologyCanvasInner: React.FC<{
               <span>Tabla</span>
             </button>
           )}
+
+          <button
+            type="button"
+            disabled={exportingPdf || devices.length === 0}
+            onClick={() => void handleExportSinglePagePdf()}
+            title="Descargar esquema limpio en una única página PDF horizontal (A4)"
+            className="inline-flex items-center gap-1 rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            <span>{exportingPdf ? 'Generando…' : 'PDF 1 pág.'}</span>
+          </button>
         </div>
       </div>
 
-      {/* Sub-barra de capas + interruptor de Autoajuste en vivo al mover elementos */}
+      {/* BARRA EXCLUSIVA DEL MODO EDICIÓN (oculta completamente en Modo Visualización) */}
+      {canEdit && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingDevice(null);
+                setDeviceModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-2.5 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Equipo</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={devices.length < 1}
+              onClick={() => {
+                setEditingConnection(null);
+                setDraftConnection(null);
+                setConnectionModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-800 hover:bg-sky-500/25 dark:text-sky-200"
+            >
+              <Cable className="h-3.5 w-3.5" />
+              <span>Enlace</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowBusAdder((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-800 dark:text-emerald-200"
+            >
+              <Box className="h-3.5 w-3.5" />
+              <span>Barra LAN</span>
+            </button>
+
+            <div className="mx-1 h-5 w-px bg-slate-300 dark:bg-slate-700" />
+
+            <button
+              type="button"
+              disabled={devices.length === 0}
+              onClick={() => void handleSnapAlignAdjust()}
+              title="Cuadra y endereza las líneas por sus puntos más próximos respetando la estructura que has colocado"
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-500"
+            >
+              <AlignCenterHorizontal className="h-3.5 w-3.5" />
+              <span>Ajustar</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={devices.length === 0}
+              onClick={() => setAutoOrderDialogOpen(true)}
+              title="Reordena automáticamente todo el esquema en disposición horizontal apaisada"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>Auto-ordenar</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={devices.length < 2}
+              onClick={() => void handleGenerateAutoConnections()}
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-semibold text-amber-900 hover:bg-amber-500/25 dark:text-amber-200"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Unir red auto</span>
+            </button>
+
+            {suggestedLinksCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearSuggestedOpen(true)}
+                className="inline-flex items-center gap-1 rounded-xl border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 font-semibold text-red-700 dark:text-red-300"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                <span>Quitar sugerencias ({suggestedLinksCount})</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {diagram && (
+              <label className="mr-2 inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={autoAdjustEnabled}
+                  onChange={(e) =>
+                    void diagramRepository.setAutoAdjustRouting(
+                      diagram.id,
+                      e.target.checked
+                    )
+                  }
+                  className="h-3.5 w-3.5 rounded text-emerald-500"
+                />
+                <span>Autoajuste al mover</span>
+              </label>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setBoxSelectMode((v) => !v)}
+              title="Selección múltiple por recuadro"
+              className={`rounded-lg border p-1.5 ${
+                boxSelectMode
+                  ? 'border-purple-500 bg-purple-500/20 text-purple-800 dark:text-purple-200'
+                  : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+              }`}
+            >
+              <MousePointerSquareDashed className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!undoState || undoState.past.length === 0}
+              onClick={() => void handleUndo()}
+              title="Deshacer (Ctrl+Z)"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!undoState || undoState.future.length === 0}
+              onClick={() => void handleRedo()}
+              title="Rehacer (Ctrl+Y)"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopySelection}
+              title="Copiar (Ctrl+C)"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!clipboard}
+              onClick={() => void handlePasteSelection()}
+              title="Pegar (Ctrl+V)"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-barra de filtros de visualización sin alterar el esquema */}
       {diagram && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-[#111921]/80">
           <div className="flex flex-wrap items-center gap-4">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300">
-              <input
-                type="checkbox"
-                disabled={readOnly}
-                checked={autoAdjustEnabled}
-                onChange={(e) =>
-                  void diagramRepository.setAutoAdjustRouting(
-                    diagram.id,
-                    e.target.checked
-                  )
-                }
-                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
-              />
-              <span>Autoajustar líneas al mover elementos</span>
-            </label>
+            <span className="font-semibold text-slate-500 dark:text-slate-400">
+              Mostrar capas:
+            </span>
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                disabled={readOnly}
                 checked={diagram.layerFlags.showVlans}
                 onChange={(e) =>
                   void diagramRepository.updateLayerFlags(diagram.id, {
@@ -1620,7 +1980,6 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                disabled={readOnly}
                 checked={diagram.layerFlags.showInterfaces}
                 onChange={(e) =>
                   void diagramRepository.updateLayerFlags(diagram.id, {
@@ -1635,7 +1994,6 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                disabled={readOnly}
                 checked={diagram.layerFlags.showNatIps}
                 onChange={(e) =>
                   void diagramRepository.updateLayerFlags(diagram.id, {
@@ -1650,7 +2008,6 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                disabled={readOnly}
                 checked={diagram.layerFlags.showSuggestedLinks}
                 onChange={(e) =>
                   void diagramRepository.updateLayerFlags(diagram.id, {
@@ -1660,6 +2017,20 @@ const TopologyCanvasInner: React.FC<{
                 className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
               />
               <span>Sugeridos</span>
+            </label>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={showUnconnectedDevices}
+                onChange={(e) =>
+                  void diagramRepository.updateLayerFlags(diagram.id, {
+                    showUnconnectedDevices: e.target.checked,
+                  })
+                }
+                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
+              />
+              <span>Equipos sin conexión</span>
             </label>
           </div>
 
@@ -1674,10 +2045,9 @@ const TopologyCanvasInner: React.FC<{
               <span className="h-2 w-4 rounded bg-slate-400" /> Serie / No-red
             </span>
 
-            {hiddenCount > 0 && (
+            {hiddenCount > 0 && canEdit && (
               <button
                 type="button"
-                disabled={readOnly}
                 onClick={() => void handleRestoreAllHidden()}
                 className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
               >
@@ -1689,7 +2059,7 @@ const TopologyCanvasInner: React.FC<{
         </div>
       )}
 
-      {showBusAdder && diagram && (
+      {showBusAdder && canEdit && diagram && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs">
           <span className="font-semibold text-slate-800 dark:text-slate-200">
             Insertar barra horizontal de segmento VLAN:
@@ -1758,7 +2128,9 @@ const TopologyCanvasInner: React.FC<{
           onNodesChange={handleNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={handleConnect}
-          edgesReconnectable={!readOnly}
+          nodesDraggable={canEdit}
+          nodesConnectable={canEdit}
+          edgesReconnectable={canEdit}
           onReconnect={(oldEdge, newConn) => {
             void handleReconnectEdge(oldEdge, newConn);
           }}
@@ -1766,8 +2138,8 @@ const TopologyCanvasInner: React.FC<{
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           colorMode={theme}
-          selectionOnDrag={boxSelectMode}
-          panOnDrag={!boxSelectMode}
+          selectionOnDrag={canEdit && boxSelectMode}
+          panOnDrag={!canEdit || !boxSelectMode}
           selectionMode={SelectionMode.Partial}
           multiSelectionKeyCode="Shift"
           onlyRenderVisibleElements={devices.length > 140}
@@ -1779,6 +2151,7 @@ const TopologyCanvasInner: React.FC<{
             }
           }}
           onNodeDragStart={(_evt, draggedNode) => {
+            if (!canEdit) return;
             if (draggedNode.id.startsWith('group::')) {
               const grpId = draggedNode.id.replace('group::', '');
               const memberIds = new Set(
@@ -1797,6 +2170,7 @@ const TopologyCanvasInner: React.FC<{
             }
           }}
           onNodeDragStop={(_evt, draggedNode, allDraggedNodes) => {
+            if (!canEdit) return;
             const tracker = groupDragStartRef.current;
             groupDragStartRef.current = null;
 
@@ -1888,7 +2262,9 @@ const TopologyCanvasInner: React.FC<{
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
         <span>
-          Selecciona un <strong>Armario</strong> o la <strong>Barra Switch</strong> para redimensionarlos. Pincha el extremo de cualquier línea y arrástralo para mover su punto de unión.
+          {editMode
+            ? 'Modo Edición activo: puedes mover equipos, estirar armarios/barras, arrastrar puntos de línea o usar «Ajustar» y «Auto-ordenar».'
+            : 'Modo Visualización limpio (sin puntos de unión). Pulsa «Edición» arriba a la izquierda cuando quieras modificar la topología.'}
         </span>
         <span>
           Vista: <strong>{activeViewMode === 'with_cabinets' ? 'Con armarios' : 'Sin armarios'}</strong> · Nodos: {nodes.length} · Enlaces: {edges.length}
@@ -1923,6 +2299,26 @@ const TopologyCanvasInner: React.FC<{
         onSwitchDevice={(peerDev) => setAddressingDevice(peerDev)}
       />
 
+      <ClusterMembersModal
+        open={clusterPopupState !== null}
+        clusterDevice={clusterPopupState?.clusterDevice ?? null}
+        virtualMembers={clusterPopupState?.virtualMembers}
+        readOnly={readOnly}
+        onEditMember={(m) => {
+          setClusterPopupState(null);
+          setEditingDevice(m);
+          setDeviceModalOpen(true);
+        }}
+        onOpenMemberIps={(m) => {
+          setClusterPopupState(null);
+          setAddressingDevice(m);
+        }}
+        onClose={() => setClusterPopupState(null)}
+        onUncombined={(cnt) =>
+          setFeedback(`Descombinados ${cnt} equipos; vuelven a ser individuales.`)
+        }
+      />
+
       <ConnectionFormModal
         open={connectionModalOpen}
         installationId={installationId}
@@ -1938,7 +2334,6 @@ const TopologyCanvasInner: React.FC<{
         onSaved={(msg) => setFeedback(msg)}
       />
 
-      {/* Diálogo al pulsar Auto-ordenar preguntando si respetar puntos de conexión manuales o recalcular auto */}
       {autoOrderDialogOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -1947,10 +2342,10 @@ const TopologyCanvasInner: React.FC<{
         >
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Auto-ordenar esquema ({activeViewMode === 'with_cabinets' ? 'Vista Con Armarios' : 'Vista Sin Armarios'})
+              Auto-ordenar en horizontal ({activeViewMode === 'with_cabinets' ? 'Vista Con Armarios' : 'Vista Sin Armarios'})
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Se centrará el armario y el dispositivo con mayor número de conexiones evitando solapamientos. ¿Cómo deseas tratar los puntos de unión de las líneas que hayas movido manualmente?
+              Se organizará el esquema priorizando la orientación horizontal apaisada (Switch Barra central, equipos próximos a su punto de unión y equipos sin enlace abajo). ¿Qué deseas hacer con los puntos de conexión manuales?
             </p>
 
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -1975,7 +2370,7 @@ const TopologyCanvasInner: React.FC<{
                 onClick={() => void handleRunAutoOrderChoice(false)}
                 className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
-                Recalcular puntos auto
+                Recalcular puntos óptimos
               </button>
             </div>
           </div>
@@ -1985,7 +2380,7 @@ const TopologyCanvasInner: React.FC<{
       <ConfirmDialog
         open={confirmClearSuggestedOpen}
         title="Quitar todas las sugerencias de conexión"
-        description={`Se eliminarán las ${suggestedLinksCount} conexiones en estado «Sugerido» de esta instalación. Tus enlaces confirmados se mantendrán intactos y podrás deshacer el cambio.`}
+        description={`Se eliminarán las ${suggestedLinksCount} conexiones en estado «Sugerido». Tus enlaces confirmados se mantendrán intactos y podrás deshacer el cambio.`}
         confirmLabel="Sí, quitar sugerencias"
         danger={false}
         onConfirm={() => void handleClearAllSuggested()}
@@ -2022,7 +2417,7 @@ export const DiagramsOverviewPage: React.FC = () => {
             )}
           </div>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            Doble vista independiente (Con / Sin armarios), trazado limpio sin pisarse, bocas integradas en línea y exportación PDF horizontal en 1 página.
+            Modo Visualización limpio y Modo Edición completo, disposición horizontal para PDF A4, botón «Ajustar» y agrupación contraída de series.
           </p>
         </div>
 

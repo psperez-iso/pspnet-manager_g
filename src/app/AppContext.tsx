@@ -17,6 +17,8 @@ interface AppContextValue {
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
     roleDefaultIcons?: RoleIconMapping;
+    roleCustomLabels?: Record<string, string>;
+    roleTextColors?: Record<string, string>;
   }) => Promise<void>;
   refreshSettings: () => Promise<void>;
 }
@@ -98,6 +100,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showInventoryIcons?: boolean;
       inventoryColumns?: InventoryColumnKey[];
       roleDefaultIcons?: RoleIconMapping;
+      roleCustomLabels?: Record<string, string>;
+      roleTextColors?: Record<string, string>;
     }) => {
       const updated = await settingsRepository.updatePreferences(patch);
       setSettings(updated);

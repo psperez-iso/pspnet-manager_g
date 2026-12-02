@@ -22,7 +22,6 @@ export function buildCanonicalPortName(
   const cleanNum = portNumberText.trim();
   const prefix = CABLE_PORT_PREFIX[portType] ?? 'eth';
   if (!cleanNum) return `${prefix} 1`;
-  // Si el usuario ya escribió una etiqueta completa manual (ej. "Gi0/1" o "eth 52"), respetarla
   if (/^[a-zA-Z]/.test(cleanNum)) {
     return cleanNum;
   }
@@ -76,9 +75,7 @@ export const PortSelectorControl: React.FC<PortSelectorControlProps> = ({
         />
         <datalist id={listId}>
           {numericOptions.map((num) => (
-            <option key={num} value={num}>
-              {`${CABLE_PORT_PREFIX[portType]} ${num}`}
-            </option>
+            <option key={num} value={num} />
           ))}
         </datalist>
       </div>

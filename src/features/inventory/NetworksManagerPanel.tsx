@@ -12,6 +12,7 @@ import type { Installation, Network } from '../../domain/models/entities';
 import { parseCidr } from '../../domain/ipv4/ipv4Engine';
 import { networkRepository } from '../../storage/repositories/networkRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { AppColorPalettePicker } from '../../components/ui/AppColorPalettePicker';
 
 interface NetworksManagerPanelProps {
   installation: Installation;
@@ -321,13 +322,11 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               <span>Color propio</span>
             </label>
             {useCustomColor && (
-              <input
-                type="color"
-                aria-label="Color personalizado de red"
-                disabled={readOnly || submitting}
+              <AppColorPalettePicker
                 value={colorOverride}
-                onChange={(e) => setColorOverride(e.target.value)}
-                className="h-8 w-12 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-slate-700"
+                onChange={setColorOverride}
+                disabled={readOnly || submitting}
+                compact
               />
             )}
           </div>

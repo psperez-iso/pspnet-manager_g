@@ -66,6 +66,10 @@ export const GROUP_TYPE_LABELS: Record<GroupType, string> = {
   other: 'Otra ubicación o grupo',
 };
 
+/**
+ * Roles técnicos separados: UCS, RTU y PLC son 3 tipos independientes, además de Seguidor/Tracker y Grupo combinado.
+ * Se mantiene `plc_rtu_ucs` únicamente por retrocompatibilidad con registros ya creados antes de v0.4.4.
+ */
 export const DEVICE_ROLES = [
   'router',
   'switch',
@@ -76,21 +80,31 @@ export const DEVICE_ROLES = [
   'bmc_irmc',
   'scada',
   'hmi',
-  'plc_rtu_ucs',
+  'ucs',
+  'rtu',
+  'plc',
   'ppc',
   'technologist',
   'inverter',
+  'tracker',
   'meter',
   'nport_gateway',
   'ups',
   'weather_station',
   'vsat_modem',
   'pc',
+  'device_cluster',
   'reserve',
   'other',
+  'plc_rtu_ucs',
 ] as const;
 
 export type DeviceRole = (typeof DEVICE_ROLES)[number];
+
+/** Lista principal visible en selectores de alta (omite el alias heredado `plc_rtu_ucs`). */
+export const SELECTABLE_DEVICE_ROLES: DeviceRole[] = DEVICE_ROLES.filter(
+  (r) => r !== 'plc_rtu_ucs'
+);
 
 export const DEVICE_ROLE_LABELS: Record<DeviceRole, string> = {
   router: 'Router',
@@ -102,76 +116,137 @@ export const DEVICE_ROLE_LABELS: Record<DeviceRole, string> = {
   bmc_irmc: 'Gestión remota (iRMC/iLO)',
   scada: 'Servidor SCADA',
   hmi: 'HMI',
-  plc_rtu_ucs: 'UCS / RTU / PLC',
+  ucs: 'UCS (Unidad Control Subestación)',
+  rtu: 'RTU (Remota Telecontrol)',
+  plc: 'PLC (Autómata Programable)',
   ppc: 'Power Plant Controller (PPC)',
   technologist: 'Tecnólogo',
   inverter: 'Inversor',
+  tracker: 'Tracker / Seguidor Solar',
   meter: 'Contador / Analizador',
   nport_gateway: 'Conversor / Pasarela (NPort · ETH↔COM/Fibra)',
   ups: 'SAI / UPS',
   weather_station: 'Estación meteorológica',
   vsat_modem: 'Router / Módem VSAT',
   pc: 'Estación de trabajo / PC',
+  device_cluster: 'Conjunto agrupado de equipos',
   reserve: 'Reserva de direccionamiento',
   other: 'Otro dispositivo',
+  plc_rtu_ucs: 'UCS / RTU / PLC (Heredado)',
 };
 
+/**
+ * Amplia familia de 30 iconos vectoriales integrados de energías renovables, subestaciones,
+ * telecomunicaciones, redes e informática industrial.
+ */
 export const BUILTIN_ICON_KEYS = [
+  // Energías Renovables y Generación
+  'wind_turbine',
+  'solar_panel',
+  'solar_tracker',
+  'hydro_dam',
+  'substation_set',
+  'bess_battery',
+  'thermosolar_sun',
+  'power_inverter',
+  'meteo_station',
+  // Redes y Telecomunicaciones
   'router',
-  'radio',
-  'shield',
+  'switch_net',
   'network',
+  'shield',
+  'fiber_optic',
+  'radio',
+  'radio_tower',
+  'cloud_wan',
+  'activity',
+  // Informática, Control y Automatización
   'server',
   'layers',
+  'vm_box',
+  'bmc_chip',
   'monitor',
+  'laptop_pc',
+  'ucs_bay',
+  'rtu_remote',
+  'plc_cpu',
   'cpu',
-  'wrench',
-  'zap',
   'gauge',
-  'activity',
-  'cloud_sun',
+  'ups_power',
+  'cctv_cam',
+  'wrench',
+  'cluster_stack',
   'hard_drive',
+  'zap',
+  'cloud_sun',
 ] as const;
 
 export type BuiltinIconKey = (typeof BUILTIN_ICON_KEYS)[number];
 
 export const BUILTIN_ICON_LABELS: Record<BuiltinIconKey, string> = {
-  router: 'Router WAN',
-  radio: 'Antena / VSAT',
-  shield: 'Escudo Firewall',
-  network: 'Conmutador Switch',
-  server: 'Bastidor Servidor / VM',
-  layers: 'Plataforma / Hipervisor',
-  monitor: 'Pantalla SCADA / HMI / PC',
-  cpu: 'Controlador PLC / UCS / iRMC',
+  wind_turbine: 'Aerogenerador / Eólica',
+  solar_panel: 'Planta Solar Fotovoltaica',
+  solar_tracker: 'Tracker / Seguidor Solar',
+  hydro_dam: 'Central Hidroeléctrica',
+  substation_set: 'Subestación Eléctrica (SET)',
+  bess_battery: 'Almacenamiento Baterías (BESS)',
+  thermosolar_sun: 'Planta Termosolar',
+  power_inverter: 'Inversor de Potencia',
+  meteo_station: 'Torre / Estación Meteorológica',
+  router: 'Router WAN / Perimetral',
+  switch_net: 'Switch Ethernet Industrial',
+  network: 'Nodo / Malla de Red',
+  shield: 'Escudo Firewall / Ciberseguridad',
+  fiber_optic: 'Repartidor Fibra Óptica (ODF)',
+  radio: 'Antena Satélite / VSAT',
+  radio_tower: 'Torre Radioenlace / Telecom',
+  cloud_wan: 'Nube / Red Operador Externo',
+  activity: 'Conversor Serie-ETH / NPort',
+  server: 'Servidor Físico Rack',
+  layers: 'Plataforma Hipervisor',
+  vm_box: 'Máquina Virtual (VM)',
+  bmc_chip: 'Tarjeta Gestión iRMC / iLO',
+  monitor: ' Consola SCADA / HMI',
+  laptop_pc: 'Puesto Ingeniería / PC',
+  ucs_bay: 'Unidad Control Subestación (UCS)',
+  rtu_remote: 'Remota Telecontrol (RTU)',
+  plc_cpu: 'Autómata Programable (PLC)',
+  cpu: 'Controlador Planta (PPC)',
+  gauge: 'Contador Fiscal / Analizador',
+  ups_power: 'Sistema Alimentación (SAI / UPS)',
+  cctv_cam: 'Cámara Seguridad / CCTV',
   wrench: 'Equipo Tecnólogo',
-  zap: 'Potencia / Inversor / SAI',
-  gauge: 'Contador / Medida',
-  activity: 'Pasarela Serie / NPort',
-  cloud_sun: 'Meteo / Renovable',
-  hard_drive: 'Unidad / Reserva',
+  cluster_stack: 'Grupo Contraído de Equipos',
+  hard_drive: 'Unidad / Reserva IP',
+  zap: 'Equipo Eléctrico General',
+  cloud_sun: 'Clima / Renovable',
 };
 
 export const DEFAULT_ROLE_ICON_MAP: Record<DeviceRole, BuiltinIconKey> = {
   router: 'router',
   vsat_modem: 'radio',
   firewall: 'shield',
-  switch: 'network',
+  switch: 'switch_net',
   server: 'server',
   hypervisor: 'layers',
-  vm: 'server',
-  bmc_irmc: 'cpu',
+  vm: 'vm_box',
+  bmc_irmc: 'bmc_chip',
   scada: 'monitor',
   hmi: 'monitor',
-  pc: 'monitor',
-  plc_rtu_ucs: 'cpu',
+  pc: 'laptop_pc',
+  ucs: 'ucs_bay',
+  rtu: 'rtu_remote',
+  plc: 'plc_cpu',
+  plc_rtu_ucs: 'ucs_bay',
   ppc: 'cpu',
   technologist: 'wrench',
-  inverter: 'zap',
-  ups: 'zap',
+  inverter: 'power_inverter',
+  tracker: 'solar_tracker',
+  ups: 'ups_power',
   meter: 'gauge',
   nport_gateway: 'activity',
-  weather_station: 'cloud_sun',
+  weather_station: 'meteo_station',
+  device_cluster: 'cluster_stack',
   reserve: 'hard_drive',
   other: 'hard_drive',
 };
@@ -360,9 +435,6 @@ export function mapPortTypeToInterfaceKind(
   }
 }
 
-/**
- * Formatea de manera homogénea la etiqueta de boca para mostrar en la cápsula de línea (`eth 1`, `com 2`, `fo 1`).
- */
 export function formatPortBadgeLabel(raw?: string): string | undefined {
   if (!raw) return undefined;
   const clean = raw.trim();
@@ -374,10 +446,6 @@ export function formatPortBadgeLabel(raw?: string): string | undefined {
   return clean.toLowerCase();
 }
 
-/**
- * Indica si un rol corresponde a un elemento final que NO es electrónica de conmutación/red IP
- * (p. ej. contadores, sensores meteo) o si el medio no es de red IP (serie RS-485/232/DLMS).
- */
 export function isNonNetworkElementRole(role: DeviceRole): boolean {
-  return role === 'meter' || role === 'weather_station' || role === 'ups';
+  return role === 'meter' || role === 'weather_station' || role === 'ups' || role === 'tracker';
 }

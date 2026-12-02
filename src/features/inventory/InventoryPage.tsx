@@ -23,8 +23,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_INVENTORY_COLUMNS,
-  DEVICE_ROLES,
-  DEVICE_ROLE_LABELS,
+  SELECTABLE_DEVICE_ROLES,
   INVENTORY_COLUMN_KEYS,
   INVENTORY_COLUMN_LABELS,
   IP_CATEGORY_LABELS,
@@ -42,7 +41,13 @@ import {
 } from '../../storage/repositories/deviceRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { StatusBadge } from '../../components/ui/StatusBadge';
-import { DeviceIconBadge } from '../../components/ui/DeviceIconBadge';
+import {
+  DeviceIconBadge,
+  getDeviceEffectiveTextColor,
+  getRoleDisplayLabel,
+} from '../../components/ui/DeviceIconBadge';
+import { ClusterMembersModal } from './ClusterMembersModal';
+import { Layers } from 'lucide-react';
 import { GroupsManagerPanel } from './GroupsManagerPanel';
 import { NetworksManagerPanel } from './NetworksManagerPanel';
 import { DeviceFormModal } from './DeviceFormModal';
@@ -81,6 +86,14 @@ export const InventoryPage: React.FC = () => {
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [addressingDevice, setAddressingDevice] = useState<Device | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<Device | null>(null);
+  const [duplicateCount, setDuplicateCount] = useState<number>(1);
+  const [duplicateAutoNum, setDuplicateAutoNum] = useState<boolean>(true);
+  const [selectedForCombine, setSelectedForCombine] = useState<Set<string>>(new Set());
+  const [combineModalOpen, setCombineModalOpen] = useState(false);
+  const [combineClusterName, setCombineClusterName] = useState('Trackers');
+  const [combineHubDeviceId, setCombineHubDeviceId] = useState('');
+  const [inspectingCluster, setInspectingCluster] = useState<Device | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -189,14 +202,69 @@ export const InventoryPage: React.FC = () => {
     void updateVisualPreferences({ inventoryColumns: copy });
   };
 
-  const handleDuplicateDevice = async (dev: Device) => {
+  const handleOpenDuplicateModal = (dev: Device) => {
+    setDuplicateTarget(dev);
+    setDuplicateCount(1);
+    setDuplicateAutoNum(true);
+  };
+
+  const handleConfirmDuplicateMany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!duplicateTarget) return;
     setErrorMsg(null);
     try {
-      const copy = await deviceRepository.duplicate(dev.id);
-      setFeedback(`Dispositivo «${copy.name}» duplicado correctamente.`);
+      const copies = await deviceRepository.duplicateMany(
+        duplicateTarget.id,
+        duplicateCount,
+        duplicateAutoNum
+      );
+      setDuplicateTarget(null);
+      setFeedback(
+        copies.length === 1
+          ? `Dispositivo «${copies[0].name}» creado.`
+          : `Creados ${copies.length} dispositivos de una sola vez (${copies[0].name} … ${copies[copies.length - 1].name}).`
+      );
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Error al duplicar el dispositivo.'
+        err instanceof Error ? err.message : 'Error al duplicar dispositivos.'
+      );
+    }
+  };
+
+  const toggleSelectForCombine = (devId: string) => {
+    setSelectedForCombine((prev) => {
+      const next = new Set(prev);
+      if (next.has(devId)) next.delete(devId);
+      else next.add(devId);
+      return next;
+    });
+  };
+
+  const handleConfirmCombineCluster = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    try {
+      const selectedDevs = items
+        .map((i) => i.device)
+        .filter((d) => selectedForCombine.has(d.id));
+      if (selectedDevs.length < 2) {
+        throw new Error('Selecciona al menos 2 equipos de la misma planta para combinarlos.');
+      }
+      const instId = selectedDevs[0].installationId;
+      const cluster = await deviceRepository.combineDevicesIntoCluster({
+        installationId: instId,
+        deviceIds: selectedDevs.map((d) => d.id),
+        clusterName: combineClusterName,
+        connectToPeerDeviceId: combineHubDeviceId || undefined,
+      });
+      setCombineModalOpen(false);
+      setSelectedForCombine(new Set());
+      setFeedback(
+        `Combinados ${selectedDevs.length} dispositivos dentro del cuadro contraído «${cluster.name}».`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudieron combinar los equipos.'
       );
     }
   };
@@ -248,9 +316,24 @@ export const InventoryPage: React.FC = () => {
     const primaryAccent = item.ipBadges[0]?.colorHex ?? '#10b981';
 
     switch (col) {
-      case 'device':
+      case 'device': {
+        const customTextCol = getDeviceEffectiveTextColor(
+          dev.role,
+          dev.textColorOverride,
+          settings?.roleTextColors
+        );
         return (
           <div className="flex items-start gap-2.5">
+            {dev.role !== 'device_cluster' && (
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={selectedForCombine.has(dev.id)}
+                onChange={() => toggleSelectForCombine(dev.id)}
+                title="Marcar para combinar varios dispositivos en un cuadro contraído (ej. Trackers)"
+                className="mt-1.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
+              />
+            )}
             {showIcons && (
               <div className="mt-0.5">
                 <DeviceIconBadge
@@ -263,9 +346,22 @@ export const InventoryPage: React.FC = () => {
             )}
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                <span
+                  style={customTextCol ? { color: customTextCol } : undefined}
+                  className="text-sm font-semibold text-slate-900 dark:text-white"
+                >
                   {dev.name}
                 </span>
+                {item.clusteredMembersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectingCluster(dev)}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300"
+                  >
+                    <Layers className="h-3 w-3" />
+                    <span>Ver {item.clusteredMembersCount} equipos</span>
+                  </button>
+                )}
                 {item.duplicateNameCount > 1 && (
                   <span
                     title="Existen varios dispositivos con este mismo nombre"
@@ -292,6 +388,11 @@ export const InventoryPage: React.FC = () => {
                 </div>
               )}
 
+              {item.clusterParentName && (
+                <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                  Agrupado en cuadro: <strong>{item.clusterParentName}</strong>
+                </div>
+              )}
               {item.parentDeviceName && (
                 <div className="mt-1 text-[11px] text-purple-700 dark:text-purple-300">
                   Unificado en: <strong>{item.parentDeviceName}</strong>
@@ -313,12 +414,13 @@ export const InventoryPage: React.FC = () => {
             </div>
           </div>
         );
+      }
 
       case 'roleVendor':
         return (
           <div>
             <span className="block font-medium text-slate-800 dark:text-slate-200">
-              {DEVICE_ROLE_LABELS[dev.role]}
+              {getRoleDisplayLabel(dev.role, settings?.roleCustomLabels)}
             </span>
             <span className="block text-slate-500 dark:text-slate-400">
               {dev.vendor || 'Sin proveedor'}
@@ -535,6 +637,18 @@ export const InventoryPage: React.FC = () => {
                 <span>Ubicaciones / Armarios</span>
               </button>
             </>
+          )}
+
+          {selectedForCombine.size >= 2 && (
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => setCombineModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-400"
+            >
+              <Layers className="h-4 w-4" />
+              <span>Combinar ({selectedForCombine.size}) en cuadro</span>
+            </button>
           )}
 
           <button
@@ -761,9 +875,9 @@ export const InventoryPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todos los tipos</option>
-                {DEVICE_ROLES.map((r) => (
+                {SELECTABLE_DEVICE_ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {DEVICE_ROLE_LABELS[r]}
+                    {getRoleDisplayLabel(r, settings?.roleCustomLabels)}
                   </option>
                 ))}
               </select>
@@ -940,7 +1054,7 @@ export const InventoryPage: React.FC = () => {
                             <button
                               type="button"
                               disabled={readOnly}
-                              onClick={() => void handleDuplicateDevice(dev)}
+                              onClick={() => handleOpenDuplicateModal(dev)}
                               title="Duplicar dispositivo"
                               className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
                               aria-label={`Duplicar ${dev.name}`}
@@ -1018,6 +1132,178 @@ export const InventoryPage: React.FC = () => {
         readOnly={readOnly}
         onClose={() => setAddressingDevice(null)}
         onSwitchDevice={(peerDev) => setAddressingDevice(peerDev)}
+      />
+
+
+      {/* Modal ¿Cuántas copias deseas crear al duplicar? */}
+      {duplicateTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleConfirmDuplicateMany}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]"
+          >
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Duplicar «{duplicateTarget.name}»
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Elige cuántos dispositivos quieres crear de una sola vez (ideal para series como Tracker 1…20 o Inversores).
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="dup-count-input"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Número de copias a crear (1 – 200)
+                </label>
+                <input
+                  id="dup-count-input"
+                  type="number"
+                  min={1}
+                  max={200}
+                  autoFocus
+                  value={duplicateCount}
+                  onChange={(e) => setDuplicateCount(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+
+              {duplicateCount > 1 && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={duplicateAutoNum}
+                    onChange={(e) => setDuplicateAutoNum(e.target.checked)}
+                    className="h-4 w-4 rounded text-emerald-500"
+                  />
+                  <span>Numerar correlativamente los nombres (ej. Tracker 2, Tracker 3…)</span>
+                </label>
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDuplicateTarget(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Crear {duplicateCount} dispositivo(s)
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Combinar múltiples equipos en un cuadro contraído (ej. Trackers) */}
+      {combineModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleConfirmCombineCluster}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]"
+          >
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Combinar {selectedForCombine.size} equipos en un cuadro contraído
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              En el esquema se representarán como un único cuadro con una sola línea hacia su Switch, y al pincharlo se abrirá la ventana con el detalle de los {selectedForCombine.size} equipos.
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="cluster-name-input"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Nombre del cuadro agrupado *
+                </label>
+                <input
+                  id="cluster-name-input"
+                  type="text"
+                  required
+                  value={combineClusterName}
+                  onChange={(e) => setCombineClusterName(e.target.value)}
+                  placeholder="Ej. Trackers o Inversores Campo Norte"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="cluster-hub-select"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Unir mediante una única línea con el Switch / Equipo (opcional)
+                </label>
+                <select
+                  id="cluster-hub-select"
+                  value={combineHubDeviceId}
+                  onChange={(e) => setCombineHubDeviceId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="">Auto-detectar por sus enlaces o dejar sin línea</option>
+                  {items
+                    .map((i) => i.device)
+                    .filter((d) => !selectedForCombine.has(d.id) && !d.clusterParentId)
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCombineModalOpen(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+              >
+                Combinar en cuadro
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ClusterMembersModal
+        open={inspectingCluster !== null}
+        clusterDevice={inspectingCluster}
+        readOnly={readOnly}
+        onEditMember={(m) => {
+          setInspectingCluster(null);
+          setEditingDevice(m);
+          setDeviceModalOpen(true);
+        }}
+        onOpenMemberIps={(m) => {
+          setInspectingCluster(null);
+          setAddressingDevice(m);
+        }}
+        onClose={() => setInspectingCluster(null)}
+        onUncombined={(cnt) =>
+          setFeedback(`Descombinados ${cnt} equipos; vuelven a ser individuales.`)
+        }
       />
 
       <ConfirmDialog
