@@ -622,10 +622,39 @@ function segmentHitsObstacle(
   return false;
 }
 
+function simplifyCollinearPoints(
+  pts: Array<{ x: number; y: number }>
+): Array<{ x: number; y: number }> {
+  if (pts.length <= 2) return pts;
+  const dedup: Array<{ x: number; y: number }> = [pts[0]];
+  for (let i = 1; i < pts.length; i += 1) {
+    const prev = dedup[dedup.length - 1];
+    if (Math.hypot(pts[i].x - prev.x, pts[i].y - prev.y) >= 0.5) {
+      dedup.push(pts[i]);
+    }
+  }
+  if (dedup.length <= 2) return dedup;
+
+  const result: Array<{ x: number; y: number }> = [dedup[0]];
+  for (let i = 1; i < dedup.length - 1; i += 1) {
+    const a = result[result.length - 1];
+    const b = dedup[i];
+    const c = dedup[i + 1];
+    const collinearX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5;
+    const collinearY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5;
+    if (!collinearX && !collinearY) {
+      result.push(b);
+    }
+  }
+  result.push(dedup[dedup.length - 1]);
+  return result;
+}
+
 function polylineToRoundedSvgPath(
-  points: Array<{ x: number; y: number }>,
+  rawPoints: Array<{ x: number; y: number }>,
   radius = 8
 ): string {
+  const points = simplifyCollinearPoints(rawPoints);
   if (points.length === 0) return '';
   if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
   if (points.length === 2) {
@@ -768,9 +797,10 @@ export function computeLowBendObstacleFreePath(params: {
     y: targetY + tv.dy * stub,
   };
 
-  const isPathClear = (pts: Array<{ x: number; y: number }>): boolean => {
-    // Comprobar los tramos intermedios (excluyendo los 26px pegados a los propios equipos origen/destino)
-    for (let i = 1; i < pts.length - 2; i += 1) {
+  const isPathClear = (rawPts: Array<{ x: number; y: number }>): boolean => {
+    const pts = simplifyCollinearPoints(rawPts);
+    // Comprobar TODOS los segmentos de la polilínea frente a obstáculos ajenos
+    for (let i = 0; i < pts.length - 1; i += 1) {
       if (
         segmentHitsObstacle(
           pts[i].x,
