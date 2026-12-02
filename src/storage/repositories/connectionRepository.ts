@@ -336,7 +336,7 @@ export class ConnectionRepository {
         ]);
 
         const standaloneDevices = devices.filter(
-          (d) => !d.isHidden && !d.parentDeviceId
+          (d) => !d.isHidden && (!d.parentDeviceId || d.role === 'bmc_irmc')
         );
         if (standaloneDevices.length < 2) return;
 
@@ -476,6 +476,111 @@ export class ConnectionRepository {
     );
 
     return { createdCount };
+  }
+
+  /**
+   * Elimina de golpe todas las conexiones en estado «Sugerido» de la instalación
+   * conservando intactos los enlaces confirmados y pendientes de validar, y permitiendo Deshacer.
+   */
+  async deleteSuggestedConnections(installationId: string): Promise<number> {
+    this.database.assertWritable();
+    let deletedCount = 0;
+
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        const all = await this.database.connections
+          .where('installationId')
+          .equals(installationId)
+          .toArray();
+        const suggested = all.filter((c) => c.validationState === 'suggested');
+        if (suggested.length === 0) return;
+
+        deletionUndoManager.push({
+          label: `${suggested.length} sugerencia(s) de conexión eliminadas`,
+          payload: { connections: suggested },
+        });
+
+        await this.database.connections.bulkDelete(suggested.map((s) => s.id));
+        deletedCount = suggested.length;
+
+        await this.database.changeLogs.add({
+          id: generateId(),
+          timestamp: nowIso(),
+          installationId,
+          operation: 'delete',
+          entityType: 'connection',
+          entityId: installationId,
+          summary: `Eliminadas ${deletedCount} sugerencia(s) automáticas de conexión en el esquema.`,
+        });
+      }
+    );
+
+    return deletedCount;
+  }
+
+  /**
+   * Actualiza los extremos de un enlace existente cuando el usuario arrastra el pequeño círculo
+   * de conexión en el esquema hacia otro puerto o hacia otro dispositivo.
+   */
+  async reconnectEndpoints(
+    id: string,
+    nextEndpoints: {
+      sourceDeviceId: string;
+      sourceInterfaceId?: string;
+      targetDeviceId: string;
+      targetInterfaceId?: string;
+    }
+  ): Promise<Connection> {
+    this.database.assertWritable();
+    let updated!: Connection;
+
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        const existing = await this.database.connections.get(id);
+        if (!existing) {
+          throw new Error('No se encontró el enlace a reconectar.');
+        }
+
+        const endpoints = await this.validateEndpoints({
+          installationId: existing.installationId,
+          sourceDeviceId: nextEndpoints.sourceDeviceId,
+          sourceInterfaceId: nextEndpoints.sourceInterfaceId,
+          targetDeviceId: nextEndpoints.targetDeviceId,
+          targetInterfaceId: nextEndpoints.targetInterfaceId,
+        });
+
+        await markPendingReviewIfValidated(
+          this.database,
+          existing.installationId,
+          `Reconexión visual de cable ${endpoints.sourceName} ↔ ${endpoints.targetName}`
+        );
+
+        updated = {
+          ...existing,
+          sourceDeviceId: nextEndpoints.sourceDeviceId,
+          sourceInterfaceId: nextEndpoints.sourceInterfaceId,
+          sourcePortLabel:
+            nextEndpoints.sourceInterfaceId !== existing.sourceInterfaceId
+              ? endpoints.resolvedSourcePort
+              : existing.sourcePortLabel,
+          targetDeviceId: nextEndpoints.targetDeviceId,
+          targetInterfaceId: nextEndpoints.targetInterfaceId,
+          targetPortLabel:
+            nextEndpoints.targetInterfaceId !== existing.targetInterfaceId
+              ? endpoints.resolvedTargetPort
+              : existing.targetPortLabel,
+          updatedAt: nowIso(),
+        };
+
+        await this.database.connections.put(updated);
+      }
+    );
+
+    return updated;
   }
 }
 

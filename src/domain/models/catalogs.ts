@@ -107,7 +107,7 @@ export const DEVICE_ROLE_LABELS: Record<DeviceRole, string> = {
   technologist: 'Tecnólogo',
   inverter: 'Inversor',
   meter: 'Contador / Analizador',
-  nport_gateway: 'Pasarela serie / NPort',
+  nport_gateway: 'Conversor / Pasarela (NPort · ETH↔COM/Fibra)',
   ups: 'SAI / UPS',
   weather_station: 'Estación meteorológica',
   vsat_modem: 'Router / Módem VSAT',
@@ -290,3 +290,94 @@ export const DEFAULT_AUX_TABLE_COLUMNS: string[] = [
   'gateway',
   'localIp',
 ];
+
+export const CABLE_PORT_TYPES = [
+  'eth',
+  'fiber',
+  'com_485',
+  'com_232',
+  'com',
+  'sfp',
+  'vsat',
+] as const;
+
+export type CablePortType = (typeof CABLE_PORT_TYPES)[number];
+
+export const CABLE_PORT_TYPE_LABELS: Record<CablePortType, string> = {
+  eth: 'ETH (Cobre RJ45)',
+  fiber: 'Fibra óptica (FO)',
+  com_485: 'COM RS-485 (Serie)',
+  com_232: 'COM RS-232 (Serie)',
+  com: 'COM Genérico / DLMS',
+  sfp: 'SFP / Uplink Óptico',
+  vsat: 'Radio / VSAT',
+};
+
+export const CABLE_PORT_PREFIX: Record<CablePortType, string> = {
+  eth: 'eth',
+  fiber: 'fo',
+  com_485: 'com',
+  com_232: 'com',
+  com: 'com',
+  sfp: 'sfp',
+  vsat: 'rf',
+};
+
+export function mapPortTypeToMedium(
+  portType: CablePortType
+): ConnectionMediumType {
+  switch (portType) {
+    case 'fiber':
+    case 'sfp':
+      return 'fiber';
+    case 'com_485':
+    case 'com_232':
+    case 'com':
+      return 'serial';
+    case 'vsat':
+      return 'wireless_vsat';
+    case 'eth':
+    default:
+      return 'ethernet';
+  }
+}
+
+export function mapPortTypeToInterfaceKind(
+  portType: CablePortType
+): InterfaceKind {
+  switch (portType) {
+    case 'com_485':
+    case 'com_232':
+    case 'com':
+      return 'serial';
+    case 'vsat':
+      return 'wireless_vsat';
+    case 'eth':
+    case 'fiber':
+    case 'sfp':
+    default:
+      return 'physical';
+  }
+}
+
+/**
+ * Formatea de manera homogénea la etiqueta de boca para mostrar en la cápsula de línea (`eth 1`, `com 2`, `fo 1`).
+ */
+export function formatPortBadgeLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim();
+  if (!clean) return undefined;
+  const m = /^([a-zA-Z]+)[\s_-]*(\d+)$/.exec(clean);
+  if (m) {
+    return `${m[1].toLowerCase()} ${m[2]}`;
+  }
+  return clean.toLowerCase();
+}
+
+/**
+ * Indica si un rol corresponde a un elemento final que NO es electrónica de conmutación/red IP
+ * (p. ej. contadores, sensores meteo) o si el medio no es de red IP (serie RS-485/232/DLMS).
+ */
+export function isNonNetworkElementRole(role: DeviceRole): boolean {
+  return role === 'meter' || role === 'weather_station' || role === 'ups';
+}

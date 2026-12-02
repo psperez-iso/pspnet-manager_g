@@ -47,6 +47,8 @@ import { GroupsManagerPanel } from './GroupsManagerPanel';
 import { NetworksManagerPanel } from './NetworksManagerPanel';
 import { DeviceFormModal } from './DeviceFormModal';
 import { DeviceAddressingModal } from './DeviceAddressingModal';
+import { InventoryExportModal } from './InventoryExportModal';
+import { Download } from 'lucide-react';
 import { useAppContext } from '../../app/AppContext';
 
 export const InventoryPage: React.FC = () => {
@@ -73,6 +75,7 @@ export const InventoryPage: React.FC = () => {
   const [showGroupsPanel, setShowGroupsPanel] = useState(false);
   const [showNetworksPanel, setShowNetworksPanel] = useState(false);
   const [showColumnConfigurator, setShowColumnConfigurator] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
@@ -488,6 +491,15 @@ export const InventoryPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           {installations.length > 0 && (
             <>
+              <button
+                type="button"
+                onClick={() => setExportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Exportar Excel / PDF</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setShowColumnConfigurator((v) => !v)}
@@ -990,6 +1002,14 @@ export const InventoryPage: React.FC = () => {
                 : 'Nuevo dispositivo registrado en IndexedDB.')
           );
         }}
+      />
+
+      <InventoryExportModal
+        open={exportModalOpen}
+        installations={installations}
+        currentFilteredItems={items}
+        defaultInstallationId={selectedInstallationId}
+        onClose={() => setExportModalOpen(false)}
       />
 
       <DeviceAddressingModal

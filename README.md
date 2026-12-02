@@ -2,11 +2,11 @@
 
 Aplicación web **local-first**, individual y estática en español para gestionar el inventario de instalaciones renovables, su direccionamiento IPv4/VLAN, sus esquemas de comunicaciones y el apoyo al diagnóstico técnico local.
 
-## Estado actual: Fase 4 FIX completada (v0.4.1)
+## Estado actual: Fase 4 Fix v3 completada (v0.4.3)
 
-Incluye todas las mejoras solicitadas sobre las Fases 1–4:
-- **Esquemas sin solapamientos, Switch Barra y Nodos Unificados:** Unificación visual de equipos alojados (`Hyper-V` + `Core` + `iRMC` en una sola tarjeta), Switches principales representados como barra horizontal de conmutación, puntos de unión distribuidos en los 4 lados (20 ranuras perimetrales), botón **Unir red auto** (vía Switch en misma red y vía Firewall con etiqueta `NAT` entre redes distintas), **arrastre solidario de armarios** con todos sus equipos interiores y modo **Recuadro** de selección múltiple.
-- **Tabla de direccionamiento redimensionable + Excel:** Orden por defecto `Equipo | IP CORP / NAT | Gateway | IP LOCAL`, agrandar/arrastrar esquina para cambiar tamaño y botón **Excel** para descargar `.xlsx`.
-- **Leyendas, Gateway asistido, IPs duplicadas clicables y Puertos ETH con avisos:** Botón **Leyenda de campos**, `IP corporativa / NAT` en primer lugar, selector de Gateway desde Routers/Firewalls existentes, botones directos a equipos que comparten IP duplicada, conexión directa de bocas ETH desde la ficha del dispositivo y estados coloreados (*Confirmado / Sugerido / Pendiente*) también en cada puerto ETH.
-- **Iconos personalizables y Columnas de Inventario:** Rol **Tecnólogo**, iconos editables por equipo y por defecto en Administración (incluyendo **subir imagen propia**), iconos en Inventario con check mostrar/ocultar, reordenación manual de columnas e IDs técnicos ocultos por defecto.
-- **Seguridad en borrados, Deshacer global, Espacio IndexedDB y Reset Total:** Confirmación en todo borrado, **código numérico aleatorio de 4 cifras** al borrar instalaciones/dispositivos o ejecutar **Resetear todo a cero**, barra inferior **Deshacer borrado** y herramientas de limpieza de espacio en Administración.
+Incluye todas las mejoras de las Fases 1–4 y las ampliaciones de **Fase 4 Fix v3**:
+- **Doble vista de esquema independiente (`Con armarios` / `Sin armarios`):** Dos disposiciones independientes sobre el mismo inventario para ordenar cada vista de la forma más limpia sin alterar la otra.
+- **Trazado ortogonal de mínimas curvas y centrado del Armario / Switch predominante:** Evita pisar cajas intermedias, centra el armario y el dispositivo con más conexiones y permite activar/desactivar el **Autoajuste de líneas al mover elementos**.
+- **Redimensionado manual y reconexión de extremos:** Los cuadros de **Armarios** y la **Barra Switch** se pueden agrandar, estrechar o hacer más cuadrados/rectangulares arrastrando sus bordes; los extremos de las líneas se pueden pinchar y arrastrar a cualquier otro punto, y **Auto-ordenar** pregunta si deseas respetar tus puntos manuales o recalcularlos.
+- **Bocas en línea (`eth 1`, `com 1`), `iRMC` con cable propio y Conversores (`NPort`):** Cápsulas de puerto pegadas a cada equipo sobre la propia línea, cable independiente para tarjetas `iRMC` integradas en `Hyper-V`, desplegable de tipo (`ETH 1–48`, `Fibra` en **rosa**, `COM RS-485/232 1–10` y elementos no-red en **gris**, más escritura manual libre) y botón **Quitar sugerencias**.
+- **Exportación PDF del Esquema en 1 página horizontal A4 + Exportación Excel/PDF en Inventario:** Botón **PDF 1 pág.** en Esquemas y exportador multicriterio en Inventario (Excel bruto ordenado `.xlsx` e Informe PDF profesional con selección de alcance y columnas).

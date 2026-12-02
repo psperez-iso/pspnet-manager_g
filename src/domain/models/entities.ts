@@ -162,8 +162,12 @@ export interface BusSegmentVisual {
 
 export interface EdgeLayoutEntry {
   connectionId: string;
+  manualSourceHandle?: string;
+  manualTargetHandle?: string;
   waypoints?: Array<{ x: number; y: number }>;
 }
+
+export type DiagramCabinetViewMode = 'with_cabinets' | 'without_cabinets';
 
 export interface Diagram {
   id: string;
@@ -171,7 +175,10 @@ export interface Diagram {
   name: string;
   isPrimary: boolean;
   viewport: { x: number; y: number; zoom: number };
+  viewMode?: DiagramCabinetViewMode;
+  autoAdjustRouting?: boolean;
   nodeLayouts: Record<string, NodeLayoutEntry>;
+  nodeLayoutsNoCabinets?: Record<string, NodeLayoutEntry>;
   busSegments: BusSegmentVisual[];
   edgeLayouts: Record<string, EdgeLayoutEntry>;
   auxTableConfig: {

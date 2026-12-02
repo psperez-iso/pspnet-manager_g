@@ -1,11 +1,13 @@
+import { DEFAULT_AUX_TABLE_COLUMNS } from '../../domain/models/catalogs';
 import type {
   BusSegmentVisual,
   Device,
   Diagram,
+  DiagramCabinetViewMode,
+  EdgeLayoutEntry,
   NodeLayoutEntry,
 } from '../../domain/models/entities';
 import { computeDeterministicAutoLayout } from '../../domain/topology/topologyEngine';
-import { DEFAULT_AUX_TABLE_COLUMNS } from '../../domain/models/catalogs';
 import { resolveNetworkColor } from '../../domain/ipv4/ipv4Engine';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeText } from '../../utils/sanitize';
@@ -37,7 +39,12 @@ export class DiagramRepository {
 
     const primary = existingList.find((d) => d.isPrimary) ?? existingList[0];
     if (primary) {
-      return primary;
+      return {
+        ...primary,
+        viewMode: primary.viewMode ?? 'with_cabinets',
+        autoAdjustRouting: primary.autoAdjustRouting ?? true,
+        nodeLayoutsNoCabinets: primary.nodeLayoutsNoCabinets ?? {},
+      };
     }
 
     this.database.assertWritable();
@@ -52,8 +59,11 @@ export class DiagramRepository {
       installationId,
       name: `Esquema principal — ${inst.name}`,
       isPrimary: true,
-      viewport: { x: 0, y: 0, zoom: 0.9 },
+      viewport: { x: 0, y: 0, zoom: 0.85 },
+      viewMode: 'with_cabinets',
+      autoAdjustRouting: true,
       nodeLayouts: {},
+      nodeLayoutsNoCabinets: {},
       busSegments: [],
       edgeLayouts: {},
       auxTableConfig: {
@@ -78,10 +88,6 @@ export class DiagramRepository {
     return created;
   }
 
-  /**
-   * Guarda el viewport (pan/zoom) actual sin degradar el estado documental Validado
-   * (desplazarse o hacer zoom para inspeccionar un plano no altera la ingeniería validada).
-   */
   async saveViewport(
     diagramId: string,
     viewport: { x: number; y: number; zoom: number }
@@ -101,19 +107,91 @@ export class DiagramRepository {
     });
   }
 
+  async setViewMode(
+    diagramId: string,
+    viewMode: DiagramCabinetViewMode
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const existing = await this.database.diagrams.get(diagramId);
+    if (!existing) throw new Error('Esquema no encontrado.');
+
+    const updated: Diagram = {
+      ...existing,
+      viewMode,
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async setAutoAdjustRouting(
+    diagramId: string,
+    autoAdjustRouting: boolean
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const existing = await this.database.diagrams.get(diagramId);
+    if (!existing) throw new Error('Esquema no encontrado.');
+
+    const updated: Diagram = {
+      ...existing,
+      autoAdjustRouting,
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async saveEdgeManualHandles(
+    diagramId: string,
+    connectionId: string,
+    handles: {
+      manualSourceHandle?: string;
+      manualTargetHandle?: string;
+    }
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const existing = await this.database.diagrams.get(diagramId);
+    if (!existing) throw new Error('Esquema no encontrado.');
+
+    const prevEdge: EdgeLayoutEntry = existing.edgeLayouts[connectionId] ?? {
+      connectionId,
+    };
+
+    const updated: Diagram = {
+      ...existing,
+      edgeLayouts: {
+        ...existing.edgeLayouts,
+        [connectionId]: {
+          ...prevEdge,
+          ...(handles.manualSourceHandle !== undefined
+            ? { manualSourceHandle: handles.manualSourceHandle }
+            : {}),
+          ...(handles.manualTargetHandle !== undefined
+            ? { manualTargetHandle: handles.manualTargetHandle }
+            : {}),
+        },
+      },
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
   /**
-   * Actualiza posiciones de uno o varios nodos (selección simple o movimiento conjunto múltiple).
+   * Guarda posiciones y/o tamaños manuales (armarios rectangulares/cuadrados, ancho de Barra Switch, nodos)
+   * en el mapa correspondiente al modo activo (`with_cabinets` vs `without_cabinets`), manteniéndolos independientes.
    */
   async updateNodePositions(
     diagramId: string,
     updates: Array<{
       entityId: string;
       entityKind: NodeLayoutEntry['entityKind'];
-      x: number;
-      y: number;
+      x?: number;
+      y?: number;
       width?: number;
       height?: number;
-    }>
+    }>,
+    targetViewMode?: DiagramCabinetViewMode
   ): Promise<Diagram> {
     this.database.assertWritable();
     let updated!: Diagram;
@@ -127,14 +205,22 @@ export class DiagramRepository {
           throw new Error('No se encontró el esquema a actualizar.');
         }
 
-        const nextLayouts: Record<string, NodeLayoutEntry> = {
-          ...existing.nodeLayouts,
-        };
+        const mode = targetViewMode ?? existing.viewMode ?? 'with_cabinets';
+        const baseMap =
+          mode === 'without_cabinets'
+            ? { ...(existing.nodeLayoutsNoCabinets ?? {}) }
+            : { ...existing.nodeLayouts };
+
         const nextBuses = existing.busSegments.map((b) => ({ ...b }));
 
         for (const item of updates) {
-          const rx = Math.round(item.x);
-          const ry = Math.round(item.y);
+          const prev = baseMap[item.entityId];
+          const rx = item.x !== undefined ? Math.round(item.x) : prev?.x ?? 120;
+          const ry = item.y !== undefined ? Math.round(item.y) : prev?.y ?? 120;
+          const rw =
+            item.width !== undefined ? Math.round(item.width) : prev?.width;
+          const rh =
+            item.height !== undefined ? Math.round(item.height) : prev?.height;
 
           if (item.entityKind === 'bus') {
             const busIdx = nextBuses.findIndex((b) => b.id === item.entityId);
@@ -143,19 +229,18 @@ export class DiagramRepository {
                 ...nextBuses[busIdx],
                 x: rx,
                 y: ry,
-                ...(item.width !== undefined ? { width: Math.round(item.width) } : {}),
+                ...(rw !== undefined ? { width: rw } : {}),
               };
             }
           }
 
-          const prev = nextLayouts[item.entityId];
-          nextLayouts[item.entityId] = {
+          baseMap[item.entityId] = {
             entityId: item.entityId,
             entityKind: item.entityKind,
             x: rx,
             y: ry,
-            width: item.width ?? prev?.width,
-            height: item.height ?? prev?.height,
+            width: rw,
+            height: rh,
             hidden: prev?.hidden ?? false,
           };
         }
@@ -163,12 +248,14 @@ export class DiagramRepository {
         await markPendingReviewIfValidated(
           this.database,
           existing.installationId,
-          'Modificación de disposición topológica en esquema'
+          'Modificación de disposición o tamaño en esquema'
         );
 
         updated = {
           ...existing,
-          nodeLayouts: nextLayouts,
+          ...(mode === 'without_cabinets'
+            ? { nodeLayoutsNoCabinets: baseMap }
+            : { nodeLayouts: baseMap }),
           busSegments: nextBuses,
           updatedAt: nowIso(),
         };
@@ -179,13 +266,12 @@ export class DiagramRepository {
     return updated;
   }
 
-  /**
-   * Reemplaza de forma atómica el estado visual completo del esquema (usado por Deshacer / Rehacer).
-   */
   async applyLayoutStateSnapshot(
     diagramId: string,
     snapshot: {
       nodeLayouts: Record<string, NodeLayoutEntry>;
+      nodeLayoutsNoCabinets?: Record<string, NodeLayoutEntry>;
+      edgeLayouts?: Record<string, EdgeLayoutEntry>;
       busSegments: BusSegmentVisual[];
       layerFlags?: Diagram['layerFlags'];
       auxTableConfig?: Diagram['auxTableConfig'];
@@ -212,6 +298,9 @@ export class DiagramRepository {
         updated = {
           ...existing,
           nodeLayouts: snapshot.nodeLayouts,
+          nodeLayoutsNoCabinets:
+            snapshot.nodeLayoutsNoCabinets ?? existing.nodeLayoutsNoCabinets,
+          edgeLayouts: snapshot.edgeLayouts ?? existing.edgeLayouts,
           busSegments: snapshot.busSegments,
           layerFlags: snapshot.layerFlags ?? existing.layerFlags,
           auxTableConfig: snapshot.auxTableConfig ?? existing.auxTableConfig,
@@ -230,16 +319,11 @@ export class DiagramRepository {
   ): Promise<Diagram> {
     this.database.assertWritable();
     const existing = await this.database.diagrams.get(diagramId);
-    if (!existing) {
-      throw new Error('Esquema no encontrado.');
-    }
+    if (!existing) throw new Error('Esquema no encontrado.');
 
     const updated: Diagram = {
       ...existing,
-      layerFlags: {
-        ...existing.layerFlags,
-        ...patch,
-      },
+      layerFlags: { ...existing.layerFlags, ...patch },
       updatedAt: nowIso(),
     };
     await this.database.diagrams.put(updated);
@@ -252,25 +336,17 @@ export class DiagramRepository {
   ): Promise<Diagram> {
     this.database.assertWritable();
     const existing = await this.database.diagrams.get(diagramId);
-    if (!existing) {
-      throw new Error('Esquema no encontrado.');
-    }
+    if (!existing) throw new Error('Esquema no encontrado.');
 
     const updated: Diagram = {
       ...existing,
-      auxTableConfig: {
-        ...existing.auxTableConfig,
-        ...patch,
-      },
+      auxTableConfig: { ...existing.auxTableConfig, ...patch },
       updatedAt: nowIso(),
     };
     await this.database.diagrams.put(updated);
     return updated;
   }
 
-  /**
-   * Añade una barra visual de segmento / Bus VLAN (al estilo Saso Plano: VLAN ENEL / VLAN ISOTROL).
-   */
   async addBusSegment(
     diagramId: string,
     params: {
@@ -293,9 +369,7 @@ export class DiagramRepository {
       ],
       async () => {
         const existing = await this.database.diagrams.get(diagramId);
-        if (!existing) {
-          throw new Error('Esquema no encontrado.');
-        }
+        if (!existing) throw new Error('Esquema no encontrado.');
 
         const settings = await this.database.appSettings.get('global');
         const rules = settings?.subnetColorRules ?? [];
@@ -322,7 +396,7 @@ export class DiagramRepository {
         );
 
         const busId = `bus-${generateId()}`;
-        const busX = params.x ?? 180;
+        const busX = params.x ?? 220;
         const busY = params.y ?? 260 + existing.busSegments.length * 140;
         const busWidth = params.width ?? 640;
 
@@ -369,9 +443,7 @@ export class DiagramRepository {
       getSnapshotTransactionTables(this.database),
       async () => {
         const existing = await this.database.diagrams.get(diagramId);
-        if (!existing) {
-          throw new Error('Esquema no encontrado.');
-        }
+        if (!existing) throw new Error('Esquema no encontrado.');
 
         await markPendingReviewIfValidated(
           this.database,
@@ -396,9 +468,16 @@ export class DiagramRepository {
   }
 
   /**
-   * Ejecuta auto-layout bajo demanda explícita del usuario y guarda las nuevas coordenadas.
+   * Auto-ordena el esquema de la vista activa (`with_cabinets` o `without_cabinets`) de forma independiente,
+   * permitiendo elegir si se respetan los puntos de conexión manuales o se recalculan automáticamente.
    */
-  async runAutoLayout(diagramId: string): Promise<Diagram> {
+  async runAutoLayout(
+    diagramId: string,
+    opts?: {
+      viewMode?: DiagramCabinetViewMode;
+      preserveManualHandles?: boolean;
+    }
+  ): Promise<Diagram> {
     this.database.assertWritable();
     let updated!: Diagram;
 
@@ -407,9 +486,10 @@ export class DiagramRepository {
       getSnapshotTransactionTables(this.database),
       async () => {
         const existing = await this.database.diagrams.get(diagramId);
-        if (!existing) {
-          throw new Error('Esquema no encontrado.');
-        }
+        if (!existing) throw new Error('Esquema no encontrado.');
+
+        const mode = opts?.viewMode ?? existing.viewMode ?? 'with_cabinets';
+        const preserveHandles = opts?.preserveManualHandles ?? false;
 
         const [devices, groups, connections] = await Promise.all([
           this.database.devices
@@ -429,19 +509,34 @@ export class DiagramRepository {
         await markPendingReviewIfValidated(
           this.database,
           existing.installationId,
-          'Aplicación manual de auto-layout en esquema'
+          `Auto-ordenación aplicada en vista «${mode === 'with_cabinets' ? 'Con armarios' : 'Sin armarios'}»`
         );
+
+        const currentMap =
+          mode === 'without_cabinets'
+            ? existing.nodeLayoutsNoCabinets ?? {}
+            : existing.nodeLayouts;
 
         const computed = computeDeterministicAutoLayout({
           devices,
           groups,
           connections,
-          existingLayouts: existing.nodeLayouts,
+          existingLayouts: currentMap,
+          options: { viewMode: mode },
         });
+
+        let nextEdgeLayouts = { ...existing.edgeLayouts };
+        if (!preserveHandles) {
+          nextEdgeLayouts = {};
+        }
 
         updated = {
           ...existing,
-          nodeLayouts: computed.nodeLayouts,
+          viewMode: mode,
+          ...(mode === 'without_cabinets'
+            ? { nodeLayoutsNoCabinets: computed.nodeLayouts }
+            : { nodeLayouts: computed.nodeLayouts }),
+          edgeLayouts: nextEdgeLayouts,
           updatedAt: nowIso(),
         };
 
@@ -453,7 +548,7 @@ export class DiagramRepository {
           operation: 'update',
           entityType: 'diagram',
           entityId: existing.id,
-          summary: `Auto-ordenación aplicada manualmente sobre «${existing.name}» (${devices.filter((d) => !d.isHidden).length} dispositivos).`,
+          summary: `Auto-ordenación aplicada (${mode === 'with_cabinets' ? 'Con armarios' : 'Sin armarios'}, puntos manuales: ${preserveHandles ? 'respetados' : 'recalculados'}).`,
         });
       }
     );
@@ -461,10 +556,6 @@ export class DiagramRepository {
     return updated;
   }
 
-  /**
-   * Pega dispositivos previamente copiados en el esquema creando registros reales en el inventario
-   * (fuente única de verdad) con nuevo UUID, interfaces clonadas sin colisión de IP y desplazamiento visual.
-   */
   async pasteDevicesToDiagram(
     diagramId: string,
     payload: DiagramClipboardPayload,
@@ -480,9 +571,7 @@ export class DiagramRepository {
       getSnapshotTransactionTables(this.database),
       async () => {
         const diagram = await this.database.diagrams.get(diagramId);
-        if (!diagram) {
-          throw new Error('Esquema no encontrado.');
-        }
+        if (!diagram) throw new Error('Esquema no encontrado.');
 
         await markPendingReviewIfValidated(
           this.database,
@@ -492,6 +581,7 @@ export class DiagramRepository {
 
         const now = nowIso();
         const nextLayouts = { ...diagram.nodeLayouts };
+        const nextLayoutsNoCab = { ...(diagram.nodeLayoutsNoCabinets ?? {}) };
 
         for (const item of payload.items) {
           const srcDev = await this.database.devices.get(item.sourceDeviceId);
@@ -511,7 +601,6 @@ export class DiagramRepository {
           await this.database.devices.add(cloned);
           createdDevices.push(cloned);
 
-          // Clonar estructura de interfaces (sin clonar IPs para no provocar colisiones accidentales)
           const srcIfaces = await this.database.interfaces
             .where('deviceId')
             .equals(srcDev.id)
@@ -537,11 +626,21 @@ export class DiagramRepository {
             y: Math.round(baseY + anchorOffset.dy),
             hidden: false,
           };
+
+          const baseNoCab = (diagram.nodeLayoutsNoCabinets ?? {})[srcDev.id];
+          nextLayoutsNoCab[newId] = {
+            entityId: newId,
+            entityKind: 'device',
+            x: Math.round((baseNoCab?.x ?? baseX) + anchorOffset.dx),
+            y: Math.round((baseNoCab?.y ?? baseY) + anchorOffset.dy),
+            hidden: false,
+          };
         }
 
         await this.database.diagrams.put({
           ...diagram,
           nodeLayouts: nextLayouts,
+          nodeLayoutsNoCabinets: nextLayoutsNoCab,
           updatedAt: now,
         });
 
@@ -553,7 +652,7 @@ export class DiagramRepository {
             operation: 'create',
             entityType: 'device',
             entityId: diagram.id,
-            summary: `Pegados ${createdDevices.length} dispositivo(s) en el esquema e inventario con nuevos UUIDs.`,
+            summary: `Pegados ${createdDevices.length} dispositivo(s) en el esquema e inventario.`,
           });
         }
       }

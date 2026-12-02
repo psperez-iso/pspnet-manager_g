@@ -16,6 +16,9 @@ import {
   CONNECTION_STATE_LABELS,
   DEVICE_ROLES,
   DEVICE_ROLE_LABELS,
+  mapPortTypeToInterfaceKind,
+  mapPortTypeToMedium,
+  type CablePortType,
   type ConnectionValidationState,
   type DeviceRole,
 } from '../../domain/models/catalogs';
@@ -35,6 +38,10 @@ import {
   DeviceIconBadge,
   readAndResizeIconImageFile,
 } from '../../components/ui/DeviceIconBadge';
+import {
+  buildCanonicalPortName,
+  PortSelectorControl,
+} from '../../components/ui/PortSelectorControl';
 import { useAppContext } from '../../app/AppContext';
 
 const SUGGESTED_VENDORS = [
@@ -59,8 +66,12 @@ const SUGGESTED_VENDORS = [
 
 interface InlineCableDraft {
   id: string;
+  localPortType: CablePortType;
+  localPortNumber: string;
   localPortName: string;
   remoteDeviceQuery: string;
+  remotePortType: CablePortType;
+  remotePortNumber: string;
   remotePortName: string;
   validationState: ConnectionValidationState;
 }
@@ -105,10 +116,13 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   const [notes, setNotes] = useState('');
   const [customRows, setCustomRows] = useState<CustomFieldRow[]>([]);
 
+  // Selector de tipo (ETH, Fibra, COM RS-485/232...) + desplegable numérico 1..48 / 1..10 editable manual
   const [cableDrafts, setCableDrafts] = useState<InlineCableDraft[]>([]);
-  const [localPortInput, setLocalPortInput] = useState('');
+  const [localPortType, setLocalPortType] = useState<CablePortType>('eth');
+  const [localPortNumber, setLocalPortNumber] = useState('1');
   const [remoteDevInput, setRemoteDevInput] = useState('');
-  const [remotePortInput, setRemotePortInput] = useState('');
+  const [remotePortType, setRemotePortType] = useState<CablePortType>('eth');
+  const [remotePortNumber, setRemotePortNumber] = useState('1');
   const [cableStateInput, setCableStateInput] =
     useState<ConnectionValidationState>('confirmed');
 
@@ -119,9 +133,11 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     if (!open) return;
     setError(null);
     setCableDrafts([]);
-    setLocalPortInput('');
+    setLocalPortType('eth');
+    setLocalPortNumber('1');
     setRemoteDevInput('');
-    setRemotePortInput('');
+    setRemotePortType('eth');
+    setRemotePortNumber('1');
     setCableStateInput('confirmed');
 
     if (editingDevice) {
@@ -212,7 +228,14 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       (d.role === 'firewall' || d.role === 'router')
   );
 
-  const cleanLocalPort = sanitizeText(localPortInput);
+  const computedLocalPortName = buildCanonicalPortName(
+    localPortType,
+    localPortNumber
+  );
+  const computedRemotePortName = buildCanonicalPortName(
+    remotePortType,
+    remotePortNumber
+  );
   const cleanRemoteQuery = sanitizeText(remoteDevInput);
 
   const matchedRemoteDevice = cleanRemoteQuery
@@ -225,22 +248,24 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     : undefined;
 
   const duplicateLocalPortWarning =
-    cleanLocalPort.length > 0 &&
+    localPortNumber.trim().length > 0 &&
     (existingDeviceInterfaces.some(
-      (i) => normalizeForSearch(i.name) === normalizeForSearch(cleanLocalPort)
+      (i) =>
+        normalizeForSearch(i.name) ===
+        normalizeForSearch(computedLocalPortName)
     ) ||
       cableDrafts.some(
         (c) =>
           normalizeForSearch(c.localPortName) ===
-          normalizeForSearch(cleanLocalPort)
+          normalizeForSearch(computedLocalPortName)
       ));
 
   const missingRemoteDeviceWarning =
     cleanRemoteQuery.length > 0 && !matchedRemoteDevice;
 
   const handleAddCableDraft = () => {
-    if (!cleanLocalPort) {
-      setError('Indica la boca Ethernet local (ej. ETH 2).');
+    if (!localPortNumber.trim()) {
+      setError('Indica el número o nombre de tu boca local.');
       return;
     }
     if (!cleanRemoteQuery) {
@@ -252,15 +277,22 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       ...prev,
       {
         id: `${Date.now()}-${Math.random()}`,
-        localPortName: cleanLocalPort,
+        localPortType,
+        localPortNumber,
+        localPortName: computedLocalPortName,
         remoteDeviceQuery: cleanRemoteQuery,
-        remotePortName: sanitizeText(remotePortInput) || 'ETH1',
+        remotePortType,
+        remotePortNumber,
+        remotePortName: computedRemotePortName,
         validationState: cableStateInput,
       },
     ]);
-    setLocalPortInput('');
+    // Incrementar automáticamente el número de puerto sugerido para agilizar altas consecutivas
+    const nextNum = Number(localPortNumber);
+    if (Number.isInteger(nextNum) && nextNum >= 1) {
+      setLocalPortNumber(String(nextNum + 1));
+    }
     setRemoteDevInput('');
-    setRemotePortInput('');
   };
 
   const handleUploadCustomIcon = async (
@@ -340,15 +372,33 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
       const warnings: string[] = [];
       for (const draft of cableDrafts) {
-        const localRes = await interfaceRepository.findOrCreateByName({
-          deviceId: savedDevice.id,
-          portName: draft.localPortName,
-          validationState: draft.validationState,
-        });
-        if (localRes.alreadyExisted) {
+        const localKind = mapPortTypeToInterfaceKind(draft.localPortType);
+        const existingIfs = await interfaceRepository.listByDevice(
+          savedDevice.id
+        );
+        let localIface = existingIfs.find(
+          (i) =>
+            normalizeForSearch(i.name) ===
+            normalizeForSearch(draft.localPortName)
+        );
+        if (localIface) {
           warnings.push(
-            `Aviso: el puerto «${draft.localPortName}» ya existía en «${savedDevice.name}» (posible duplicidad de boca).`
+            `Aviso: la boca «${draft.localPortName}» ya existía en «${savedDevice.name}».`
           );
+        } else {
+          localIface = await interfaceRepository.create({
+            deviceId: savedDevice.id,
+            name: draft.localPortName,
+            portLabel: draft.localPortName,
+            kind: localKind,
+            protocolLabel:
+              draft.localPortType === 'com_485'
+                ? 'RS-485'
+                : draft.localPortType === 'com_232'
+                  ? 'RS-232'
+                  : undefined,
+            validationState: draft.validationState,
+          });
         }
 
         const latestDevices = await deviceRepository.listByInstallation(
@@ -363,34 +413,64 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         );
 
         if (!peer) {
-          await interfaceRepository.update(localRes.iface.id, {
+          await interfaceRepository.update(localIface.id, {
             validationState: 'pending_validation',
-            notes: `Pendiente de conectar con equipo «${draft.remoteDeviceQuery}» [${draft.remotePortName}] (aún no dado de alta).`,
+            notes: `Pendiente de conectar con «${draft.remoteDeviceQuery}» [${draft.remotePortName}] (aún no creado).`,
           });
           warnings.push(
-            `Aviso: el equipo destino «${draft.remoteDeviceQuery}» no existe todavía; la boca «${draft.localPortName}» quedó en Pendiente de validar.`
+            `Aviso: «${draft.remoteDeviceQuery}» no existe aún; «${draft.localPortName}» quedó en Pendiente de validar.`
           );
         } else {
-          const remoteRes = await interfaceRepository.findOrCreateByName({
-            deviceId: peer.id,
-            portName: draft.remotePortName,
-            validationState: draft.validationState,
-          });
-          if (remoteRes.alreadyExisted) {
+          const remoteKind = mapPortTypeToInterfaceKind(draft.remotePortType);
+          const peerIfs = await interfaceRepository.listByDevice(peer.id);
+          let remoteIface = peerIfs.find(
+            (i) =>
+              normalizeForSearch(i.name) ===
+              normalizeForSearch(draft.remotePortName)
+          );
+          if (remoteIface) {
             warnings.push(
-              `Aviso: la boca «${draft.remotePortName}» ya estaba registrada en «${peer.name}».`
+              `Aviso: la boca «${draft.remotePortName}» ya estaba en «${peer.name}».`
             );
+          } else {
+            remoteIface = await interfaceRepository.create({
+              deviceId: peer.id,
+              name: draft.remotePortName,
+              portLabel: draft.remotePortName,
+              kind: remoteKind,
+              validationState: draft.validationState,
+            });
           }
+
+          // Resolver medio del cable: si alguno de los extremos es COM/Serie -> serial (gris); si alguno es Fibra -> fiber (rosa); si no -> ethernet (verde)
+          const localMed = mapPortTypeToMedium(draft.localPortType);
+          const remoteMed = mapPortTypeToMedium(draft.remotePortType);
+          const resolvedMedium =
+            localMed === 'serial' || remoteMed === 'serial'
+              ? 'serial'
+              : localMed === 'fiber' || remoteMed === 'fiber'
+                ? 'fiber'
+                : localMed;
+
+          const conversionProto =
+            draft.localPortType === 'com_485' ||
+            draft.remotePortType === 'com_485'
+              ? 'RS-485'
+              : draft.localPortType === 'com_232' ||
+                  draft.remotePortType === 'com_232'
+                ? 'RS-232'
+                : undefined;
 
           await connectionRepository.create({
             installationId: savedDevice.installationId,
             sourceDeviceId: savedDevice.id,
-            sourceInterfaceId: localRes.iface.id,
-            sourcePortLabel: localRes.iface.name,
+            sourceInterfaceId: localIface.id,
+            sourcePortLabel: localIface.name,
             targetDeviceId: peer.id,
-            targetInterfaceId: remoteRes.iface.id,
-            targetPortLabel: remoteRes.iface.name,
-            mediumType: 'ethernet',
+            targetInterfaceId: remoteIface.id,
+            targetPortLabel: remoteIface.name,
+            mediumType: resolvedMedium,
+            protocolLabel: conversionProto,
             validationState: draft.validationState,
           });
         }
@@ -418,7 +498,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="device-modal-title"
     >
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
         <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <DeviceIconBadge
@@ -438,7 +518,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {editingDevice && showIds
                   ? `UUID interno: ${editingDevice.id}`
-                  : 'Se permiten nombres repetidos (ej. múltiples SWITCH, Reserva o RTU Meters).'}
+                  : 'Soporta equipos de red, conversores NPort (ETH ↔ COM/Fibra), tarjetas iRMC con cable propio y módulos VM.'}
               </p>
             </div>
           </div>
@@ -467,7 +547,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting || Boolean(editingDevice)}
                 value={installationId}
                 onChange={(e) => handleInstallationChange(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 {installations.map((inst) => (
                   <option key={inst.id} value={inst.id}>
@@ -491,8 +571,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej. Switch, Firewall, Servidor OPC…"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                placeholder="Ej. Switch, Nport, Contador…"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
 
@@ -508,7 +588,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={role}
                 onChange={(e) => setRole(e.target.value as DeviceRole)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 {DEVICE_ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -532,8 +612,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={vendor}
                 onChange={(e) => setVendor(e.target.value)}
-                placeholder="Ej. Cisco, Gamesa, Ingeteam"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                placeholder="Ej. Cisco, Moxa, Ingeteam"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
               <datalist id="pspnet-vendors-list">
                 {vendorOptions.map((v) => (
@@ -555,8 +635,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder="Ej. Catalyst 2960 / FortiGate"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                placeholder="Ej. NPort 5150 / Catalyst"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
 
@@ -574,7 +654,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={serialNumber}
                 onChange={(e) => setSerialNumber(e.target.value)}
                 placeholder="Ej. FTX123456"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
 
@@ -590,7 +670,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="">Sin grupo asignado</option>
                 {availableGroups.map((g) => (
@@ -613,9 +693,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={parentDeviceId}
                 onChange={(e) => setParentDeviceId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
-                <option value="">Equipo independiente (no alojado dentro de otro)</option>
+                <option value="">Equipo independiente</option>
                 {installationDevices
                   .filter((d) => d.id !== editingDevice?.id && !d.parentDeviceId)
                   .map((d) => (
@@ -639,7 +719,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={natFirewallDeviceId}
                 onChange={(e) => setNatFirewallDeviceId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
               >
                 <option value="">Sin enlace NAT directo a Firewall</option>
                 {firewallCandidates.map((fw) => (
@@ -651,7 +731,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </div>
           </div>
 
-          {/* Selector manual de Icono o subida de imagen personalizada */}
+          {/* Selector manual de Icono o subida de imagen */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -662,10 +742,10 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 />
                 <div>
                   <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    Icono del dispositivo (en Esquemas e Inventario)
+                    Icono del dispositivo
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                    Usa el icono por defecto de su rol en Administración, elige otro o sube tu propia imagen.
+                    Por defecto según rol, manual del catálogo o imagen propia subida.
                   </span>
                 </div>
               </div>
@@ -676,14 +756,13 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   disabled={readOnly || submitting}
                   value={iconOverride.startsWith('data:image/') ? '__custom__' : iconOverride}
                   onChange={(e) => {
-                    const val = e.target.value;
-                    if (val !== '__custom__') {
-                      setIconOverride(val);
+                    if (e.target.value !== '__custom__') {
+                      setIconOverride(e.target.value);
                     }
                   }}
                   className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  <option value="">Por defecto según rol ({DEVICE_ROLE_LABELS[role]})</option>
+                  <option value="">Por defecto ({DEVICE_ROLE_LABELS[role]})</option>
                   {BUILTIN_ICON_KEYS.map((k) => (
                     <option key={k} value={k}>
                       {BUILTIN_ICON_LABELS[k]}
@@ -720,36 +799,46 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </div>
           </div>
 
-          {/* Unión directa de cable Ethernet desde la creación/edición del dispositivo */}
+          {/* CONSTRUCTOR MEJORADO DE CONEXIONES POR BOCA (ETH 1..48, Fibra rosa, COM RS-485/232 1..10 gris + conversores NPort) */}
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] p-3.5">
-            <div className="flex items-center gap-2">
-              <Cable className="h-4 w-4 text-emerald-500" />
-              <span className="text-xs font-bold text-slate-900 dark:text-white">
-                Conectar bocas Ethernet directamente (ej. mi ETH 2 ↔ Switch ETH 15)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Cable className="h-4 w-4 text-emerald-500" />
+                <span className="text-xs font-bold text-slate-900 dark:text-white">
+                  Conectar bocas directamente (ETH 1–48, Fibra rosa, COM 1–10 gris; o escribe ej. 64)
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-500">
+                Conversores NPort: puedes añadir un cable por ETH al Switch y otro por COM al Contador
               </span>
             </div>
 
-            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-12">
-              <div className="sm:col-span-3">
-                <input
-                  type="text"
+            <div className="mt-3 grid grid-cols-1 items-end gap-2.5 lg:grid-cols-12">
+              <div className="lg:col-span-4">
+                <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Mi boca local (Tipo + Nº desplegable o manual)
+                </span>
+                <PortSelectorControl
+                  portType={localPortType}
+                  portNumberText={localPortNumber}
+                  onChangePortType={setLocalPortType}
+                  onChangePortNumberText={setLocalPortNumber}
                   disabled={readOnly || submitting}
-                  value={localPortInput}
-                  onChange={(e) => setLocalPortInput(e.target.value)}
-                  placeholder="Mi boca (ej. ETH 2)"
-                  aria-label="Boca Ethernet local"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  labelPrefix="Boca local"
                 />
               </div>
 
-              <div className="sm:col-span-4">
+              <div className="lg:col-span-3">
+                <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Equipo destino
+                </span>
                 <input
                   type="text"
                   list="inline-remote-devices-list"
                   disabled={readOnly || submitting}
                   value={remoteDevInput}
                   onChange={(e) => setRemoteDevInput(e.target.value)}
-                  placeholder="Equipo destino (ej. Switch)"
+                  placeholder="Ej. Switch o Contador"
                   aria-label="Equipo destino del cable"
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
@@ -762,19 +851,38 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 </datalist>
               </div>
 
-              <div className="sm:col-span-2">
-                <input
-                  type="text"
+              <div className="lg:col-span-4">
+                <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Boca destino (Tipo + Nº)
+                </span>
+                <PortSelectorControl
+                  portType={remotePortType}
+                  portNumberText={remotePortNumber}
+                  onChangePortType={setRemotePortType}
+                  onChangePortNumberText={setRemotePortNumber}
                   disabled={readOnly || submitting}
-                  value={remotePortInput}
-                  onChange={(e) => setRemotePortInput(e.target.value)}
-                  placeholder="Su boca (ETH 15)"
-                  aria-label="Boca Ethernet destino"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  labelPrefix="Boca destino"
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="flex items-center gap-1.5 lg:col-span-1">
+                <button
+                  type="button"
+                  disabled={readOnly || submitting}
+                  onClick={handleAddCableDraft}
+                  title="Añadir cable a la lista"
+                  className="inline-flex h-[34px] w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-500">
+                  Estado inicial del cable y bocas:
+                </span>
                 <select
                   aria-label="Estado de validación del cable y puerto"
                   disabled={readOnly || submitting}
@@ -782,7 +890,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   onChange={(e) =>
                     setCableStateInput(e.target.value as ConnectionValidationState)
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
                   {CONNECTION_STATES.map((st) => (
                     <option key={st} value={st}>
@@ -792,24 +900,17 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 </select>
               </div>
 
-              <div className="flex justify-end sm:col-span-1">
-                <button
-                  type="button"
-                  disabled={readOnly || submitting}
-                  onClick={handleAddCableDraft}
-                  title="Añadir cable a la lista"
-                  className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
+              <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                Vista previa etiquetas: <strong>{computedLocalPortName}</strong> ↔{' '}
+                <strong>{computedRemotePortName}</strong>
+              </span>
             </div>
 
             {duplicateLocalPortWarning && (
               <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Aviso de duplicidad: la boca «{cleanLocalPort}» ya figura en este dispositivo.
+                  Aviso de duplicidad: la boca «{computedLocalPortName}» ya figura en este dispositivo.
                 </span>
               </p>
             )}
@@ -818,7 +919,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Aviso: el dispositivo «{cleanRemoteQuery}» no existe aún en esta instalación. Si lo añades, tu boca quedará guardada como «Pendiente de validar» con esa referencia.
+                  Aviso: el dispositivo «{cleanRemoteQuery}» no existe aún. Si lo añades, tu boca quedará como «Pendiente de validar».
                 </span>
               </p>
             )}
@@ -867,7 +968,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={incomingPorts}
                 onChange={(e) => setIncomingPorts(e.target.value)}
                 placeholder="Ej. 80/443/2404/3389"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
 
@@ -885,7 +986,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={outgoingPorts}
                 onChange={(e) => setOutgoingPorts(e.target.value)}
                 placeholder="Ej. 123, 502, 2404"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
 
@@ -944,8 +1045,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               disabled={readOnly || submitting}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Notas operativas, función en planta o referencias de armario…"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              placeholder="Notas operativas, función en planta o conversión de medio…"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
           </div>
 
@@ -962,14 +1063,14 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={readOnly || submitting}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
               {editingDevice ? 'Guardar cambios' : 'Crear dispositivo'}
             </button>

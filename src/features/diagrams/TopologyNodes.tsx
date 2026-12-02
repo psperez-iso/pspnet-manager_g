@@ -1,5 +1,10 @@
 import React, { memo } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import {
+  Handle,
+  NodeResizer,
+  Position,
+  type NodeProps,
+} from '@xyflow/react';
 import {
   Box,
   ChevronDown,
@@ -52,6 +57,7 @@ export interface DeviceNodeData extends Record<string, unknown> {
   natFirewallName?: string;
   isVirtual: boolean;
   isSwitchBus: boolean;
+  customWidth?: number;
   showTechnicalIds: boolean;
   duplicateNameCount: number;
   ipLines: Array<{
@@ -70,6 +76,7 @@ export interface DeviceNodeData extends Record<string, unknown> {
   onSelectEdit?: (deviceId: string) => void;
   onSelectIps?: (deviceId: string) => void;
   onHideFromDiagram?: (deviceId: string) => void;
+  onResizeEnd?: (entityId: string, kind: 'device' | 'group' | 'bus', width: number, height: number) => void;
   hoverDelayMs: number;
 }
 
@@ -81,6 +88,7 @@ export interface GroupNodeData extends Record<string, unknown> {
   memberCount: number;
   onToggleCollapse?: (groupId: string) => void;
   onHideGroup?: (groupId: string) => void;
+  onResizeEnd?: (entityId: string, kind: 'device' | 'group' | 'bus', width: number, height: number) => void;
 }
 
 export interface VlanBusNodeData extends Record<string, unknown> {
@@ -89,6 +97,7 @@ export interface VlanBusNodeData extends Record<string, unknown> {
   color: string;
   width: number;
   onDeleteBus?: (busId: string) => void;
+  onResizeEnd?: (entityId: string, kind: 'device' | 'group' | 'bus', width: number, height: number) => void;
 }
 
 const SLOT_PERCENTAGES = ['18%', '34%', '50%', '66%', '82%'];
@@ -96,85 +105,80 @@ const SLOT_PERCENTAGES = ['18%', '34%', '50%', '66%', '82%'];
 function renderPerimeterHandles() {
   return (
     <>
-      {/* Compatibilidad con enlaces directos manuales */}
       <Handle
         type="target"
         position={Position.Top}
         id="default-in"
         style={{ left: '50%' }}
-        className="!h-2 !w-2 !border !border-white !bg-emerald-500 opacity-60 hover:opacity-100"
+        className="!h-2.5 !w-2.5 !border !border-white !bg-emerald-500 opacity-50 hover:opacity-100"
       />
       <Handle
         type="source"
         position={Position.Bottom}
         id="default-out"
         style={{ left: '50%' }}
-        className="!h-2 !w-2 !border !border-white !bg-sky-500 opacity-60 hover:opacity-100"
+        className="!h-2.5 !w-2.5 !border !border-white !bg-sky-500 opacity-50 hover:opacity-100"
       />
 
       {PERIMETER_SLOTS.map((slot) => {
         const pct = SLOT_PERCENTAGES[slot];
         return (
           <React.Fragment key={slot}>
-            {/* TOP */}
             <Handle
               type="target"
               position={Position.Top}
               id={`perim-in-top-${slot}`}
               style={{ left: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-emerald-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-emerald-500 opacity-35 hover:opacity-100"
             />
             <Handle
               type="source"
               position={Position.Top}
               id={`perim-out-top-${slot}`}
               style={{ left: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-sky-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-sky-500 opacity-35 hover:opacity-100"
             />
-            {/* BOTTOM */}
             <Handle
               type="target"
               position={Position.Bottom}
               id={`perim-in-bottom-${slot}`}
               style={{ left: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-emerald-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-emerald-500 opacity-35 hover:opacity-100"
             />
             <Handle
               type="source"
               position={Position.Bottom}
               id={`perim-out-bottom-${slot}`}
               style={{ left: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-sky-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-sky-500 opacity-35 hover:opacity-100"
             />
-            {/* LEFT */}
             <Handle
               type="target"
               position={Position.Left}
               id={`perim-in-left-${slot}`}
               style={{ top: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-emerald-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-emerald-500 opacity-35 hover:opacity-100"
             />
             <Handle
               type="source"
               position={Position.Left}
               id={`perim-out-left-${slot}`}
               style={{ top: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-sky-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-sky-500 opacity-35 hover:opacity-100"
             />
-            {/* RIGHT */}
             <Handle
               type="target"
               position={Position.Right}
               id={`perim-in-right-${slot}`}
               style={{ top: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-emerald-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-emerald-500 opacity-35 hover:opacity-100"
             />
             <Handle
               type="source"
               position={Position.Right}
               id={`perim-out-right-${slot}`}
               style={{ top: pct }}
-              className="!h-2 !w-2 !border !border-white !bg-sky-500 opacity-40 hover:opacity-100"
+              className="!h-2.5 !w-2.5 !border !border-white !bg-sky-500 opacity-35 hover:opacity-100"
             />
           </React.Fragment>
         );
@@ -183,14 +187,14 @@ function renderPerimeterHandles() {
   );
 }
 
-function getPortBadgeClasses(st: ConnectionValidationState): string {
+function getPortPillSummaryClasses(st: ConnectionValidationState): string {
   if (st === 'suggested') {
-    return 'border-amber-500/60 bg-amber-500/15 text-amber-900 dark:text-amber-200';
+    return 'border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200';
   }
   if (st === 'pending_validation') {
-    return 'border-purple-500/60 bg-purple-500/15 text-purple-900 dark:text-purple-200';
+    return 'border-purple-500/50 bg-purple-500/15 text-purple-900 dark:text-purple-200';
   }
-  return 'border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
+  return 'border-slate-300/80 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-300';
 }
 
 export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected }) => {
@@ -198,16 +202,18 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
 
   const visibleIps = d.ipLines.filter((ip) => d.showNatIps || !ip.isNat);
   const topAccentColor = visibleIps[0]?.colorHex ?? '#10b981';
-  const maxInlinePorts = d.isSwitchBus ? 14 : 8;
-  const shownPorts = d.showInterfaces
-    ? d.portHandles.slice(0, maxInlinePorts)
-    : [];
 
-  // MODO BARRA DE CONMUTACIÓN PARA SWITCH CON MÚLTIPLES CONEXIONES
+  // MODO BARRA DE CONMUTACIÓN REDIMENSIONABLE MANUALMENTE (ALARGAR / ACORTAR)
   if (d.isSwitchBus) {
+    const nonConfirmedPorts = d.portHandles.filter(
+      (p) => p.validationState !== 'confirmed'
+    );
+
     return (
       <div
         style={{
+          width: d.customWidth ? `${d.customWidth}px` : '460px',
+          minWidth: '300px',
           borderColor: topAccentColor,
           backgroundColor: `${topAccentColor}14`,
         }}
@@ -215,10 +221,21 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           e.stopPropagation();
           d.onSelectEdit?.(d.deviceId);
         }}
-        className={`group relative min-w-[420px] max-w-[540px] rounded-2xl border-2 px-4 py-2.5 shadow-md transition dark:bg-[#132026] ${
+        className={`group relative h-full rounded-2xl border-2 px-4 py-2.5 shadow-md transition dark:bg-[#132026] ${
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
+        <NodeResizer
+          isVisible={Boolean(selected)}
+          minWidth={300}
+          minHeight={68}
+          lineClassName="!border-emerald-500"
+          handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-emerald-500"
+          onResizeEnd={(_evt, params) => {
+            d.onResizeEnd?.(d.deviceId, 'device', params.width, params.height);
+          }}
+        />
+
         {renderPerimeterHandles()}
 
         <div className="flex items-center justify-between gap-3">
@@ -275,27 +292,15 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           </div>
         </div>
 
-        {shownPorts.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1 border-t border-slate-300/60 pt-1.5 dark:border-slate-700/70">
-            {shownPorts.map((port) => (
-              <div
-                key={port.interfaceId}
-                className={`relative inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold ${getPortBadgeClasses(port.validationState)}`}
+        {nonConfirmedPorts.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {nonConfirmedPorts.map((p) => (
+              <span
+                key={p.interfaceId}
+                className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-bold ${getPortPillSummaryClasses(p.validationState)}`}
               >
-                <Handle
-                  type="target"
-                  position={Position.Top}
-                  id={`in-${port.interfaceId}`}
-                  className="!-top-1 !h-2 !w-2 !border !border-white !bg-emerald-500"
-                />
-                <span>{port.label}</span>
-                <Handle
-                  type="source"
-                  position={Position.Bottom}
-                  id={`out-${port.interfaceId}`}
-                  className="!-bottom-1 !h-2 !w-2 !border !border-white !bg-sky-500"
-                />
-              </div>
+                {p.label} (pend.)
+              </span>
             ))}
           </div>
         )}
@@ -303,7 +308,11 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
     );
   }
 
-  // NODO ESTÁNDAR + UNIFICACIÓN DE DISPOSITIVOS HIJOS (ej. Hyper-V con Core e iRMC integrados dentro)
+  // NODO ESTÁNDAR + SUB-MÓDULOS UNIFICADOS CON PUNTOS DE CABLE PROPIOS PARA iRMC
+  const nonConfirmedPorts = d.portHandles.filter(
+    (p) => p.validationState !== 'confirmed'
+  );
+
   return (
     <div
       style={{ borderTopColor: topAccentColor }}
@@ -311,7 +320,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         e.stopPropagation();
         d.onSelectEdit?.(d.deviceId);
       }}
-      className={`group relative min-w-[225px] max-w-[275px] rounded-xl border border-t-4 bg-white px-3 py-2.5 shadow-md transition dark:bg-[#131d27] ${
+      className={`group relative min-w-[225px] max-w-[280px] rounded-xl border border-t-4 bg-white px-3 py-2.5 shadow-md transition dark:bg-[#131d27] ${
         selected || d.highlighted
           ? 'border-emerald-500 ring-2 ring-emerald-500/40'
           : 'border-slate-300 dark:border-slate-700'
@@ -397,11 +406,25 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
       )}
 
-      {/* SUB-ELEMENTOS UNIFICADOS DENTRO DEL SERVIDOR ANFITRIÓN (ej. Core VM, iRMC) */}
+      {/* Avisos de bocas en estado sugerido / pendiente de validar */}
+      {nonConfirmedPorts.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {nonConfirmedPorts.map((p) => (
+            <span
+              key={p.interfaceId}
+              className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-bold ${getPortPillSummaryClasses(p.validationState)}`}
+            >
+              {p.label}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* SUB-ELEMENTOS UNIFICADOS (ej. Core VM e iRMC con sus propios Handles laterales independientes!) */}
       {d.embeddedChildren.length > 0 && (
         <div className="nodrag mt-2 space-y-1.5 rounded-lg border border-purple-500/30 bg-purple-500/[0.06] p-2">
           <span className="block text-[9px] font-bold tracking-wider text-purple-800 uppercase dark:text-purple-300">
-            Módulos / VMs integrados ({d.embeddedChildren.length})
+            Módulos / Tarjetas integradas ({d.embeddedChildren.length})
           </span>
           {d.embeddedChildren.map((child) => {
             const childIps = child.ipLines.filter(
@@ -410,8 +433,36 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             return (
               <div
                 key={child.deviceId}
-                className="rounded-md border border-slate-200/90 bg-white/90 px-2 py-1.5 text-[10px] dark:border-slate-700 dark:bg-slate-900/90"
+                className="relative rounded-md border border-slate-200/90 bg-white/95 px-2 py-1.5 text-[10px] dark:border-slate-700 dark:bg-slate-900/95"
               >
+                {/* Puntos de conexión propios del módulo integrado (ej. cable dedicado del iRMC hacia el Switch) */}
+                <Handle
+                  type="target"
+                  position={Position.Left}
+                  id={`child-in-left-${child.deviceId}`}
+                  className="!-left-2.5 !h-2.5 !w-2.5 !border !border-white !bg-emerald-500"
+                />
+                <Handle
+                  type="source"
+                  position={Position.Left}
+                  id={`child-out-left-${child.deviceId}`}
+                  style={{ top: '65%' }}
+                  className="!-left-2.5 !h-2.5 !w-2.5 !border !border-white !bg-sky-500"
+                />
+                <Handle
+                  type="target"
+                  position={Position.Right}
+                  id={`child-in-right-${child.deviceId}`}
+                  className="!-right-2.5 !h-2.5 !w-2.5 !border !border-white !bg-emerald-500"
+                />
+                <Handle
+                  type="source"
+                  position={Position.Right}
+                  id={`child-out-right-${child.deviceId}`}
+                  style={{ top: '65%' }}
+                  className="!-right-2.5 !h-2.5 !w-2.5 !border !border-white !bg-sky-500"
+                />
+
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <DeviceIconBadge
@@ -437,7 +488,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                         d.onSelectIps?.(child.deviceId);
                       }}
                       className="rounded bg-sky-500/15 px-1 text-[9px] font-semibold text-sky-700 dark:text-sky-300"
-                      title={`IPs de ${child.name}`}
+                      title={`IPs y bocas de ${child.name}`}
                     >
                       IPs
                     </button>
@@ -473,34 +524,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
       )}
 
-      {/* Bocas / Puertos ETH coloreados según su estado de validación */}
-      {shownPorts.length > 0 && (
-        <div className="mt-2 border-t border-slate-200/80 pt-1.5 dark:border-slate-800">
-          <div className="flex flex-wrap gap-1">
-            {shownPorts.map((port) => (
-              <div
-                key={port.interfaceId}
-                className={`relative inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${getPortBadgeClasses(port.validationState)}`}
-              >
-                <Handle
-                  type="target"
-                  position={Position.Left}
-                  id={`in-${port.interfaceId}`}
-                  className="!-left-1 !h-2 !w-2 !border !border-white !bg-emerald-500"
-                />
-                <span>{port.label}</span>
-                <Handle
-                  type="source"
-                  position={Position.Right}
-                  id={`out-${port.interfaceId}`}
-                  className="!-right-1 !h-2 !w-2 !border !border-white !bg-sky-500"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {selected && (
         <div className="nodrag mt-2 flex items-center justify-between gap-1 border-t border-slate-200 pt-1.5 text-[10px] dark:border-slate-800">
           <button
@@ -508,7 +531,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             onClick={() => d.onSelectEdit?.(d.deviceId)}
             className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
           >
-            Editar ficha / icono
+            Editar ficha / cables
           </button>
           <button
             type="button"
@@ -530,12 +553,26 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
 
   return (
     <div
-      className={`h-full w-full rounded-2xl border-2 border-dashed p-3 transition ${
+      className={`relative h-full w-full rounded-2xl border-2 border-dashed p-3 transition ${
         selected
           ? 'border-purple-500 bg-purple-500/10'
           : 'border-purple-500/40 bg-purple-500/[0.04] dark:border-purple-400/35 dark:bg-purple-500/[0.06]'
       }`}
     >
+      {/* Redimensionador manual del cuadro de armario (más cuadrado, más rectangular, más ancho o más alto) */}
+      {!g.collapsed && (
+        <NodeResizer
+          isVisible={Boolean(selected)}
+          minWidth={260}
+          minHeight={150}
+          lineClassName="!border-purple-500"
+          handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-purple-500"
+          onResizeEnd={(_evt, params) => {
+            g.onResizeEnd?.(g.groupId, 'group', params.width, params.height);
+          }}
+        />
+      )}
+
       <div className="flex items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-1.5 shadow-sm backdrop-blur-sm dark:bg-[#111921]/90">
         <div className="flex min-w-0 items-center gap-2">
           <button
@@ -559,7 +596,7 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
               {g.name}
             </span>
             <span className="block text-[10px] text-slate-500 dark:text-slate-400">
-              {GROUP_TYPE_LABELS[g.groupType]} · {g.memberCount} equipo(s) · arrastra para mover todo el armario
+              {GROUP_TYPE_LABELS[g.groupType]} · {g.memberCount} eq. · clic para redimensionar
             </span>
           </div>
         </div>
@@ -592,10 +629,21 @@ export const VlanBusNode: React.FC<NodeProps> = memo(({ data, selected }) => {
         borderColor: b.color,
         backgroundColor: `${b.color}1F`,
       }}
-      className={`flex h-11 items-center justify-between rounded-xl border-2 px-4 shadow-sm ${
+      className={`relative flex h-11 items-center justify-between rounded-xl border-2 px-4 shadow-sm ${
         selected ? 'ring-2 ring-emerald-500' : ''
       }`}
     >
+      <NodeResizer
+        isVisible={Boolean(selected)}
+        minWidth={220}
+        minHeight={40}
+        lineClassName="!border-emerald-500"
+        handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-emerald-500"
+        onResizeEnd={(_evt, params) => {
+          b.onResizeEnd?.(b.busId, 'bus', params.width, params.height);
+        }}
+      />
+
       <div className="flex items-center gap-2">
         <Box className="h-4 w-4" style={{ color: b.color }} />
         <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
