@@ -35,7 +35,8 @@ import {
 import { useAppContext } from '../../app/AppContext';
 
 export const InstallationsPage: React.FC = () => {
-  const { readOnly } = useAppContext();
+  const { readOnly, settings } = useAppContext();
+  const showIds = Boolean(settings?.showTechnicalIds);
 
   // Filtros de listado
   const [searchQuery, setSearchQuery] = useState('');
@@ -345,9 +346,11 @@ export const InstallationsPage: React.FC = () => {
                               {inst.location}
                             </span>
                           )}
-                          <span className="font-mono text-[11px]">
-                            ID: {inst.id.slice(0, 8)}…
-                          </span>
+                          {showIds && (
+                            <span className="font-mono text-[11px]">
+                              ID: {inst.id.slice(0, 8)}…
+                            </span>
+                          )}
                           <span>Actualizado: {formatDateTimeEs(inst.updatedAt)}</span>
                         </div>
 
@@ -483,7 +486,7 @@ export const InstallationsPage: React.FC = () => {
                     ? `Editar instalación — ${editingInstallation.name}`
                     : 'Nueva instalación'}
                 </h2>
-                {editingInstallation && (
+                {editingInstallation && showIds && (
                   <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
                     UUID interno: {editingInstallation.id}
                   </p>
@@ -666,10 +669,11 @@ export const InstallationsPage: React.FC = () => {
 
       <ConfirmDialog
         open={deleteTarget !== null}
+        requireChallengeCode
         title="Eliminar instalación y su inventario"
         description={
           deleteTarget
-            ? `¿Seguro que deseas eliminar «${deleteTarget.name}» (ID ${deleteTarget.id.slice(0, 8)}…) junto con todos sus grupos, dispositivos, direcciones IP y esquemas asociados? Esta operación modifica IndexedDB local de forma permanente.`
+            ? `¿Seguro que deseas eliminar «${deleteTarget.name}» junto con todos sus armarios, dispositivos, direcciones IP y esquemas asociados? Podrás revertirlo desde el aviso «Deshacer borrado» mientras mantengas abierta la pestaña.`
             : ''
         }
         confirmLabel="Sí, eliminar instalación"

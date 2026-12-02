@@ -5,6 +5,7 @@ import type {
   NodeLayoutEntry,
 } from '../../domain/models/entities';
 import { computeDeterministicAutoLayout } from '../../domain/topology/topologyEngine';
+import { DEFAULT_AUX_TABLE_COLUMNS } from '../../domain/models/catalogs';
 import { resolveNetworkColor } from '../../domain/ipv4/ipv4Engine';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeText } from '../../utils/sanitize';
@@ -59,7 +60,9 @@ export class DiagramRepository {
         visible: false,
         x: 40,
         y: 40,
-        columns: ['name', 'role', 'localIp', 'natIp', 'vlan'],
+        width: 640,
+        height: 270,
+        columns: [...DEFAULT_AUX_TABLE_COLUMNS],
       },
       layerFlags: {
         showVlans: true,

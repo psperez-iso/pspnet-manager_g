@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
+  ArrowUpRight,
+  BookOpen,
   Cable,
+  CheckCircle2,
   Eye,
   EyeOff,
+  HelpCircle,
   Layers,
   Network as NetworkIcon,
   Pencil,
@@ -13,12 +17,15 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CONNECTION_STATES,
+  CONNECTION_STATE_LABELS,
   INTERFACE_KINDS,
   INTERFACE_KIND_LABELS,
   IP_CATEGORIES,
   IP_CATEGORY_LABELS,
   VLAN_MODES,
   VLAN_MODE_LABELS,
+  type ConnectionValidationState,
   type InterfaceKind,
   type IpCategory,
   type VlanMode,
@@ -32,15 +39,19 @@ import {
   parsePrefixOrMask,
   prefixToMask,
 } from '../../domain/ipv4/ipv4Engine';
+import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
 import { ipAddressRepository } from '../../storage/repositories/ipAddressRepository';
 import { networkRepository } from '../../storage/repositories/networkRepository';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { useAppContext } from '../../app/AppContext';
 
 interface DeviceAddressingModalProps {
   open: boolean;
   device: Device | null;
   readOnly: boolean;
   onClose: () => void;
+  onSwitchDevice?: (nextDevice: Device) => void;
 }
 
 export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
@@ -48,13 +59,19 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
   device,
   readOnly,
   onClose,
+  onSwitchDevice,
 }) => {
+  const { settings } = useAppContext();
+  const showIds = Boolean(settings?.showTechnicalIds);
+
   const [activeTab, setActiveTab] = useState<'ips' | 'interfaces'>('ips');
+  const [showLegend, setShowLegend] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // IP form state (defaulting to IP corporativa / NAT as requested!)
   const [editingIp, setEditingIp] = useState<IpAddress | null>(null);
-  const [ipCategory, setIpCategory] = useState<IpCategory>('local');
+  const [ipCategory, setIpCategory] = useState<IpCategory>('nat_corporate');
   const [ipAddress, setIpAddress] = useState('');
   const [prefixOrMask, setPrefixOrMask] = useState('24');
   const [gateway, setGateway] = useState('');
@@ -65,6 +82,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
   const [vrfScope, setVrfScope] = useState('');
   const [ipNotes, setIpNotes] = useState('');
 
+  // Interface form state (including validationState)
   const [editingIface, setEditingIface] = useState<NetworkInterface | null>(null);
   const [ifaceName, setIfaceName] = useState('');
   const [ifaceKind, setIfaceKind] = useState<InterfaceKind>('physical');
@@ -72,19 +90,35 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
   const [vlanMode, setVlanMode] = useState<VlanMode | ''>('access');
   const [nativeVlanId, setNativeVlanId] = useState('');
   const [protocolLabel, setProtocolLabel] = useState('');
+  const [ifaceValidationState, setIfaceValidationState] =
+    useState<ConnectionValidationState>('confirmed');
   const [ifaceNotes, setIfaceNotes] = useState('');
 
+  // Bulk generator
   const [bulkPrefix, setBulkPrefix] = useState('ETH');
   const [bulkStart, setBulkStart] = useState(1);
   const [bulkEnd, setBulkEnd] = useState(8);
 
+  // Confirm delete targets
+  const [ipToDelete, setIpToDelete] = useState<IpAddress | null>(null);
+  const [ifaceToDelete, setIfaceToDelete] = useState<NetworkInterface | null>(
+    null
+  );
+
+  useEffect(() => {
+    setEditingIp(null);
+    setEditingIface(null);
+    setErrorMsg(null);
+    setFeedback(null);
+  }, [device?.id]);
+
   const deviceId = device?.id ?? '';
   const installationId = device?.installationId ?? '';
 
-  const interfaces = useLiveQuery(
+  const detailedInterfaces = useLiveQuery(
     () =>
       deviceId
-        ? interfaceRepository.listByDevice(deviceId)
+        ? interfaceRepository.listDetailedByDevice(deviceId)
         : Promise.resolve([]),
     [deviceId],
     []
@@ -108,13 +142,26 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
     []
   );
 
+  const gatewayCandidates = useLiveQuery(
+    () =>
+      installationId
+        ? ipAddressRepository.listGatewayDeviceCandidates(
+            installationId,
+            deviceId
+          )
+        : Promise.resolve([]),
+    [installationId, deviceId],
+    []
+  );
+
   if (!open || !device) return null;
 
+  const interfaces = detailedInterfaces.map((d) => d.iface);
   const parsedPreviewPrefix = parsePrefixOrMask(prefixOrMask);
 
   const resetIpForm = () => {
     setEditingIp(null);
-    setIpCategory('local');
+    setIpCategory('nat_corporate');
     setIpAddress('');
     setPrefixOrMask('24');
     setGateway('');
@@ -203,16 +250,19 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
     }
   };
 
-  const handleDeleteIp = async (id: string) => {
+  const handleConfirmDeleteIp = async () => {
+    if (!ipToDelete) return;
     setErrorMsg(null);
     try {
-      await ipAddressRepository.delete(id);
-      if (editingIp?.id === id) resetIpForm();
-      setFeedback('Dirección IP eliminada.');
+      await ipAddressRepository.delete(ipToDelete.id);
+      if (editingIp?.id === ipToDelete.id) resetIpForm();
+      setIpToDelete(null);
+      setFeedback('Dirección IP eliminada (puedes deshacer abajo a la derecha).');
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Error al eliminar la dirección IP.'
       );
+      setIpToDelete(null);
     }
   };
 
@@ -224,6 +274,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
     setVlanMode('access');
     setNativeVlanId('');
     setProtocolLabel('');
+    setIfaceValidationState('confirmed');
     setIfaceNotes('');
     setErrorMsg(null);
   };
@@ -238,6 +289,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
       iface.nativeVlanId !== undefined ? String(iface.nativeVlanId) : ''
     );
     setProtocolLabel(iface.protocolLabel ?? '');
+    setIfaceValidationState(iface.validationState ?? 'confirmed');
     setIfaceNotes(iface.notes);
     setErrorMsg(null);
   };
@@ -263,9 +315,10 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
           vlanMode: vlanMode || undefined,
           nativeVlanId: parsedNativeVlan,
           protocolLabel: protocolLabel || undefined,
+          validationState: ifaceValidationState,
           notes: ifaceNotes,
         });
-        setFeedback('Interfaz actualizada.');
+        setFeedback('Puerto / Interfaz actualizado.');
       } else {
         await interfaceRepository.create({
           deviceId: device.id,
@@ -276,9 +329,10 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
           vlanMode: vlanMode || undefined,
           nativeVlanId: parsedNativeVlan,
           protocolLabel: protocolLabel || undefined,
+          validationState: ifaceValidationState,
           notes: ifaceNotes,
         });
-        setFeedback('Interfaz añadida al dispositivo.');
+        setFeedback('Puerto / Interfaz añadido al dispositivo.');
       }
       resetIfaceForm();
     } catch (err) {
@@ -300,7 +354,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
       });
       setFeedback(
         generated.length > 0
-          ? `Se generaron ${generated.length} interfaces físicas (${bulkPrefix}${bulkStart}–${bulkPrefix}${bulkEnd}).`
+          ? `Se generaron ${generated.length} puertos físicos (${bulkPrefix}${bulkStart}–${bulkPrefix}${bulkEnd}).`
           : 'Esos nombres de puerto ya existían en este dispositivo.'
       );
     } catch (err) {
@@ -310,20 +364,28 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
     }
   };
 
-  const handleToggleHideIface = async (iface: NetworkInterface) => {
-    await interfaceRepository.update(iface.id, { hidden: !iface.hidden });
-  };
-
-  const handleDeleteIface = async (id: string) => {
+  const handleConfirmDeleteIface = async () => {
+    if (!ifaceToDelete) return;
     setErrorMsg(null);
     try {
-      await interfaceRepository.deleteSafe(id);
-      if (editingIface?.id === id) resetIfaceForm();
-      setFeedback('Interfaz eliminada (sus IPs asociadas se conservan en el equipo).');
+      await interfaceRepository.deleteSafe(ifaceToDelete.id);
+      if (editingIface?.id === ifaceToDelete.id) resetIfaceForm();
+      setIfaceToDelete(null);
+      setFeedback(
+        'Interfaz eliminada (sus IPs asociadas se conservan; puedes deshacer abajo a la derecha).'
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Error al eliminar la interfaz.'
       );
+      setIfaceToDelete(null);
+    }
+  };
+
+  const handleJumpToDuplicatePeer = async (peerDeviceId: string) => {
+    const peerDev = await deviceRepository.getById(peerDeviceId);
+    if (peerDev && onSwitchDevice) {
+      onSwitchDevice(peerDev);
     }
   };
 
@@ -337,12 +399,13 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="addr-modal-title"
     >
       <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+        {/* Cabecera */}
         <div className="flex items-start justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
           <div>
             <h2
@@ -351,20 +414,136 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
             >
               Interfaces y Direccionamiento IP — {device.name}
             </h2>
-            <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-              UUID: {device.id} · Soporta múltiples IPs por interfaz e IPs corporativas/NAT sin boca física ficticia
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {showIds ? `UUID: ${device.id} · ` : ''}
+              Configura direcciones corporativas/NAT, IPs locales, puertas de enlace y bocas Ethernet/serie.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-            aria-label="Cerrar ventana de direccionamiento"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowLegend((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                showLegend
+                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>{showLegend ? 'Ocultar leyenda' : 'Leyenda de campos'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              aria-label="Cerrar ventana de direccionamiento"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
+        {/* LEYENDA EXPLICATIVA COMPLETA DE CAMPOS DE IPs E INTERFACES */}
+        {showLegend && (
+          <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+            <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
+              <HelpCircle className="h-4 w-4" />
+              <span>Guía rápida: ¿Qué significa cada campo y para qué sirve?</span>
+            </div>
+
+            {activeTab === 'ips' ? (
+              <dl className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Tipo de dirección:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Distingue si es una <strong>IP corporativa / NAT (EXP)</strong> vista desde centros remotos, una <strong>IP local de planta</strong>, <strong>IP Telecontrol (TSO)</strong>, <strong>Gestión (iRMC/OOB)</strong> o una IP secundaria adicional.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Prefijo CIDR o Máscara:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Define el tamaño de la subred. Puedes escribir indistintamente formato corto (<code>24</code>, <code>/28</code>) o máscara completa (<code>255.255.255.0</code>); la app calcula el rango útil y valida colisiones.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Gateway (Puerta de enlace):
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    IP del Router o Firewall por el que sale el tráfico de esa subred. Puedes elegir directamente un equipo existente en el desplegable o escribir la IP manualmente.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Interfaz asociada vs Asociación lógica:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Permite ligar la IP a una boca concreta (ej. <code>ETH1</code> o <code>VLAN208</code>). En IPs NAT corporativas déjalo en <em>Asociación lógica</em> para no inventar tarjetas de red físicas.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Subred CIDR y VLAN ID:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Vincula la IP al segmento LAN documentado de la planta para heredar su color, su VLAN y comprobar matemáticamente que la IP pertenece a ese rango.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Ámbito VRF y «Traduce (NAT) hacia IP local»:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    En IPs corporativas (<code>EXP</code> / <code>TSO</code>), documenta a qué IP local interna del propio equipo se traduce en el Firewall.
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <dl className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Nombre / Etiqueta y Nº de boca:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Identificador visible en las fichas y en los extremos de los cables del esquema (ej. <code>ETH1</code>, <code>Gi0/1</code>, <code>COM1</code>). Detecta automáticamente nombres de boca repetidos.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Clase de interfaz:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Diferencia bocas físicas RJ45/Fibra de interfaces virtuales <code>SVI</code>, subinterfaces <code>802.1Q</code>, gestión fuera de banda (<code>iRMC</code>) o puertos serie RS-485.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Modo VLAN y VLAN nativa:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Documenta si la boca trabaja en modo <strong>Access</strong> (una sola VLAN sin etiquetar), <strong>Trunk</strong> (varias VLANs etiquetadas 802.1Q) o <strong>Híbrido</strong>.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-900 dark:text-white">
+                    • Estado de validación del puerto:
+                  </dt>
+                  <dd className="text-slate-600 dark:text-slate-300">
+                    Igual que en las líneas del esquema: permite marcar bocas como <strong>Confirmado</strong> (verde), <strong>Sugerido</strong> (ámbar) o <strong>Pendiente de validar</strong> (púrpura) hasta verificarlas en campo.
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </div>
+        )}
+
+        {/* Pestañas */}
         <div className="mt-4 flex gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
           <button
             type="button"
@@ -389,7 +568,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
             }`}
           >
             <Cable className="h-4 w-4" />
-            <span>Interfaces físicas y virtuales ({interfaces.length})</span>
+            <span>Puertos / Interfaces ({detailedInterfaces.length})</span>
           </button>
         </div>
 
@@ -408,6 +587,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
           </div>
         )}
 
+        {/* TAB 1: DIRECCIONAMIENTO IP */}
         {activeTab === 'ips' && (
           <div className="mt-4 space-y-5">
             <form
@@ -455,7 +635,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={ipAddress}
                     onChange={(e) => setIpAddress(e.target.value)}
-                    placeholder="Ej. 172.16.208.11 o 10.61.231.168"
+                    placeholder="Ej. 10.205.33.7 o 172.16.208.11"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
@@ -474,7 +654,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={prefixOrMask}
                     onChange={(e) => setPrefixOrMask(e.target.value)}
-                    placeholder="Ej. 24, /26 o 255.255.255.0"
+                    placeholder="Ej. 28, /26 o 255.255.255.0"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                   {parsedPreviewPrefix !== null && (
@@ -484,12 +664,13 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   )}
                 </div>
 
+                {/* Selector de Gateway con opción de elegir un Router/Firewall existente */}
                 <div>
                   <label
                     htmlFor="ip-gw"
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                   >
-                    Gateway (opcional)
+                    Gateway / Puerta de enlace
                   </label>
                   <input
                     id="ip-gw"
@@ -497,9 +678,32 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={gateway}
                     onChange={(e) => setGateway(e.target.value)}
-                    placeholder="Ej. 172.16.208.254"
+                    placeholder="IP manual o elige equipo abajo"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
+                  {gatewayCandidates.length > 0 && (
+                    <select
+                      aria-label="Elegir IP de Router o Firewall existente como Gateway"
+                      disabled={readOnly}
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setGateway(e.target.value);
+                      }}
+                      className="mt-1 w-full rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-200"
+                    >
+                      <option value="">
+                        ↳ Elegir Router / Firewall existente…
+                      </option>
+                      {gatewayCandidates.map((cand, idx) => (
+                        <option
+                          key={`${cand.deviceId}-${cand.ipAddress}-${idx}`}
+                          value={cand.ipAddress}
+                        >
+                          {cand.deviceName} ({cand.roleLabel}) — {cand.ipAddress}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
@@ -688,11 +892,11 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                           )}
                           {item.interfaceName ? (
                             <span className="rounded bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-800 dark:text-sky-300">
-                              Interfaz: {item.interfaceName}
+                              Puerto: {item.interfaceName}
                             </span>
                           ) : (
                             <span className="text-[11px] text-slate-400">
-                              Asociación lógica (sin interfaz física)
+                              Asociación lógica
                             </span>
                           )}
                           {item.ip.vlanId !== undefined && (
@@ -724,12 +928,13 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                           {item.ip.notes && <span>Nota: {item.ip.notes}</span>}
                         </div>
 
+                        {/* Alertas + Acceso rápido clicable a los equipos que comparten una IP duplicada */}
                         {item.issues.length > 0 && (
                           <div className="mt-1.5 space-y-1">
                             {item.issues.map((iss, idx) => (
                               <div
                                 key={`${iss.code}-${idx}`}
-                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
+                                className={`flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
                                   iss.severity === 'error'
                                     ? 'bg-red-500/15 text-red-700 dark:text-red-300'
                                     : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
@@ -739,6 +944,30 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                                 <span>{iss.message}</span>
                               </div>
                             ))}
+
+                            {item.duplicatePeers.length > 0 && onSwitchDevice && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <span className="text-[11px] font-semibold text-red-700 dark:text-red-300">
+                                  Ir rápidamente al otro equipo con esta IP:
+                                </span>
+                                {item.duplicatePeers.map((peer) => (
+                                  <button
+                                    key={peer.deviceId}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleJumpToDuplicatePeer(peer.deviceId)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-red-500/40 bg-white px-2 py-0.5 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:bg-slate-900 dark:text-red-300"
+                                  >
+                                    <span>
+                                      {peer.deviceName}
+                                      {peer.groupName ? ` (${peer.groupName})` : ''}
+                                    </span>
+                                    <ArrowUpRight className="h-3 w-3" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -756,7 +985,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                         <button
                           type="button"
                           disabled={readOnly}
-                          onClick={() => void handleDeleteIp(item.ip.id)}
+                          onClick={() => setIpToDelete(item.ip)}
                           className="rounded-md p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
                           aria-label={`Eliminar IP ${item.ip.address}`}
                         >
@@ -771,6 +1000,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
           </div>
         )}
 
+        {/* TAB 2: PUERTOS E INTERFACES CON ESTADO DE VALIDACIÓN Y COLORES DE AVISO */}
         {activeTab === 'interfaces' && (
           <div className="mt-4 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3.5 text-xs">
@@ -828,8 +1058,8 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
             >
               <h3 className="text-xs font-bold tracking-wider text-slate-700 uppercase dark:text-slate-300">
                 {editingIface
-                  ? 'Editar interfaz'
-                  : 'Añadir interfaz individual (física, virtual SVI, gestión o serie)'}
+                  ? 'Editar puerto / interfaz'
+                  : 'Añadir puerto o interfaz individual'}
               </h3>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -847,7 +1077,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={ifaceName}
                     onChange={(e) => setIfaceName(e.target.value)}
-                    placeholder="Ej. ETH1, VLAN208, iRMC, COM1"
+                    placeholder="Ej. ETH1, ETH15, VLAN208"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
@@ -876,6 +1106,32 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
 
                 <div>
                   <label
+                    htmlFor="if-valstate"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Estado de validación *
+                  </label>
+                  <select
+                    id="if-valstate"
+                    disabled={readOnly}
+                    value={ifaceValidationState}
+                    onChange={(e) =>
+                      setIfaceValidationState(
+                        e.target.value as ConnectionValidationState
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  >
+                    {CONNECTION_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {CONNECTION_STATE_LABELS[st]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
                     htmlFor="if-portnum"
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                   >
@@ -889,7 +1145,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={portNumber}
                     onChange={(e) => setPortNumber(e.target.value)}
-                    placeholder="Ej. 1"
+                    placeholder="Ej. 2"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
@@ -942,7 +1198,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     htmlFor="if-proto"
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                   >
-                    Protocolo (ej. DLMS, Modbus)
+                    Protocolo (ej. DLMS, Trunk)
                   </label>
                   <input
                     id="if-proto"
@@ -955,7 +1211,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label
                     htmlFor="if-notes"
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
@@ -968,7 +1224,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={ifaceNotes}
                     onChange={(e) => setIfaceNotes(e.target.value)}
-                    placeholder="Ej. Uplink hacia Firewall Eth 1…"
+                    placeholder="Ej. Cable hacia SW ETH 15"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
@@ -990,100 +1246,161 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>{editingIface ? 'Guardar interfaz' : 'Añadir interfaz'}</span>
+                  <span>{editingIface ? 'Guardar puerto' : 'Añadir puerto'}</span>
                 </button>
               </div>
             </form>
 
-            {interfaces.length === 0 ? (
+            {detailedInterfaces.length === 0 ? (
               <p className="text-center text-xs text-slate-500 dark:text-slate-400">
                 No hay interfaces registradas en este equipo.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {interfaces.map((iface) => (
-                  <div
-                    key={iface.id}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
-                      iface.hidden
-                        ? 'border-dashed border-slate-300 bg-slate-100/60 opacity-75 dark:border-slate-700 dark:bg-slate-900/30'
-                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono font-bold text-slate-900 dark:text-white">
-                          {iface.name}
-                        </span>
-                        <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          {INTERFACE_KIND_LABELS[iface.kind]}
-                        </span>
-                        {iface.nativeVlanId !== undefined && (
-                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
-                            VLAN {iface.nativeVlanId}
+                {detailedInterfaces.map(({ iface, isDuplicatePortName, connectedToSummary }) => {
+                  const st = iface.validationState ?? 'confirmed';
+                  const stateBorder =
+                    st === 'suggested'
+                      ? 'border-amber-500/50 bg-amber-500/[0.06]'
+                      : st === 'pending_validation'
+                        ? 'border-purple-500/50 bg-purple-500/[0.06]'
+                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60';
+
+                  return (
+                    <div
+                      key={iface.id}
+                      className={`flex items-start justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                        iface.hidden ? 'border-dashed opacity-70' : stateBorder
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {iface.name}
                           </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              st === 'suggested'
+                                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                                : st === 'pending_validation'
+                                  ? 'bg-purple-500/20 text-purple-800 dark:text-purple-300'
+                                  : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                            }`}
+                          >
+                            {CONNECTION_STATE_LABELS[st]}
+                          </span>
+                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {INTERFACE_KIND_LABELS[iface.kind]}
+                          </span>
+                          {iface.nativeVlanId !== undefined && (
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                              VLAN {iface.nativeVlanId}
+                            </span>
+                          )}
+                        </div>
+
+                        {connectedToSummary && (
+                          <div className="font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                            Conectado a: {connectedToSummary}
+                          </div>
                         )}
-                        {iface.protocolLabel && (
-                          <span className="rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800 dark:text-purple-300">
-                            {iface.protocolLabel}
+
+                        {isDuplicatePortName && (
+                          <div className="inline-flex items-center gap-1 rounded bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:text-red-300">
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>Puerto duplicado en el mismo equipo</span>
+                          </div>
+                        )}
+
+                        {iface.notes && (
+                          <span className="block text-[11px] text-slate-500">
+                            {iface.notes}
                           </span>
                         )}
                       </div>
-                      {iface.notes && (
-                        <span className="block text-[11px] text-slate-500">
-                          {iface.notes}
-                        </span>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => void handleToggleHideIface(iface)}
-                        title={
-                          iface.hidden
-                            ? 'Mostrar interfaz en esquemas'
-                            : 'Ocultar interfaz en esquemas sin borrarla'
-                        }
-                        className="rounded-md p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-                        aria-label={
-                          iface.hidden
-                            ? `Mostrar ${iface.name}`
-                            : `Ocultar ${iface.name}`
-                        }
-                      >
-                        {iface.hidden ? (
-                          <Eye className="h-3.5 w-3.5 text-amber-500" />
-                        ) : (
-                          <EyeOff className="h-3.5 w-3.5" />
+                      <div className="flex shrink-0 items-center gap-1">
+                        {st !== 'confirmed' && (
+                          <button
+                            type="button"
+                            disabled={readOnly}
+                            onClick={() => void interfaceRepository.confirmInterface(iface.id)}
+                            title="Confirmar puerto"
+                            className="rounded-md bg-emerald-500/15 p-1.5 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          </button>
                         )}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => startEditIface(iface)}
-                        className="rounded-md p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-                        aria-label={`Editar ${iface.name}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => void handleDeleteIface(iface.id)}
-                        className="rounded-md p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                        aria-label={`Eliminar ${iface.name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() =>
+                            void interfaceRepository.update(iface.id, {
+                              hidden: !iface.hidden,
+                            })
+                          }
+                          title={iface.hidden ? 'Mostrar puerto' : 'Ocultar puerto'}
+                          className="rounded-md p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {iface.hidden ? (
+                            <Eye className="h-3.5 w-3.5 text-amber-500" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() => startEditIface(iface)}
+                          className="rounded-md p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+                          aria-label={`Editar ${iface.name}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() => setIfaceToDelete(iface)}
+                          className="rounded-md p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                          aria-label={`Eliminar ${iface.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         )}
+
+        {/* Confirmación obligatoria antes de borrar cualquier IP o Puerto */}
+        <ConfirmDialog
+          open={ipToDelete !== null}
+          title="Eliminar dirección IP"
+          description={
+            ipToDelete
+              ? `¿Estás seguro de eliminar la dirección IP «${ipToDelete.address}/${ipToDelete.prefixLength}» de «${device.name}»? Podrás deshacer el cambio desde el aviso inferior.`
+              : ''
+          }
+          confirmLabel="Sí, eliminar IP"
+          onConfirm={() => void handleConfirmDeleteIp()}
+          onCancel={() => setIpToDelete(null)}
+        />
+
+        <ConfirmDialog
+          open={ifaceToDelete !== null}
+          title="Eliminar puerto / interfaz"
+          description={
+            ifaceToDelete
+              ? `¿Estás seguro de eliminar el puerto «${ifaceToDelete.name}» de «${device.name}»? Sus IPs asociadas se conservarán en el equipo y podrás deshacer el borrado.`
+              : ''
+          }
+          confirmLabel="Sí, eliminar puerto"
+          onConfirm={() => void handleConfirmDeleteIface()}
+          onCancel={() => setIfaceToDelete(null)}
+        />
       </div>
     </div>
   );

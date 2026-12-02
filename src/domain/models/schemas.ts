@@ -6,6 +6,7 @@ import {
   GROUP_TYPES,
   INSTALLATION_TYPES,
   INTERFACE_KINDS,
+  INVENTORY_COLUMN_KEYS,
   IP_CATEGORIES,
   VALIDATION_STATUSES,
   VLAN_MODES,
@@ -82,6 +83,7 @@ export const createDeviceInputSchema = z.object({
   installationId: z.string().min(1, 'Debes seleccionar una instalación.'),
   groupId: optionalCleanString,
   parentDeviceId: optionalCleanString,
+  natFirewallDeviceId: optionalCleanString,
   name: z
     .string()
     .transform((v) => sanitizeText(v))
@@ -94,6 +96,7 @@ export const createDeviceInputSchema = z.object({
     .transform((v) => sanitizeText(v)),
   model: optionalCleanString,
   serialNumber: optionalCleanString,
+  iconOverride: z.string().optional().transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined)),
   isHidden: z.boolean().optional().default(false),
   isVirtual: z.boolean().optional().default(false),
   incomingPorts: optionalCleanString,
@@ -153,6 +156,7 @@ export const createInterfaceInputSchema = z.object({
     .array(z.number().int().min(1).max(4094))
     .optional(),
   protocolLabel: optionalCleanString,
+  validationState: z.enum(CONNECTION_STATES).optional().default('confirmed'),
   hidden: z.boolean().optional().default(false),
   notes: z
     .string()
@@ -205,12 +209,12 @@ export const createIpAddressInputSchema = z.object({
   deviceId: z.string().min(1, 'El dispositivo es obligatorio.'),
   interfaceId: optionalCleanString,
   linkedLocalIpId: optionalCleanString,
-  category: z.enum(IP_CATEGORIES).optional().default('local'),
+  category: z.enum(IP_CATEGORIES).optional().default('nat_corporate'),
   vrfScope: optionalCleanString,
   address: z
     .string()
     .transform((v) => sanitizeText(v))
-    .refine((v) => isValidIpv4(v), 'Introduce una dirección IPv4 válida (ej. 172.16.208.11).'),
+    .refine((v) => isValidIpv4(v), 'Introduce una dirección IPv4 válida (ej. 10.61.231.168 o 172.16.208.11).'),
   prefixOrMask: z
     .union([z.number(), z.string()])
     .transform((val) => parsePrefixOrMask(val))
@@ -260,6 +264,10 @@ export const updatePreferencesSchema = z.object({
     .min(0, 'El retardo no puede ser negativo.')
     .max(3000, 'El retardo máximo es de 3000 ms.')
     .optional(),
+  showTechnicalIds: z.boolean().optional(),
+  showInventoryIcons: z.boolean().optional(),
+  inventoryColumns: z.array(z.enum(INVENTORY_COLUMN_KEYS)).min(1).optional(),
+  roleDefaultIcons: z.record(z.string(), z.string()).optional(),
 });
 
 export const createConnectionInputSchema = z
@@ -274,6 +282,7 @@ export const createConnectionInputSchema = z
     mediumType: z.enum(CONNECTION_MEDIA).optional().default('ethernet'),
     protocolLabel: optionalCleanString,
     validationState: z.enum(CONNECTION_STATES).optional().default('confirmed'),
+    isNatLink: z.boolean().optional(),
     label: optionalCleanString,
     notes: z
       .string()

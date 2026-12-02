@@ -12,6 +12,8 @@ import {
 } from '../../domain/models/catalogs';
 import type { Connection, Device } from '../../domain/models/entities';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { useAppContext } from '../../app/AppContext';
 import { connectionRepository } from '../../storage/repositories/connectionRepository';
 
 interface ConnectionFormModalProps {
@@ -50,6 +52,10 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
   const [protocolLabel, setProtocolLabel] = useState('');
   const [validationState, setValidationState] =
     useState<ConnectionValidationState>('confirmed');
+  const { settings } = useAppContext();
+  const showIds = Boolean(settings?.showTechnicalIds);
+  const [isNatLink, setIsNatLink] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +75,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setMediumType(editingConnection.mediumType);
       setProtocolLabel(editingConnection.protocolLabel ?? '');
       setValidationState(editingConnection.validationState);
+      setIsNatLink(Boolean(editingConnection.isNatLink));
       setLabel(editingConnection.label ?? '');
       setNotes(editingConnection.notes);
     } else if (initialDraft) {
@@ -81,6 +88,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setMediumType('ethernet');
       setProtocolLabel('');
       setValidationState('confirmed');
+      setIsNatLink(false);
       setLabel('');
       setNotes('');
     } else {
@@ -93,6 +101,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setMediumType('ethernet');
       setProtocolLabel('');
       setValidationState('confirmed');
+      setIsNatLink(false);
       setLabel('');
       setNotes('');
     }
@@ -151,6 +160,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           mediumType,
           protocolLabel: protocolLabel || undefined,
           validationState,
+          isNatLink,
           label: label || undefined,
           notes,
         });
@@ -167,6 +177,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           mediumType,
           protocolLabel: protocolLabel || undefined,
           validationState,
+          isNatLink,
           label: label || undefined,
           notes,
         });
@@ -254,7 +265,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({DEVICE_ROLE_LABELS[d.role]} · #{d.id.slice(0, 4)})
+                      {d.name} ({DEVICE_ROLE_LABELS[d.role]}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
                     </option>
                   ))}
                 </select>
@@ -328,7 +339,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({DEVICE_ROLE_LABELS[d.role]} · #{d.id.slice(0, 4)})
+                      {d.name} ({DEVICE_ROLE_LABELS[d.role]}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
                     </option>
                   ))}
                 </select>
@@ -465,6 +476,18 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
               />
             </div>
 
+            <div className="sm:col-span-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-sky-800 dark:text-sky-300">
+                <input
+                  type="checkbox"
+                  disabled={readOnly || submitting}
+                  checked={isNatLink}
+                  onChange={(e) => setIsNatLink(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-sky-500"
+                />
+                <span>Marcar este enlace con indicación visual «NAT» (equipo traducido por Firewall)</span>
+              </label>
+            </div>
             <div>
               <label
                 htmlFor="conn-notes"
@@ -499,7 +522,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 <button
                   type="button"
                   disabled={readOnly || submitting}
-                  onClick={() => void handleDelete()}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-500/20 dark:text-red-300"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -546,6 +569,18 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
             </div>
           </div>
         </form>
+
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title="Eliminar enlace de comunicaciones"
+          description="¿Estás seguro de eliminar este enlace entre equipos/puertos? Podrás deshacerlo inmediatamente desde el aviso inferior."
+          confirmLabel="Sí, eliminar enlace"
+          onConfirm={() => {
+            setConfirmDeleteOpen(false);
+            void handleDelete();
+          }}
+          onCancel={() => setConfirmDeleteOpen(false)}
+        />
       </div>
     </div>
   );

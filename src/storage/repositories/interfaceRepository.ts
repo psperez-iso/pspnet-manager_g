@@ -1,12 +1,20 @@
-import { INTERFACE_KIND_LABELS } from '../../domain/models/catalogs';
+import {
+  INTERFACE_KIND_LABELS,
+  type ConnectionValidationState,
+} from '../../domain/models/catalogs';
 import type { NetworkInterface } from '../../domain/models/entities';
 import {
   createInterfaceInputSchema,
   type CreateInterfaceInput,
 } from '../../domain/models/schemas';
 import { generateId, nowIso } from '../../utils/id';
-import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
+import {
+  normalizeForSearch,
+  sanitizeMultilineText,
+  sanitizeText,
+} from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
@@ -23,10 +31,17 @@ export type UpdateInterfacePatch = Partial<
     | 'nativeVlanId'
     | 'allowedVlans'
     | 'protocolLabel'
+    | 'validationState'
     | 'hidden'
     | 'notes'
   >
 >;
+
+export interface InterfaceWithAudit {
+  iface: NetworkInterface;
+  isDuplicatePortName: boolean;
+  connectedToSummary?: string;
+}
 
 export class InterfaceRepository {
   constructor(private readonly database: PSPnetDatabase = db) {}
@@ -43,6 +58,58 @@ export class InterfaceRepository {
     );
   }
 
+  async listDetailedByDevice(deviceId: string): Promise<InterfaceWithAudit[]> {
+    const dev = await this.database.devices.get(deviceId);
+    if (!dev) return [];
+
+    const [ifaces, allDevices, allConns] = await Promise.all([
+      this.listByDevice(deviceId),
+      this.database.devices
+        .where('installationId')
+        .equals(dev.installationId)
+        .toArray(),
+      this.database.connections
+        .where('installationId')
+        .equals(dev.installationId)
+        .toArray(),
+    ]);
+
+    const devMap = new Map(allDevices.map((d) => [d.id, d.name]));
+    const nameFreq = new Map<string, number>();
+    for (const item of ifaces) {
+      const k = normalizeForSearch(item.name);
+      nameFreq.set(k, (nameFreq.get(k) ?? 0) + 1);
+    }
+
+    return ifaces.map((iface) => {
+      const k = normalizeForSearch(iface.name);
+      const isDuplicatePortName = (nameFreq.get(k) ?? 1) > 1;
+
+      const conn = allConns.find(
+        (c) => c.sourceInterfaceId === iface.id || c.targetInterfaceId === iface.id
+      );
+      let connectedToSummary: string | undefined;
+      if (conn) {
+        if (conn.sourceInterfaceId === iface.id) {
+          const peerName = devMap.get(conn.targetDeviceId) ?? 'Equipo remoto';
+          connectedToSummary = `${peerName}${conn.targetPortLabel ? ` [${conn.targetPortLabel}]` : ''}`;
+        } else {
+          const peerName = devMap.get(conn.sourceDeviceId) ?? 'Equipo remoto';
+          connectedToSummary = `${peerName}${conn.sourcePortLabel ? ` [${conn.sourcePortLabel}]` : ''}`;
+        }
+      }
+
+      return {
+        iface: {
+          ...iface,
+          validationState: iface.validationState ?? 'confirmed',
+        },
+        isDuplicatePortName,
+        connectedToSummary,
+      };
+    });
+  }
+
   async listByInstallation(installationId: string): Promise<NetworkInterface[]> {
     return this.database.interfaces
       .where('installationId')
@@ -52,6 +119,29 @@ export class InterfaceRepository {
 
   async getById(id: string): Promise<NetworkInterface | undefined> {
     return this.database.interfaces.get(id);
+  }
+
+  async findOrCreateByName(params: {
+    deviceId: string;
+    portName: string;
+    validationState?: ConnectionValidationState;
+  }): Promise<{ iface: NetworkInterface; alreadyExisted: boolean }> {
+    const cleanName = sanitizeText(params.portName);
+    const existingList = await this.listByDevice(params.deviceId);
+    const match = existingList.find(
+      (i) => normalizeForSearch(i.name) === normalizeForSearch(cleanName)
+    );
+    if (match) {
+      return { iface: match, alreadyExisted: true };
+    }
+    const created = await this.create({
+      deviceId: params.deviceId,
+      name: cleanName,
+      portLabel: cleanName,
+      kind: 'physical',
+      validationState: params.validationState ?? 'confirmed',
+    });
+    return { iface: created, alreadyExisted: false };
   }
 
   async create(rawInput: CreateInterfaceInput): Promise<NetworkInterface> {
@@ -82,11 +172,12 @@ export class InterfaceRepository {
           name: validated.name,
           kind: validated.kind,
           portNumber: validated.portNumber,
-          portLabel: validated.portLabel,
+          portLabel: validated.portLabel ?? validated.name,
           vlanMode: validated.vlanMode,
           nativeVlanId: validated.nativeVlanId,
           allowedVlans: validated.allowedVlans,
           protocolLabel: validated.protocolLabel,
+          validationState: validated.validationState ?? 'confirmed',
           hidden: validated.hidden,
           notes: validated.notes,
           createdAt: now,
@@ -116,6 +207,7 @@ export class InterfaceRepository {
     endPort: number;
     vlanMode?: 'access' | 'trunk' | 'hybrid';
     nativeVlanId?: number;
+    validationState?: ConnectionValidationState;
   }): Promise<NetworkInterface[]> {
     this.database.assertWritable();
     const prefix = sanitizeText(params.prefix) || 'ETH';
@@ -166,6 +258,7 @@ export class InterfaceRepository {
             portLabel: portName,
             vlanMode: params.vlanMode ?? 'access',
             nativeVlanId: params.nativeVlanId,
+            validationState: params.validationState ?? 'confirmed',
             hidden: false,
             notes: '',
             createdAt: now,
@@ -244,6 +337,7 @@ export class InterfaceRepository {
             'protocolLabel' in patch
               ? sanitizeText(patch.protocolLabel) || undefined
               : existing.protocolLabel,
+          validationState: patch.validationState ?? existing.validationState ?? 'confirmed',
           hidden: patch.hidden ?? existing.hidden,
           notes:
             patch.notes !== undefined
@@ -268,6 +362,10 @@ export class InterfaceRepository {
     return updated;
   }
 
+  async confirmInterface(id: string): Promise<NetworkInterface> {
+    return this.update(id, { validationState: 'confirmed' });
+  }
+
   async deleteSafe(id: string): Promise<void> {
     this.database.assertWritable();
 
@@ -278,6 +376,27 @@ export class InterfaceRepository {
         const existing = await this.database.interfaces.get(id);
         if (!existing) return;
 
+        const linkedIps = await this.database.ipAddresses
+          .where('interfaceId')
+          .equals(id)
+          .toArray();
+        const allConns = await this.database.connections
+          .where('installationId')
+          .equals(existing.installationId)
+          .toArray();
+        const affectedConns = allConns.filter(
+          (c) => c.sourceInterfaceId === id || c.targetInterfaceId === id
+        );
+
+        deletionUndoManager.push({
+          label: `Puerto/Interfaz «${existing.name}»`,
+          payload: {
+            interfaces: [existing],
+            ipAddresses: linkedIps,
+            connections: affectedConns,
+          },
+        });
+
         await markPendingReviewIfValidated(
           this.database,
           existing.installationId,
@@ -285,11 +404,6 @@ export class InterfaceRepository {
         );
 
         const now = nowIso();
-
-        const linkedIps = await this.database.ipAddresses
-          .where('interfaceId')
-          .equals(id)
-          .toArray();
         for (const ip of linkedIps) {
           await this.database.ipAddresses.put({
             ...ip,
@@ -298,25 +412,15 @@ export class InterfaceRepository {
           });
         }
 
-        const allConns = await this.database.connections
-          .where('installationId')
-          .equals(existing.installationId)
-          .toArray();
-        for (const conn of allConns) {
-          if (conn.sourceInterfaceId === id || conn.targetInterfaceId === id) {
-            await this.database.connections.put({
-              ...conn,
-              sourceInterfaceId:
-                conn.sourceInterfaceId === id
-                  ? undefined
-                  : conn.sourceInterfaceId,
-              targetInterfaceId:
-                conn.targetInterfaceId === id
-                  ? undefined
-                  : conn.targetInterfaceId,
-              updatedAt: now,
-            });
-          }
+        for (const conn of affectedConns) {
+          await this.database.connections.put({
+            ...conn,
+            sourceInterfaceId:
+              conn.sourceInterfaceId === id ? undefined : conn.sourceInterfaceId,
+            targetInterfaceId:
+              conn.targetInterfaceId === id ? undefined : conn.targetInterfaceId,
+            updatedAt: now,
+          });
         }
 
         await this.database.interfaces.delete(id);

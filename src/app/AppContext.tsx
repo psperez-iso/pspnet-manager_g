@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppSettings, ThemeMode } from '../domain/models/entities';
+import type { AppSettings, RoleIconMapping, ThemeMode } from '../domain/models/entities';
+import type { InventoryColumnKey } from '../domain/models/catalogs';
 import { db, initializeDatabase } from '../storage/db';
 import { settingsRepository } from '../storage/repositories/settingsRepository';
 
@@ -11,6 +12,12 @@ interface AppContextValue {
   settings: AppSettings | null;
   setTheme: (theme: ThemeMode) => Promise<void>;
   updateHoverDelay: (hoverDelayMs: number) => Promise<void>;
+  updateVisualPreferences: (patch: {
+    showTechnicalIds?: boolean;
+    showInventoryIcons?: boolean;
+    inventoryColumns?: InventoryColumnKey[];
+    roleDefaultIcons?: RoleIconMapping;
+  }) => Promise<void>;
   refreshSettings: () => Promise<void>;
 }
 
@@ -85,6 +92,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSettings(updated);
   }, []);
 
+  const updateVisualPreferences = useCallback(
+    async (patch: {
+      showTechnicalIds?: boolean;
+      showInventoryIcons?: boolean;
+      inventoryColumns?: InventoryColumnKey[];
+      roleDefaultIcons?: RoleIconMapping;
+    }) => {
+      const updated = await settingsRepository.updatePreferences(patch);
+      setSettings(updated);
+    },
+    []
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -95,6 +115,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings,
         setTheme,
         updateHoverDelay,
+        updateVisualPreferences,
         refreshSettings,
       }}
     >

@@ -1,10 +1,12 @@
 import type {
+  BuiltinIconKey,
   ConnectionMediumType,
   ConnectionValidationState,
   DeviceRole,
   GroupType,
   InstallationType,
   InterfaceKind,
+  InventoryColumnKey,
   IpCategory,
   ValidationStatus,
 } from './catalogs';
@@ -37,20 +39,18 @@ export interface Group {
   updatedAt: string;
 }
 
-/**
- * Los nombres de dispositivos NO son únicos (p. ej. múltiples 'SWITCH', 'Reserva' o 'RTU Meters'
- * en un mismo parque o armario). La identidad recae exclusivamente en `id` (UUID).
- */
 export interface Device {
   id: string;
   installationId: string;
   groupId?: string;
   parentDeviceId?: string;
+  natFirewallDeviceId?: string;
   name: string;
   role: DeviceRole;
   vendor: string;
   model?: string;
   serialNumber?: string;
+  iconOverride?: string;
   isHidden: boolean;
   isVirtual: boolean;
   incomingPorts?: string;
@@ -74,6 +74,7 @@ export interface NetworkInterface {
   nativeVlanId?: number;
   allowedVlans?: number[];
   protocolLabel?: string;
+  validationState?: ConnectionValidationState;
   hidden: boolean;
   notes: string;
   createdAt: string;
@@ -132,6 +133,7 @@ export interface Connection {
   mediumType: ConnectionMediumType;
   protocolLabel?: string;
   validationState: ConnectionValidationState;
+  isNatLink?: boolean;
   label?: string;
   notes: string;
   createdAt: string;
@@ -176,6 +178,8 @@ export interface Diagram {
     visible: boolean;
     x: number;
     y: number;
+    width?: number;
+    height?: number;
     columns: string[];
   };
   layerFlags: {
@@ -268,12 +272,20 @@ export interface SubnetColorRule {
 
 export type ThemeMode = 'dark' | 'light';
 
+export interface RoleIconMapping {
+  [role: string]: BuiltinIconKey | string;
+}
+
 export interface AppSettings {
   id: 'global';
   schemaVersion: number;
   appVersion: string;
   theme: ThemeMode;
   hoverDelayMs: number;
+  showTechnicalIds?: boolean;
+  showInventoryIcons?: boolean;
+  inventoryColumns?: InventoryColumnKey[];
+  roleDefaultIcons?: RoleIconMapping;
   subnetColorRules: SubnetColorRule[];
   lastBackupAt?: string;
   persistentStorageGranted?: boolean;

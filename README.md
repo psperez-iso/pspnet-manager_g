@@ -2,23 +2,11 @@
 
 Aplicación web **local-first**, individual y estática en español para gestionar el inventario de instalaciones renovables, su direccionamiento IPv4/VLAN, sus esquemas de comunicaciones y el apoyo al diagnóstico técnico local.
 
-## Principios arquitectónicos
+## Estado actual: Fase 4 FIX completada (v0.4.1)
 
-- **Cero instalaciones en tu equipo:** No necesitas instalar Node.js, npm, Git, bases de datos ni ningún programa en tu PC, ni para usar la aplicación ni para compilarla o probar cada fase.
-- **100 % local en el navegador:** Toda tu información de trabajo se almacena únicamente en **IndexedDB** (`PSPnetManagerDB`) de tu navegador Chrome o Edge.
-- **Sin servidor ni nube de datos:** GitHub aloja únicamente el código fuente estático y compila el frontal mediante GitHub Actions. Tus datos de instalaciones, IPs y esquemas **jamás** se suben a GitHub ni a ningún servidor externo.
-
-## Estado actual: Fase 4 completada (v0.4.0)
-
-Incluye las Fases 1, 2 y 3 completas más el **Editor Visual de Esquemas de Red (`@xyflow/react`)**:
-- **Sincronización 100 % única fuente de verdad:** Inventario y esquema leen y editan exactamente los mismos registros en IndexedDB (doble clic o acciones en el nodo abren la misma ficha y direccionamiento del equipo).
-- **Nodos multipuerto, barras VLAN y enlaces con etiquetas en ambos extremos:** Bocas `ETH1..n` conectables arrastrando con el ratón, etiquetas de interfaz en ambos extremos (`Eth 1` ↔ `Eth 3`), barras horizontales de segmento VLAN coloreadas (estilo Saso Plano) y distinción visual clara entre enlaces **Confirmados**, **Sugeridos** (con botón de confirmación explícita) y **Pendientes de validar**, sin inventar jamás conexiones por pertenencia a subred.
-- **Agrupaciones plegables y capas no destructivas:** Contenedores visuales de armarios/subestaciones/CT plegables y ocultables, más selectores rápidos para mostrar/ocultar VLANs, interfaces, IPs NAT y enlaces sugeridos sin borrar información.
-- **Operaciones avanzadas de edición:** Selección múltiple (`Shift + clic`) y movimiento conjunto, **Deshacer / Rehacer** (`Ctrl+Z` / `Ctrl+Y`), **Copiar / Pegar** (`Ctrl+C` / `Ctrl+V`), buscador con centrado automático en el nodo, hover contextual con retardo configurable, **Auto-ordenar** jerárquico bajo confirmación, **Tabla auxiliar** sincronizada con columnas configurables y persistencia automática de coordenadas y viewport (`pan`/`zoom`).
-
-## Cómo actualizar a la Fase 4 desde tu navegador (1 minuto)
-
-1. Descomprime `pspnet-manager-fase4-web.zip` en una carpeta temporal de Windows.
-2. En la raíz de tu repositorio de GitHub (`github.com`), pulsa **Add file → Upload files**.
-3. Entra en la carpeta descomprimida `pspnet-manager`, selecciona todo su contenido interior y **arrástralo** al recuadro de subida de GitHub.
-4. Pulsa el botón verde **Commit changes**, espera ~1 minuto a que la pestaña **Actions** marque todo en verde y recarga tu enlace de GitHub Pages (`Ctrl + F5`).
+Incluye todas las mejoras solicitadas sobre las Fases 1–4:
+- **Esquemas sin solapamientos, Switch Barra y Nodos Unificados:** Unificación visual de equipos alojados (`Hyper-V` + `Core` + `iRMC` en una sola tarjeta), Switches principales representados como barra horizontal de conmutación, puntos de unión distribuidos en los 4 lados (20 ranuras perimetrales), botón **Unir red auto** (vía Switch en misma red y vía Firewall con etiqueta `NAT` entre redes distintas), **arrastre solidario de armarios** con todos sus equipos interiores y modo **Recuadro** de selección múltiple.
+- **Tabla de direccionamiento redimensionable + Excel:** Orden por defecto `Equipo | IP CORP / NAT | Gateway | IP LOCAL`, agrandar/arrastrar esquina para cambiar tamaño y botón **Excel** para descargar `.xlsx`.
+- **Leyendas, Gateway asistido, IPs duplicadas clicables y Puertos ETH con avisos:** Botón **Leyenda de campos**, `IP corporativa / NAT` en primer lugar, selector de Gateway desde Routers/Firewalls existentes, botones directos a equipos que comparten IP duplicada, conexión directa de bocas ETH desde la ficha del dispositivo y estados coloreados (*Confirmado / Sugerido / Pendiente*) también en cada puerto ETH.
+- **Iconos personalizables y Columnas de Inventario:** Rol **Tecnólogo**, iconos editables por equipo y por defecto en Administración (incluyendo **subir imagen propia**), iconos en Inventario con check mostrar/ocultar, reordenación manual de columnas e IDs técnicos ocultos por defecto.
+- **Seguridad en borrados, Deshacer global, Espacio IndexedDB y Reset Total:** Confirmación en todo borrado, **código numérico aleatorio de 4 cifras** al borrar instalaciones/dispositivos o ejecutar **Resetear todo a cero**, barra inferior **Deshacer borrado** y herramientas de limpieza de espacio en Administración.

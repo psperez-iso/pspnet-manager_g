@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../storage/version';
+import { DeletionUndoBanner } from '../components/ui/DeletionUndoBanner';
 
 interface NavItem {
   to: string;
@@ -175,6 +176,7 @@ export const Layout: React.FC = () => {
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
         </main>
+        <DeletionUndoBanner />
       </div>
     </div>
   );

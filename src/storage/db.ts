@@ -16,6 +16,7 @@ import type {
   ValidationVersion,
 } from '../domain/models/entities';
 import { DEFAULT_SUBNET_COLOR_RULES } from '../domain/models/defaults';
+import { DEFAULT_INVENTORY_COLUMNS, DEFAULT_ROLE_ICON_MAP } from '../domain/models/catalogs';
 import { generateId, nowIso } from '../utils/id';
 import { registerDexieMigrations, SCHEMA_MIGRATIONS } from './migrations';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION, DEFAULT_DB_NAME } from './version';
@@ -125,6 +126,10 @@ export async function initializeDatabase(
           appVersion: APP_VERSION,
           theme: 'dark',
           hoverDelayMs: 350,
+          showTechnicalIds: false,
+          showInventoryIcons: true,
+          inventoryColumns: [...DEFAULT_INVENTORY_COLUMNS],
+          roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
           subnetColorRules: DEFAULT_SUBNET_COLOR_RULES.map((rule) => ({ ...rule })),
           initializedAt: now,
           updatedAt: now,

@@ -15,6 +15,7 @@ import {
   sanitizeText,
 } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import { markPendingReviewIfValidated } from './versioningHelper';
 
 import {
@@ -35,6 +36,7 @@ export interface DeviceSearchFilters {
 
 export interface DeviceIpBadgeInfo {
   id: string;
+  address: string;
   cidrDisplay: string;
   category: IpCategory;
   vrfScope?: string;
@@ -43,6 +45,7 @@ export interface DeviceIpBadgeInfo {
   colorHex: string;
   hasWarningOrError: boolean;
   issueTooltip?: string;
+  duplicatePeers: Array<{ deviceId: string; deviceName: string }>;
 }
 
 export interface DeviceListItem {
@@ -50,6 +53,7 @@ export interface DeviceListItem {
   installationName: string;
   groupName?: string;
   parentDeviceName?: string;
+  natFirewallName?: string;
   childDevicesCount: number;
   ipSummaries: string[];
   ipBadges: DeviceIpBadgeInfo[];
@@ -67,6 +71,8 @@ export type UpdateDevicePatch = Partial<
     | 'serialNumber'
     | 'groupId'
     | 'parentDeviceId'
+    | 'natFirewallDeviceId'
+    | 'iconOverride'
     | 'isHidden'
     | 'isVirtual'
     | 'incomingPorts'
@@ -158,10 +164,12 @@ export class DeviceRepository {
       );
     }
 
-    const ipFreqByInst = new Map<string, number>();
+    const ipsByInstAddr = new Map<string, typeof allIps>();
     for (const ip of allIps) {
       const k = `${ip.installationId}::${ip.address}`;
-      ipFreqByInst.set(k, (ipFreqByInst.get(k) ?? 0) + 1);
+      const bucket = ipsByInstAddr.get(k) ?? [];
+      bucket.push(ip);
+      ipsByInstAddr.set(k, bucket);
     }
 
     const ipsByDevice = new Map<string, string[]>();
@@ -180,7 +188,15 @@ export class DeviceRepository {
 
       const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
       const iface = ip.interfaceId ? ifaceMap.get(ip.interfaceId) : undefined;
-      const dupCount = ipFreqByInst.get(`${ip.installationId}::${ip.address}`) ?? 1;
+      const sameAddrItems = ipsByInstAddr.get(`${ip.installationId}::${ip.address}`) ?? [ip];
+      const dupCount = sameAddrItems.length;
+      const duplicatePeers = sameAddrItems
+        .filter((other) => other.id !== ip.id)
+        .map((other) => ({
+          deviceId: other.deviceId,
+          deviceName: deviceMap.get(other.deviceId)?.name ?? 'Equipo desconocido',
+        }));
+
       const issues = evaluateIpCoherence({
         address: ip.address,
         prefixLength: ip.prefixLength,
@@ -192,9 +208,8 @@ export class DeviceRepository {
 
       const messages = issues.map((i) => i.message);
       if (dupCount > 1) {
-        messages.unshift(
-          `IP duplicada (${dupCount} asignaciones en la instalación).`
-        );
+        const namesStr = duplicatePeers.map((p) => `«${p.deviceName}»`).join(', ');
+        messages.unshift(`IP duplicada con: ${namesStr}.`);
       }
 
       const colorHex = assocNet
@@ -204,6 +219,7 @@ export class DeviceRepository {
       const badgeList = badgesByDevice.get(ip.deviceId) ?? [];
       badgeList.push({
         id: ip.id,
+        address: ip.address,
         cidrDisplay,
         category: ip.category,
         vrfScope: ip.vrfScope,
@@ -212,6 +228,7 @@ export class DeviceRepository {
         colorHex,
         hasWarningOrError: messages.length > 0,
         issueTooltip: messages.length > 0 ? messages.join(' ') : undefined,
+        duplicatePeers,
       });
       badgesByDevice.set(ip.deviceId, badgeList);
     }
@@ -267,6 +284,9 @@ export class DeviceRepository {
       const parentDeviceName = dev.parentDeviceId
         ? deviceMap.get(dev.parentDeviceId)?.name
         : undefined;
+      const natFirewallName = dev.natFirewallDeviceId
+        ? deviceMap.get(dev.natFirewallDeviceId)?.name
+        : undefined;
       const ipSummaries = ipsByDevice.get(dev.id) ?? [];
       const ipBadges = badgesByDevice.get(dev.id) ?? [];
 
@@ -309,6 +329,7 @@ export class DeviceRepository {
         installationName,
         groupName,
         parentDeviceName,
+        natFirewallName,
         childDevicesCount: childrenCountMap.get(dev.id) ?? 0,
         ipSummaries,
         ipBadges,
@@ -421,11 +442,13 @@ export class DeviceRepository {
           installationId: validated.installationId,
           groupId: validated.groupId,
           parentDeviceId: validated.parentDeviceId,
+          natFirewallDeviceId: validated.natFirewallDeviceId,
           name: validated.name,
           role: validated.role,
           vendor: validated.vendor,
           model: validated.model,
           serialNumber: validated.serialNumber,
+          iconOverride: validated.iconOverride,
           isHidden: validated.isHidden,
           isVirtual: validated.isVirtual,
           incomingPorts: validated.incomingPorts,
@@ -438,6 +461,25 @@ export class DeviceRepository {
         };
 
         await this.database.devices.add(created);
+
+        if (created.natFirewallDeviceId && created.natFirewallDeviceId !== created.id) {
+          const fw = await this.database.devices.get(created.natFirewallDeviceId);
+          if (fw && fw.installationId === created.installationId) {
+            await this.database.connections.add({
+              id: generateId(),
+              installationId: created.installationId,
+              sourceDeviceId: fw.id,
+              targetDeviceId: created.id,
+              mediumType: 'logical',
+              protocolLabel: 'NAT',
+              validationState: 'confirmed',
+              isNatLink: true,
+              notes: `Enlace NAT hacia Firewall «${fw.name}».`,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        }
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -528,6 +570,14 @@ export class DeviceRepository {
               : existing.serialNumber,
           groupId: nextGroupId,
           parentDeviceId: nextParentDeviceId,
+          natFirewallDeviceId:
+            'natFirewallDeviceId' in patch
+              ? sanitizeText(patch.natFirewallDeviceId) || undefined
+              : existing.natFirewallDeviceId,
+          iconOverride:
+            'iconOverride' in patch
+              ? patch.iconOverride?.trim() || undefined
+              : existing.iconOverride,
           isHidden: patch.isHidden ?? existing.isHidden,
           isVirtual: patch.isVirtual ?? existing.isVirtual,
           incomingPorts:
@@ -554,6 +604,39 @@ export class DeviceRepository {
         };
 
         await this.database.devices.put(updated);
+
+        if (
+          updated.natFirewallDeviceId &&
+          updated.natFirewallDeviceId !== updated.id &&
+          updated.natFirewallDeviceId !== existing.natFirewallDeviceId
+        ) {
+          const existingConns = await this.database.connections
+            .where('installationId')
+            .equals(updated.installationId)
+            .toArray();
+          const alreadyLinked = existingConns.some(
+            (c) =>
+              (c.sourceDeviceId === updated.natFirewallDeviceId &&
+                c.targetDeviceId === updated.id) ||
+              (c.sourceDeviceId === updated.id &&
+                c.targetDeviceId === updated.natFirewallDeviceId)
+          );
+          if (!alreadyLinked) {
+            await this.database.connections.add({
+              id: generateId(),
+              installationId: updated.installationId,
+              sourceDeviceId: updated.natFirewallDeviceId,
+              targetDeviceId: updated.id,
+              mediumType: 'logical',
+              protocolLabel: 'NAT',
+              validationState: 'confirmed',
+              isNatLink: true,
+              notes: 'Enlace NAT configurado desde ficha del dispositivo.',
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        }
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -629,6 +712,26 @@ export class DeviceRepository {
       async () => {
         const existing = await this.database.devices.get(id);
         if (!existing) return;
+
+        const [devIfaces, devIps, srcConns, tgtConns, childrenSnap] = await Promise.all([
+          this.database.interfaces.where('deviceId').equals(id).toArray(),
+          this.database.ipAddresses.where('deviceId').equals(id).toArray(),
+          this.database.connections.where('sourceDeviceId').equals(id).toArray(),
+          this.database.connections.where('targetDeviceId').equals(id).toArray(),
+          this.database.devices.where('parentDeviceId').equals(id).toArray(),
+        ]);
+        const uniqConns = Array.from(
+          new Map([...srcConns, ...tgtConns].map((c) => [c.id, c])).values()
+        );
+        deletionUndoManager.push({
+          label: `Dispositivo «${existing.name}» (${devIps.length} IPs, ${devIfaces.length} puertos)`,
+          payload: {
+            devices: [existing, ...childrenSnap],
+            interfaces: devIfaces,
+            ipAddresses: devIps,
+            connections: uniqConns,
+          },
+        });
 
         await markPendingReviewIfValidated(
           this.database,

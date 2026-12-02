@@ -11,6 +11,7 @@ import {
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
@@ -292,6 +293,8 @@ export class NetworkRepository {
       async () => {
         const existing = await this.database.networks.get(id);
         if (!existing) return;
+        const prevIps = await this.database.ipAddresses.where('networkId').equals(id).toArray();
+        deletionUndoManager.push({ label: `Red CIDR «${existing.name}» (${existing.cidr})`, payload: { networks: [existing], ipAddresses: prevIps } });
 
         await markPendingReviewIfValidated(
           this.database,

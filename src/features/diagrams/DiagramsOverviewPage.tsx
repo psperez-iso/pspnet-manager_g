@@ -20,6 +20,7 @@ import {
   type Connection as FlowConnection,
   type Edge,
   type Node,
+  type NodeChange,
   type Viewport,
 } from '@xyflow/react';
 import {
@@ -29,10 +30,12 @@ import {
   Copy,
   Eye,
   LayoutGrid,
+  MousePointerSquareDashed,
   Network as NetworkIcon,
   Plus,
   Redo2,
   Search,
+  Sparkles,
   Table2,
   Undo2,
   Wind,
@@ -45,9 +48,11 @@ import type {
   NodeLayoutEntry,
 } from '../../domain/models/entities';
 import {
+  chooseDistributedHandlesForEdges,
   computeFallbackNodePosition,
   createUndoRedoState,
   pushUndoSnapshot,
+  resolveRootHostDeviceId,
   stepRedo,
   stepUndo,
   type UndoRedoState,
@@ -73,7 +78,9 @@ import {
   GroupContainerNode,
   VlanBusNode,
   type DeviceNodeData,
+  type EmbeddedChildDeviceItem,
   type GroupNodeData,
+  type PortHandleItem,
   type VlanBusNodeData,
 } from './TopologyNodes';
 import { PortLabeledEdge, type TopologyEdgeData } from './TopologyEdges';
@@ -113,13 +120,15 @@ const TopologyCanvasInner: React.FC<{
   readOnly: boolean;
   hoverDelayMs: number;
   theme: 'dark' | 'light';
-}> = ({ installationId, readOnly, hoverDelayMs, theme }) => {
+  showTechnicalIds: boolean;
+}> = ({ installationId, readOnly, hoverDelayMs, theme, showTechnicalIds }) => {
   const reactFlow = useReactFlow();
 
   const [diagram, setDiagram] = useState<Diagram | null>(null);
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
+  const [boxSelectMode, setBoxSelectMode] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [highlightedDeviceId, setHighlightedDeviceId] = useState<string | null>(
     null
@@ -133,7 +142,7 @@ const TopologyCanvasInner: React.FC<{
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmAutoLayout, setConfirmAutoLayout] = useState(false);
 
-  // Modales contextuales sincronizados con el inventario real
+  // Modales contextuales sincronizados con inventario
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [addressingDevice, setAddressingDevice] = useState<Device | null>(null);
@@ -148,15 +157,20 @@ const TopologyCanvasInner: React.FC<{
     targetInterfaceId?: string;
   } | null>(null);
 
-  // Añadir barra Bus VLAN
   const [selectedBusNetId, setSelectedBusNetId] = useState<string>('');
   const [showBusAdder, setShowBusAdder] = useState(false);
 
-  // Hover contextual con retardo configurable
   const hoverTimerRef = useRef<number | null>(null);
   const [hoveredDevice, setHoveredDevice] = useState<Device | null>(null);
 
-  // Consultas vivas a IndexedDB (fuente única de verdad compartida con Inventario)
+  // Referencia para arrastrar solidariamente los equipos de un armario al mover el armario
+  const groupDragStartRef = useRef<{
+    groupId: string;
+    lastX: number;
+    lastY: number;
+    memberIds: Set<string>;
+  } | null>(null);
+
   const installation = useLiveQuery(
     () => installationRepository.getById(installationId),
     [installationId],
@@ -217,7 +231,6 @@ const TopologyCanvasInner: React.FC<{
 
   const appSettings = useLiveQuery(() => db.appSettings.get('global'), [], undefined);
 
-  // Asegurar que exista el esquema principal al entrar en la instalación
   useEffect(() => {
     let active = true;
     void diagramRepository
@@ -244,7 +257,47 @@ const TopologyCanvasInner: React.FC<{
     }
   }, [liveDiagram]);
 
-  // Callbacks estables para nodos y aristas
+  // Movimiento solidario en vivo cuando el usuario arrastra un armario/grupo
+  const handleNodesChange = useCallback(
+    (changes: NodeChange<Node>[]) => {
+      onNodesChangeBase(changes);
+
+      for (const ch of changes) {
+        if (
+          ch.type === 'position' &&
+          ch.dragging &&
+          ch.position &&
+          ch.id.startsWith('group::')
+        ) {
+          const grpId = ch.id.replace('group::', '');
+          const tracker = groupDragStartRef.current;
+          if (tracker && tracker.groupId === grpId) {
+            const dx = ch.position.x - tracker.lastX;
+            const dy = ch.position.y - tracker.lastY;
+            if (dx !== 0 || dy !== 0) {
+              tracker.lastX = ch.position.x;
+              tracker.lastY = ch.position.y;
+              setNodes((prev) =>
+                prev.map((n) =>
+                  tracker.memberIds.has(n.id)
+                    ? {
+                        ...n,
+                        position: {
+                          x: n.position.x + dx,
+                          y: n.position.y + dy,
+                        },
+                      }
+                    : n
+                )
+              );
+            }
+          }
+        }
+      }
+    },
+    [onNodesChangeBase, setNodes]
+  );
+
   const handleOpenEditDeviceById = useCallback(
     (devId: string) => {
       const found = devices.find((d) => d.id === devId);
@@ -270,9 +323,7 @@ const TopologyCanvasInner: React.FC<{
     async (devId: string) => {
       if (readOnly) return;
       await deviceRepository.setHidden(devId, true);
-      setFeedback(
-        'Dispositivo ocultado (conservado en inventario; puedes reactivarlo con «Mostrar ocultos»).'
-      );
+      setFeedback('Dispositivo ocultado (puedes restaurarlo con «Mostrar ocultos»).');
     },
     [readOnly]
   );
@@ -291,7 +342,7 @@ const TopologyCanvasInner: React.FC<{
     async (grpId: string) => {
       if (readOnly) return;
       await groupRepository.update(grpId, { hidden: true });
-      setFeedback('Agrupación ocultada sin eliminar sus dispositivos.');
+      setFeedback('Armario/grupo ocultado sin eliminar sus dispositivos.');
     },
     [readOnly]
   );
@@ -333,11 +384,12 @@ const TopologyCanvasInner: React.FC<{
     [readOnly]
   );
 
-  // Construir grafo React Flow sincronizado con inventario + diagram.nodeLayouts
+  // Construcción completa del grafo sincronizado (unificación de hijos, Switch Barra y anclajes distribuidos en 4 lados)
   useEffect(() => {
     if (!diagram) return;
 
     const rules = appSettings?.subnetColorRules ?? [];
+    const roleIcons = appSettings?.roleDefaultIcons;
     const netMap = new Map(networks.map((n) => [n.id, n]));
     const visibleGroups = groups.filter((g) => !g.hidden);
     const groupMap = new Map(groups.map((g) => [g.id, g]));
@@ -348,13 +400,43 @@ const TopologyCanvasInner: React.FC<{
       groups.filter((g) => g.hidden).map((g) => g.id)
     );
 
-    // Contar homónimos en la instalación
+    const visibleDevices = devices.filter((d) => !d.isHidden);
+    const visibleDevMap = new Map(visibleDevices.map((d) => [d.id, d]));
+
+    // Agrupar hijos por su nodo anfitrión raíz (ej. Core VM e iRMC -> Hyper-V)
+    const childrenByRootId = new Map<string, Device[]>();
+    for (const dev of visibleDevices) {
+      const rootId = resolveRootHostDeviceId(dev.id, visibleDevMap);
+      if (rootId !== dev.id) {
+        const list = childrenByRootId.get(rootId) ?? [];
+        list.push(dev);
+        childrenByRootId.set(rootId, list);
+      }
+    }
+
+    // Calcular grado proyectado por nodo raíz para activar modo Barra Switch cuando tenga >= 2 conexiones
+    const rootDegreeMap = new Map<string, number>();
+    for (const conn of connections) {
+      if (
+        !diagram.layerFlags.showSuggestedLinks &&
+        conn.validationState === 'suggested'
+      ) {
+        continue;
+      }
+      const sRoot = resolveRootHostDeviceId(conn.sourceDeviceId, visibleDevMap);
+      const tRoot = resolveRootHostDeviceId(conn.targetDeviceId, visibleDevMap);
+      if (sRoot === tRoot) continue;
+      rootDegreeMap.set(sRoot, (rootDegreeMap.get(sRoot) ?? 0) + 1);
+      rootDegreeMap.set(tRoot, (rootDegreeMap.get(tRoot) ?? 0) + 1);
+    }
+
     const nameFreq = new Map<string, number>();
     const memberCountByGroup = new Map<string, number>();
-    for (const dev of devices) {
+    for (const dev of visibleDevices) {
       const k = normalizeForSearch(dev.name);
       nameFreq.set(k, (nameFreq.get(k) ?? 0) + 1);
-      if (dev.groupId && !dev.isHidden) {
+      const isRoot = resolveRootHostDeviceId(dev.id, visibleDevMap) === dev.id;
+      if (dev.groupId && isRoot) {
         memberCountByGroup.set(
           dev.groupId,
           (memberCountByGroup.get(dev.groupId) ?? 0) + 1
@@ -362,11 +444,7 @@ const TopologyCanvasInner: React.FC<{
       }
     }
 
-    // Indexar interfaces e IPs por dispositivo
-    const ifacesByDevice = new Map<
-      string,
-      Array<{ interfaceId: string; label: string; kind: string; vlanId?: number }>
-    >();
+    const ifacesByDevice = new Map<string, PortHandleItem[]>();
     for (const iface of interfaces) {
       if (iface.hidden) continue;
       const list = ifacesByDevice.get(iface.deviceId) ?? [];
@@ -375,6 +453,7 @@ const TopologyCanvasInner: React.FC<{
         label: iface.portLabel ?? iface.name,
         kind: iface.kind,
         vlanId: iface.nativeVlanId,
+        validationState: iface.validationState ?? 'confirmed',
       });
       ifacesByDevice.set(iface.deviceId, list);
     }
@@ -400,14 +479,18 @@ const TopologyCanvasInner: React.FC<{
     }
 
     const builtNodes: Node[] = [];
+    const rootNodePositions = new Map<
+      string,
+      { x: number; y: number; isSwitchBus?: boolean }
+    >();
 
-    // 1. Nodos contenedor de grupos visibles (al fondo zIndex: -1)
+    // 1. Nodos contenedor de armarios/grupos visibles
     visibleGroups.forEach((grp, gIdx) => {
       const saved = diagram.nodeLayouts[grp.id];
-      const x = saved?.x ?? 80 + (gIdx % 3) * 520;
-      const y = saved?.y ?? 90 + Math.floor(gIdx / 3) * 340;
-      const width = grp.collapsed ? 280 : saved?.width ?? 480;
-      const height = grp.collapsed ? 84 : saved?.height ?? 290;
+      const x = saved?.x ?? 80 + (gIdx % 3) * 560;
+      const y = saved?.y ?? 90 + Math.floor(gIdx / 3) * 370;
+      const width = grp.collapsed ? 290 : saved?.width ?? 520;
+      const height = grp.collapsed ? 86 : saved?.height ?? 320;
 
       const groupData: GroupNodeData = {
         groupId: grp.id,
@@ -429,7 +512,7 @@ const TopologyCanvasInner: React.FC<{
       });
     });
 
-    // 2. Segmentos / Buses VLAN visuales (ej. VLAN ENEL / VLAN ISOTROL)
+    // 2. Barras VLAN dedicadas
     if (diagram.layerFlags.showVlans) {
       for (const bus of diagram.busSegments) {
         const busData: VlanBusNodeData = {
@@ -449,18 +532,21 @@ const TopologyCanvasInner: React.FC<{
       }
     }
 
-    // 3. Nodos de dispositivos visibles (excluyendo ocultos o pertenecientes a grupos ocultos/plegados)
-    const visibleDeviceIds = new Set<string>();
+    // 3. Nodos raíz de dispositivos (con sus módulos hijos unificados dentro)
+    const visibleRootDeviceIds = new Set<string>();
     const groupMemberCounter = new Map<string, number>();
     let ungroupedCounter = 0;
 
-    for (const dev of devices) {
-      if (dev.isHidden) continue;
+    for (const dev of visibleDevices) {
+      // Si tiene padre visible, se renderiza unificado dentro de la caja de su anfitrión raíz
+      const rootHostId = resolveRootHostDeviceId(dev.id, visibleDevMap);
+      if (rootHostId !== dev.id) continue;
+
       if (dev.groupId && hiddenGroupIds.has(dev.groupId)) continue;
       if (dev.groupId && collapsedGroupIds.has(dev.groupId)) continue;
       if (diagram.nodeLayouts[dev.id]?.hidden) continue;
 
-      visibleDeviceIds.add(dev.id);
+      visibleRootDeviceIds.add(dev.id);
 
       const saved = diagram.nodeLayouts[dev.id];
       let position: { x: number; y: number };
@@ -478,16 +564,51 @@ const TopologyCanvasInner: React.FC<{
         ungroupedCounter += 1;
       }
 
+      const isSwitchBus =
+        dev.role === 'switch' && (rootDegreeMap.get(dev.id) ?? 0) >= 2;
+
+      rootNodePositions.set(dev.id, {
+        x: position.x,
+        y: position.y,
+        isSwitchBus,
+      });
+
+      const childrenList = childrenByRootId.get(dev.id) ?? [];
+      const embeddedChildren: EmbeddedChildDeviceItem[] = childrenList.map(
+        (ch) => ({
+          deviceId: ch.id,
+          name: ch.name,
+          role: ch.role,
+          iconOverride: ch.iconOverride,
+          ipLines: (ipsByDevice.get(ch.id) ?? []).map((l) => ({
+            id: l.id,
+            display: l.display,
+            colorHex: l.colorHex,
+            isNat: l.isNat,
+          })),
+        })
+      );
+
+      const natFwName = dev.natFirewallDeviceId
+        ? visibleDevMap.get(dev.natFirewallDeviceId)?.name
+        : undefined;
+
       const devData: DeviceNodeData = {
         deviceId: dev.id,
         name: dev.name,
         role: dev.role,
         vendor: dev.vendor,
+        iconOverride: dev.iconOverride,
+        roleDefaultIcons: roleIcons,
         groupName: dev.groupId ? groupMap.get(dev.groupId)?.name : undefined,
+        natFirewallName: natFwName,
         isVirtual: dev.isVirtual,
+        isSwitchBus,
+        showTechnicalIds,
         duplicateNameCount: nameFreq.get(normalizeForSearch(dev.name)) ?? 1,
         ipLines: ipsByDevice.get(dev.id) ?? [],
         portHandles: ifacesByDevice.get(dev.id) ?? [],
+        embeddedChildren,
         showInterfaces: diagram.layerFlags.showInterfaces,
         showVlans: diagram.layerFlags.showVlans,
         showNatIps: diagram.layerFlags.showNatIps,
@@ -507,8 +628,16 @@ const TopologyCanvasInner: React.FC<{
       });
     }
 
-    // 4. Aristas de conexiones explícitas (ocultando sugeridas si showSuggestedLinks === false)
-    const builtEdges: Edge[] = [];
+    // 4. Preparar enlaces candidatos y repartir sus puntos de unión alrededor del perímetro (4 lados, 5 ranuras)
+    interface RawEdgeSpec {
+      conn: Connection;
+      sourceRootId: string;
+      targetRootId: string;
+      fixedSourceHandle?: string;
+      fixedTargetHandle?: string;
+    }
+
+    const rawSpecs: RawEdgeSpec[] = [];
     for (const conn of connections) {
       if (
         !diagram.layerFlags.showSuggestedLinks &&
@@ -516,25 +645,78 @@ const TopologyCanvasInner: React.FC<{
       ) {
         continue;
       }
+
+      const sourceRootId = resolveRootHostDeviceId(
+        conn.sourceDeviceId,
+        visibleDevMap
+      );
+      const targetRootId = resolveRootHostDeviceId(
+        conn.targetDeviceId,
+        visibleDevMap
+      );
+
+      // Enlaces internos entre un servidor y su propia VM integrada ya quedan representados en la tarjeta unificada
+      if (sourceRootId === targetRootId) continue;
+
       if (
-        !visibleDeviceIds.has(conn.sourceDeviceId) ||
-        !visibleDeviceIds.has(conn.targetDeviceId)
+        !visibleRootDeviceIds.has(sourceRootId) ||
+        !visibleRootDeviceIds.has(targetRootId)
       ) {
         continue;
       }
 
-      const srcHandles = ifacesByDevice.get(conn.sourceDeviceId) ?? [];
-      const tgtHandles = ifacesByDevice.get(conn.targetDeviceId) ?? [];
+      const srcHandles = ifacesByDevice.get(sourceRootId) ?? [];
+      const tgtHandles = ifacesByDevice.get(targetRootId) ?? [];
+      const maxSrcInline = rootNodePositions.get(sourceRootId)?.isSwitchBus
+        ? 14
+        : 8;
+      const maxTgtInline = rootNodePositions.get(targetRootId)?.isSwitchBus
+        ? 14
+        : 8;
 
       const hasSrcPortHandle =
         diagram.layerFlags.showInterfaces &&
+        conn.sourceDeviceId === sourceRootId &&
         conn.sourceInterfaceId &&
-        srcHandles.slice(0, 8).some((h) => h.interfaceId === conn.sourceInterfaceId);
+        srcHandles
+          .slice(0, maxSrcInline)
+          .some((h) => h.interfaceId === conn.sourceInterfaceId);
 
       const hasTgtPortHandle =
         diagram.layerFlags.showInterfaces &&
+        conn.targetDeviceId === targetRootId &&
         conn.targetInterfaceId &&
-        tgtHandles.slice(0, 8).some((h) => h.interfaceId === conn.targetInterfaceId);
+        tgtHandles
+          .slice(0, maxTgtInline)
+          .some((h) => h.interfaceId === conn.targetInterfaceId);
+
+      rawSpecs.push({
+        conn,
+        sourceRootId,
+        targetRootId,
+        fixedSourceHandle: hasSrcPortHandle
+          ? `out-${conn.sourceInterfaceId}`
+          : undefined,
+        fixedTargetHandle: hasTgtPortHandle
+          ? `in-${conn.targetInterfaceId}`
+          : undefined,
+      });
+    }
+
+    const distributedMap = chooseDistributedHandlesForEdges({
+      edges: rawSpecs.map((s) => ({
+        id: s.conn.id,
+        sourceId: s.sourceRootId,
+        targetId: s.targetRootId,
+        fixedSourceHandle: s.fixedSourceHandle,
+        fixedTargetHandle: s.fixedTargetHandle,
+      })),
+      nodePositions: rootNodePositions,
+    });
+
+    const builtEdges: Edge[] = rawSpecs.map((spec) => {
+      const { conn } = spec;
+      const routing = distributedMap.get(conn.id);
 
       const edgeData: TopologyEdgeData = {
         connectionId: conn.id,
@@ -542,6 +724,8 @@ const TopologyCanvasInner: React.FC<{
         targetPortLabel: conn.targetPortLabel,
         protocolLabel: conn.protocolLabel,
         label: conn.label,
+        isNatLink: conn.isNatLink,
+        routeLaneOffset: routing?.routeLaneOffset ?? 0,
         mediumType: conn.mediumType,
         validationState: conn.validationState,
         showInterfaces: diagram.layerFlags.showInterfaces,
@@ -549,20 +733,16 @@ const TopologyCanvasInner: React.FC<{
         onConfirmSuggested: handleConfirmSuggested,
       };
 
-      builtEdges.push({
+      return {
         id: conn.id,
-        source: conn.sourceDeviceId,
-        target: conn.targetDeviceId,
-        sourceHandle: hasSrcPortHandle
-          ? `out-${conn.sourceInterfaceId}`
-          : 'default-out',
-        targetHandle: hasTgtPortHandle
-          ? `in-${conn.targetInterfaceId}`
-          : 'default-in',
+        source: spec.sourceRootId,
+        target: spec.targetRootId,
+        sourceHandle: routing?.sourceHandle ?? 'default-out',
+        targetHandle: routing?.targetHandle ?? 'default-in',
         type: 'portEdge',
         data: edgeData,
-      });
-    }
+      };
+    });
 
     setNodes((prevNodes) => {
       const selectedIds = new Set(
@@ -584,6 +764,7 @@ const TopologyCanvasInner: React.FC<{
     appSettings,
     highlightedDeviceId,
     hoverDelayMs,
+    showTechnicalIds,
     handleOpenEditDeviceById,
     handleOpenIpsById,
     handleHideDevice,
@@ -596,7 +777,6 @@ const TopologyCanvasInner: React.FC<{
     setEdges,
   ]);
 
-  // Guardar arrastre de 1 o múltiples nodos seleccionados y registrar paso Undo
   const persistDraggedNodes = useCallback(
     async (movedNodes: Node[]) => {
       if (readOnly || !diagram || movedNodes.length === 0) return;
@@ -643,7 +823,6 @@ const TopologyCanvasInner: React.FC<{
     [diagram, readOnly]
   );
 
-  // Conectar arrastrando cable entre dos handles en el lienzo
   const handleConnect = useCallback(
     (params: FlowConnection) => {
       if (readOnly || !params.source || !params.target) return;
@@ -668,7 +847,33 @@ const TopologyCanvasInner: React.FC<{
     [readOnly]
   );
 
-  // Deshacer / Rehacer disposición visual
+  // Botón de unión automática sugerida (Switch dentro de misma red, Firewall con NAT entre redes distintas) + Auto-layout limpio
+  const handleGenerateAutoConnections = async () => {
+    if (readOnly || !diagram) return;
+    const { createdCount } =
+      await connectionRepository.generateSuggestedTopologyConnections(
+        installationId
+      );
+    const updated = await diagramRepository.runAutoLayout(diagram.id);
+    setUndoState((prev) =>
+      prev
+        ? pushUndoSnapshot(prev, {
+            nodeLayouts: updated.nodeLayouts,
+            busSegments: updated.busSegments,
+          })
+        : null
+    );
+    setTimeout(() => {
+      void reactFlow.fitView({ padding: 0.16, duration: 350 });
+    }, 80);
+
+    setFeedback(
+      createdCount > 0
+        ? `Se han trazado ${createdCount} uniones sugeridas (vía Switch en misma red y vía Firewall con NAT entre redes distintas) y se ha ordenado el esquema. Confirma cada enlace con un clic.`
+        : 'Todos los dispositivos con red conocida ya estaban unidos. Se ha reordenado la disposición.'
+    );
+  };
+
   const handleUndo = useCallback(async () => {
     if (readOnly || !diagram || !undoState || undoState.past.length === 0) {
       return;
@@ -693,7 +898,6 @@ const TopologyCanvasInner: React.FC<{
     );
   }, [diagram, readOnly, undoState]);
 
-  // Copiar / Pegar selección múltiple de dispositivos
   const handleCopySelection = useCallback(() => {
     const selectedDeviceNodes = nodes.filter(
       (n) => n.selected && n.type === 'deviceNode'
@@ -715,7 +919,7 @@ const TopologyCanvasInner: React.FC<{
       })),
     });
     setFeedback(
-      `${selectedDeviceNodes.length} dispositivo(s) copiado(s) al portapapeles del esquema.`
+      `${selectedDeviceNodes.length} dispositivo(s) copiado(s) al portapapeles.`
     );
   }, [nodes]);
 
@@ -738,12 +942,9 @@ const TopologyCanvasInner: React.FC<{
           })
         : null
     );
-    setFeedback(
-      `Pegados ${pasted.length} dispositivo(s) con nuevos UUIDs (sincronizados en Inventario).`
-    );
+    setFeedback(`Pegados ${pasted.length} dispositivo(s) en esquema e inventario.`);
   }, [clipboard, diagram, installationId, readOnly]);
 
-  // Atajos de teclado (Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+V) cuando no se está escribiendo en un input
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
@@ -773,7 +974,6 @@ const TopologyCanvasInner: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [clipboard, handleCopySelection, handlePasteSelection, handleRedo, handleUndo]);
 
-  // Búsqueda rápida y centrado en el lienzo
   const matchingDevices = useMemo(() => {
     const q = normalizeForSearch(searchTerm);
     if (!q) return [];
@@ -789,30 +989,31 @@ const TopologyCanvasInner: React.FC<{
       .filter((d) => {
         const ips = (ipMap.get(d.id) ?? []).join(' ');
         return normalizeForSearch(
-          `${d.name} ${d.vendor} ${d.serialNumber ?? ''} ${ips} ${d.id}`
+          `${d.name} ${d.vendor} ${d.serialNumber ?? ''} ${ips}`
         ).includes(q);
       })
       .slice(0, 8);
   }, [devices, ipAddresses, searchTerm]);
 
   const handleLocateAndCenter = (devId: string) => {
-    const targetNode = nodes.find((n) => n.id === devId);
-    setHighlightedDeviceId(devId);
+    const visMap = new Map(
+      devices.filter((d) => !d.isHidden).map((d) => [d.id, d])
+    );
+    const rootId = resolveRootHostDeviceId(devId, visMap);
+    const targetNode = nodes.find((n) => n.id === rootId);
+    setHighlightedDeviceId(rootId);
     setSearchTerm('');
     if (targetNode) {
       void reactFlow.setCenter(
-        targetNode.position.x + 110,
-        targetNode.position.y + 60,
-        { zoom: 1.15, duration: 400 }
+        targetNode.position.x + 130,
+        targetNode.position.y + 70,
+        { zoom: 1.12, duration: 400 }
       );
     } else {
-      setFeedback(
-        'Ese dispositivo pertenece a un grupo actualmente plegado u oculto.'
-      );
+      setFeedback('Ese dispositivo pertenece a un armario plegado u oculto.');
     }
   };
 
-  // Mostrar todos los elementos ocultos (dispositivos y grupos)
   const hiddenCount =
     devices.filter((d) => d.isHidden).length +
     groups.filter((g) => g.hidden).length;
@@ -825,10 +1026,10 @@ const TopologyCanvasInner: React.FC<{
     for (const grp of groups.filter((g) => g.hidden)) {
       await groupRepository.update(grp.id, { hidden: false });
     }
-    setFeedback('Todos los dispositivos y agrupaciones ocultos vuelven a mostrarse.');
+    setFeedback('Todos los elementos ocultos vuelven a mostrarse.');
   };
 
-  // Filas sincronizadas para la tabla auxiliar del plano
+  // Filas completas para la tabla auxiliar (incluyendo Gateway)
   const auxTableRows: AuxTableRowData[] = useMemo(() => {
     const grpMap = new Map(groups.map((g) => [g.id, g.name]));
     return devices
@@ -842,15 +1043,22 @@ const TopologyCanvasInner: React.FC<{
               i.category === 'additional' ||
               i.category === 'management'
           )
-          .map((i) => i.address)
+          .map((i) => `${i.address}/${i.prefixLength}`)
           .join(', ');
         const nats = devIps
           .filter(
             (i) =>
               i.category === 'nat_corporate' || i.category === 'tso_telecontrol'
           )
-          .map((i) => i.address)
+          .map((i) => `${i.address}/${i.prefixLength}`)
           .join(', ');
+        const gateways = Array.from(
+          new Set(
+            devIps
+              .map((i) => i.gateway)
+              .filter((gw): gw is string => Boolean(gw))
+          )
+        ).join(', ');
         const vlans = Array.from(
           new Set(
             devIps
@@ -864,8 +1072,9 @@ const TopologyCanvasInner: React.FC<{
         return {
           device: dev,
           groupName: dev.groupId ? grpMap.get(dev.groupId) : undefined,
-          localIp: locals,
           natIp: nats,
+          gateway: gateways,
+          localIp: locals,
           vlanLabel: vlans,
         };
       });
@@ -873,10 +1082,9 @@ const TopologyCanvasInner: React.FC<{
 
   return (
     <div className="space-y-3">
-      {/* Barra de herramientas del editor topológico */}
+      {/* Barra superior del editor de esquemas */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#111921]">
-        {/* Buscador y centrado */}
-        <div className="relative min-w-[230px] flex-1 sm:max-w-xs">
+        <div className="relative min-w-[215px] flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
           <input
             type="search"
@@ -897,16 +1105,12 @@ const TopologyCanvasInner: React.FC<{
                   <span className="font-semibold text-slate-900 dark:text-white">
                     {dev.name}
                   </span>
-                  <span className="font-mono text-[10px] text-slate-500">
-                    #{dev.id.slice(0, 6)}
-                  </span>
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Acciones de creación y edición topológica */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -937,15 +1141,40 @@ const TopologyCanvasInner: React.FC<{
 
           <button
             type="button"
-            disabled={readOnly}
-            onClick={() => setShowBusAdder((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
+            disabled={readOnly || devices.length < 2}
+            onClick={() => void handleGenerateAutoConnections()}
+            title="Une en estado Sugerido los equipos de la misma red vía Switch y redes distintas vía Firewall (NAT), y ordena el esquema"
+            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-300"
           >
-            <Box className="h-3.5 w-3.5" />
-            <span>Barra VLAN</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Unir red auto</span>
           </button>
 
-          <div className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-800" />
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => setShowBusAdder((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
+          >
+            <Box className="h-3.5 w-3.5" />
+            <span>Barra LAN</span>
+          </button>
+
+          <div className="mx-0.5 h-5 w-px bg-slate-200 dark:bg-slate-800" />
+
+          <button
+            type="button"
+            onClick={() => setBoxSelectMode((v) => !v)}
+            title="Activar recuadro de selección múltiple arrastrando el ratón para mover varios elementos juntos"
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+              boxSelectMode
+                ? 'border-purple-500 bg-purple-500/15 text-purple-800 dark:text-purple-300'
+                : 'border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300'
+            }`}
+          >
+            <MousePointerSquareDashed className="h-3.5 w-3.5" />
+            <span>Recuadro</span>
+          </button>
 
           <button
             type="button"
@@ -994,7 +1223,6 @@ const TopologyCanvasInner: React.FC<{
             type="button"
             disabled={readOnly || devices.length === 0}
             onClick={() => setConfirmAutoLayout(true)}
-            title="Ordenar automáticamente sin sobrescribir sin tu permiso"
             className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <LayoutGrid className="h-3.5 w-3.5" />
@@ -1023,12 +1251,12 @@ const TopologyCanvasInner: React.FC<{
         </div>
       </div>
 
-      {/* Sub-barra de visibilidad de capas (VLANs, Interfaces, Sugeridos, NAT y Restaurar ocultos) */}
+      {/* Sub-barra de capas */}
       {diagram && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-[#111921]/80">
           <div className="flex flex-wrap items-center gap-4">
             <span className="font-semibold text-slate-500 dark:text-slate-400">
-              Capas visibles (sin borrar datos):
+              Capas visibles:
             </span>
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
@@ -1058,7 +1286,7 @@ const TopologyCanvasInner: React.FC<{
                 }
                 className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
               />
-              <span>Interfaces / Puertos ETH</span>
+              <span>Bocas / Puertos ETH</span>
             </label>
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
@@ -1100,17 +1328,16 @@ const TopologyCanvasInner: React.FC<{
               className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
             >
               <Eye className="h-3.5 w-3.5" />
-              <span>Mostrar {hiddenCount} elemento(s) oculto(s)</span>
+              <span>Mostrar {hiddenCount} oculto(s)</span>
             </button>
           )}
         </div>
       )}
 
-      {/* Panel rápido para insertar Barra de segmento VLAN */}
       {showBusAdder && diagram && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs">
           <span className="font-semibold text-slate-800 dark:text-slate-200">
-            Insertar barra horizontal de segmento VLAN (estilo Saso Plano):
+            Insertar barra horizontal de segmento VLAN:
           </span>
           <select
             value={selectedBusNetId}
@@ -1164,17 +1391,18 @@ const TopologyCanvasInner: React.FC<{
       )}
 
       {/* Lienzo principal React Flow */}
-      <div className="relative h-[68vh] min-h-[520px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-slate-800 dark:bg-[#090e13]">
+      <div className="relative h-[68vh] min-h-[530px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-slate-800 dark:bg-[#090e13]">
         <ReactFlow
           nodes={nodes}
           edges={edges}
-          onNodesChange={onNodesChange}
+          onNodesChange={handleNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={handleConnect}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           colorMode={theme}
-          selectionOnDrag={false}
+          selectionOnDrag={boxSelectMode}
+          panOnDrag={!boxSelectMode}
           selectionMode={SelectionMode.Partial}
           multiSelectionKeyCode="Shift"
           onlyRenderVisibleElements={devices.length > 140}
@@ -1185,7 +1413,35 @@ const TopologyCanvasInner: React.FC<{
               void diagramRepository.saveViewport(diagram.id, viewport);
             }
           }}
+          onNodeDragStart={(_evt, draggedNode) => {
+            if (draggedNode.id.startsWith('group::')) {
+              const grpId = draggedNode.id.replace('group::', '');
+              const memberIds = new Set(
+                devices
+                  .filter((d) => d.groupId === grpId && !d.isHidden)
+                  .map((d) => d.id)
+              );
+              groupDragStartRef.current = {
+                groupId: grpId,
+                lastX: draggedNode.position.x,
+                lastY: draggedNode.position.y,
+                memberIds,
+              };
+            } else {
+              groupDragStartRef.current = null;
+            }
+          }}
           onNodeDragStop={(_evt, draggedNode, allDraggedNodes) => {
+            const tracker = groupDragStartRef.current;
+            groupDragStartRef.current = null;
+
+            if (tracker && draggedNode.id.startsWith('group::')) {
+              // Persistir tanto la nueva posición del armario como las posiciones movidas de todos sus equipos interiores!
+              const memberNodes = nodes.filter((n) => tracker.memberIds.has(n.id));
+              void persistDraggedNodes([draggedNode, ...memberNodes]);
+              return;
+            }
+
             const list =
               allDraggedNodes && allDraggedNodes.length > 0
                 ? allDraggedNodes
@@ -1223,30 +1479,28 @@ const TopologyCanvasInner: React.FC<{
           />
         </ReactFlow>
 
-        {/* Ficha flotante contextual por hover con retardo configurable */}
         {hoveredDevice && (
           <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-xs rounded-xl border border-slate-300 bg-white/95 p-3 text-xs shadow-lg backdrop-blur-sm dark:border-slate-700 dark:bg-[#111921]/95">
             <span className="block font-bold text-slate-900 dark:text-white">
               {hoveredDevice.name}
             </span>
-            <span className="block font-mono text-[10px] text-slate-500">
-              UUID: {hoveredDevice.id.slice(0, 12)}…
-              {hoveredDevice.serialNumber
-                ? ` · S/N: ${hoveredDevice.serialNumber}`
-                : ''}
-            </span>
+            {hoveredDevice.serialNumber && (
+              <span className="block font-mono text-[10px] text-slate-500">
+                S/N: {hoveredDevice.serialNumber}
+              </span>
+            )}
             {hoveredDevice.notes && (
               <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
                 {hoveredDevice.notes}
               </p>
             )}
             <span className="mt-1 block text-[10px] text-emerald-600 dark:text-emerald-400">
-              Doble clic en el nodo para editar su ficha completa
+              Doble clic para editar ficha e icono
             </span>
           </div>
         )}
 
-        {/* Tabla auxiliar incrustada opcional (sincronizada y editable) */}
+        {/* Tabla auxiliar redimensionable con descarga Excel (.xlsx) */}
         {diagram && installation && (
           <div className="pointer-events-none absolute bottom-3 left-3 z-20">
             <DiagramAuxiliaryTable
@@ -1254,14 +1508,8 @@ const TopologyCanvasInner: React.FC<{
               config={diagram.auxTableConfig}
               rows={auxTableRows}
               readOnly={readOnly}
-              onToggleColumn={(colId) => {
-                const current = diagram.auxTableConfig.columns;
-                const nextCols = current.includes(colId)
-                  ? current.filter((c) => c !== colId)
-                  : [...current, colId];
-                void diagramRepository.updateAuxTableConfig(diagram.id, {
-                  columns: nextCols,
-                });
+              onUpdateConfig={(patch) => {
+                void diagramRepository.updateAuxTableConfig(diagram.id, patch);
               }}
               onEditDevice={(dev) => {
                 setEditingDevice(dev);
@@ -1278,17 +1526,15 @@ const TopologyCanvasInner: React.FC<{
         )}
       </div>
 
-      {/* Pie informativo */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
         <span>
-          Consejo: mantén pulsado <strong>Shift + clic</strong> para selección múltiple y movimiento conjunto. Arrastra desde cualquier puerto azul hacia otro verde para tender un enlace.
+          Arrastra cualquier <strong>Armario</strong> para mover juntos todos sus equipos internos, o activa <strong>Recuadro</strong> (o <strong>Shift + clic</strong>) para mover varios elementos a la vez.
         </span>
         <span>
-          Nodos activos: {nodes.length} · Enlaces visibles: {edges.length}
+          Nodos raíz activos: {nodes.length} · Enlaces visibles: {edges.length}
         </span>
       </div>
 
-      {/* Modales compartidos con Inventario (100% misma entidad IndexedDB) */}
       <DeviceFormModal
         open={deviceModalOpen}
         installations={allInstallations}
@@ -1299,11 +1545,12 @@ const TopologyCanvasInner: React.FC<{
           setDeviceModalOpen(false);
           setEditingDevice(null);
         }}
-        onSaved={() => {
+        onSaved={(summary) => {
           setFeedback(
-            editingDevice
-              ? 'Dispositivo actualizado simultáneamente en esquema e inventario.'
-              : 'Nuevo dispositivo creado en inventario e incorporado al esquema.'
+            summary ??
+              (editingDevice
+                ? 'Dispositivo actualizado simultáneamente en esquema e inventario.'
+                : 'Nuevo dispositivo creado en inventario e incorporado al esquema.')
           );
         }}
       />
@@ -1313,6 +1560,7 @@ const TopologyCanvasInner: React.FC<{
         device={addressingDevice}
         readOnly={readOnly}
         onClose={() => setAddressingDevice(null)}
+        onSwitchDevice={(peerDev) => setAddressingDevice(peerDev)}
       />
 
       <ConnectionFormModal
@@ -1332,9 +1580,9 @@ const TopologyCanvasInner: React.FC<{
 
       <ConfirmDialog
         open={confirmAutoLayout}
-        title="Aplicar auto-ordenación jerárquica"
-        description="Se recalcularán las posiciones de los dispositivos y agrupaciones visibles según su jerarquía técnica (Routers/WAN → Firewalls → Switches → Servidores/SCADA → Equipos de campo). Podrás revertirlo inmediatamente con Deshacer (Ctrl+Z)."
-        confirmLabel="Sí, auto-ordenar esquema"
+        title="Ordenar esquema sin solapamientos"
+        description="Se centrarán los switches/firewalls con mayor número de conexiones, se unificarán los módulos hijos en su servidor anfitrión y se repartirán los puntos de unión en los 4 lados para evitar que las líneas se pisen. Puedes volver atrás con Deshacer (Ctrl+Z)."
+        confirmLabel="Sí, auto-ordenar"
         danger={false}
         onConfirm={async () => {
           setConfirmAutoLayout(false);
@@ -1351,7 +1599,7 @@ const TopologyCanvasInner: React.FC<{
           setTimeout(() => {
             void reactFlow.fitView({ padding: 0.16, duration: 350 });
           }, 60);
-          setFeedback('Auto-layout aplicado. Usa Deshacer si prefieres volver a las posiciones previas.');
+          setFeedback('Esquema ordenado centrando los equipos principales y separando carriles.');
         }}
         onCancel={() => setConfirmAutoLayout(false)}
       />
@@ -1386,7 +1634,7 @@ export const DiagramsOverviewPage: React.FC = () => {
             )}
           </div>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            Topología interactiva sincronizada en tiempo real con el inventario local IndexedDB (nunca inventa enlaces por subred).
+            Topología unificada con barras Switch automáticas, distribución perimetral sin solapamientos y arrastre solidario de armarios.
           </p>
         </div>
 
@@ -1417,9 +1665,6 @@ export const DiagramsOverviewPage: React.FC = () => {
           <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
             No hay instalaciones disponibles para abrir un esquema
           </h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Crea primero una instalación para inicializar su esquema principal de comunicaciones.
-          </p>
           <Link
             to="/instalaciones"
             className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
@@ -1435,6 +1680,7 @@ export const DiagramsOverviewPage: React.FC = () => {
             readOnly={readOnly}
             hoverDelayMs={settings?.hoverDelayMs ?? 350}
             theme={settings?.theme ?? 'dark'}
+            showTechnicalIds={Boolean(settings?.showTechnicalIds)}
           />
         </ReactFlowProvider>
       )}

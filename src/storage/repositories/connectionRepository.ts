@@ -11,7 +11,9 @@ import {
 } from '../../domain/models/schemas';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
+import { parseIpv4ToInt, computeNetworkFromIpAndPrefix } from '../../domain/ipv4/ipv4Engine';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
@@ -27,6 +29,7 @@ export type UpdateConnectionPatch = Partial<
     | 'mediumType'
     | 'protocolLabel'
     | 'validationState'
+    | 'isNatLink'
     | 'label'
     | 'notes'
   >
@@ -138,6 +141,7 @@ export class ConnectionRepository {
           mediumType: validated.mediumType,
           protocolLabel: validated.protocolLabel,
           validationState: validated.validationState,
+          isNatLink: validated.isNatLink,
           label: validated.label,
           notes: validated.notes,
           createdAt: now,
@@ -219,6 +223,7 @@ export class ConnectionRepository {
               : existing.protocolLabel,
           validationState: (patch.validationState ??
             existing.validationState) as ConnectionValidationState,
+          isNatLink: 'isNatLink' in patch ? patch.isNatLink : existing.isNatLink,
           label:
             'label' in patch
               ? sanitizeText(patch.label) || undefined
@@ -263,6 +268,11 @@ export class ConnectionRepository {
         const existing = await this.database.connections.get(id);
         if (!existing) return;
 
+        deletionUndoManager.push({
+          label: `Enlace topológico ${existing.sourcePortLabel ?? ''} ↔ ${existing.targetPortLabel ?? ''}`.trim(),
+          payload: { connections: [existing] },
+        });
+
         await markPendingReviewIfValidated(
           this.database,
           existing.installationId,
@@ -298,6 +308,174 @@ export class ConnectionRepository {
         });
       }
     );
+  }
+
+  async generateSuggestedTopologyConnections(
+    installationId: string
+  ): Promise<{ createdCount: number }> {
+    this.database.assertWritable();
+    let createdCount = 0;
+
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        const [devices, ips, existingConns] = await Promise.all([
+          this.database.devices
+            .where('installationId')
+            .equals(installationId)
+            .toArray(),
+          this.database.ipAddresses
+            .where('installationId')
+            .equals(installationId)
+            .toArray(),
+          this.database.connections
+            .where('installationId')
+            .equals(installationId)
+            .toArray(),
+        ]);
+
+        const standaloneDevices = devices.filter(
+          (d) => !d.isHidden && !d.parentDeviceId
+        );
+        if (standaloneDevices.length < 2) return;
+
+        const pairKey = (a: string, b: string) =>
+          a < b ? `${a}::${b}` : `${b}::${a}`;
+        const existingPairs = new Set(
+          existingConns.map((c) => pairKey(c.sourceDeviceId, c.targetDeviceId))
+        );
+
+        const ipsByDev = new Map<string, typeof ips>();
+        for (const ip of ips) {
+          const list = ipsByDev.get(ip.deviceId) ?? [];
+          list.push(ip);
+          ipsByDev.set(ip.deviceId, list);
+        }
+
+        const devicesBySubnet = new Map<string, typeof standaloneDevices>();
+        for (const dev of standaloneDevices) {
+          const devIps = ipsByDev.get(dev.id) ?? [];
+          const seenCidrs = new Set<string>();
+          for (const ip of devIps) {
+            const ipInt = parseIpv4ToInt(ip.address);
+            if (ipInt === null) continue;
+            const cidr = computeNetworkFromIpAndPrefix(
+              ipInt,
+              ip.prefixLength
+            ).canonicalCidr;
+            if (!seenCidrs.has(cidr)) {
+              seenCidrs.add(cidr);
+              const bucket = devicesBySubnet.get(cidr) ?? [];
+              bucket.push(dev);
+              devicesBySubnet.set(cidr, bucket);
+            }
+          }
+        }
+
+        const firewalls = standaloneDevices.filter((d) => d.role === 'firewall');
+        const mainFirewall = firewalls[0];
+        const switches = standaloneDevices.filter((d) => d.role === 'switch');
+        const connectedSubnetsToFw = new Set<string>();
+        const now = nowIso();
+
+        const addSuggested = async (
+          srcId: string,
+          tgtId: string,
+          opts?: { isNat?: boolean; proto?: string }
+        ) => {
+          if (srcId === tgtId) return;
+          const pk = pairKey(srcId, tgtId);
+          if (existingPairs.has(pk)) return;
+          existingPairs.add(pk);
+
+          const conn: Connection = {
+            id: generateId(),
+            installationId,
+            sourceDeviceId: srcId,
+            targetDeviceId: tgtId,
+            mediumType: opts?.isNat ? 'logical' : 'ethernet',
+            protocolLabel: opts?.proto ?? (opts?.isNat ? 'NAT' : undefined),
+            validationState: 'suggested',
+            isNatLink: opts?.isNat,
+            notes:
+              'Enlace sugerido automáticamente por afinidad de red/NAT (requiere confirmación manual).',
+            createdAt: now,
+            updatedAt: now,
+          };
+          await this.database.connections.add(conn);
+          createdCount += 1;
+        };
+
+        const subnetSwitchHub = new Map<string, string>();
+        for (const [cidr, bucket] of devicesBySubnet.entries()) {
+          const swInSubnet =
+            bucket.find((d) => d.role === 'switch') ?? switches[0];
+          if (swInSubnet) {
+            subnetSwitchHub.set(cidr, swInSubnet.id);
+            for (const member of bucket) {
+              if (member.id !== swInSubnet.id) {
+                await addSuggested(swInSubnet.id, member.id);
+              }
+            }
+          }
+        }
+
+        if (mainFirewall) {
+          for (const [, swId] of subnetSwitchHub.entries()) {
+            if (swId !== mainFirewall.id && !connectedSubnetsToFw.has(swId)) {
+              connectedSubnetsToFw.add(swId);
+              await addSuggested(mainFirewall.id, swId, {
+                isNat: devicesBySubnet.size > 1,
+                proto: devicesBySubnet.size > 1 ? 'NAT / Inter-LAN' : undefined,
+              });
+            }
+          }
+
+          for (const [, bucket] of devicesBySubnet.entries()) {
+            const hasSw = bucket.some((d) => d.role === 'switch');
+            if (!hasSw) {
+              for (const dev of bucket) {
+                if (dev.id !== mainFirewall.id) {
+                  await addSuggested(mainFirewall.id, dev.id, {
+                    isNat: true,
+                    proto: 'NAT',
+                  });
+                }
+              }
+            }
+          }
+
+          for (const dev of standaloneDevices) {
+            if (dev.natFirewallDeviceId) {
+              await addSuggested(dev.natFirewallDeviceId, dev.id, {
+                isNat: true,
+                proto: 'NAT',
+              });
+            }
+          }
+        }
+
+        if (createdCount > 0) {
+          await markPendingReviewIfValidated(
+            this.database,
+            installationId,
+            `Generados ${createdCount} enlaces sugeridos automáticos`
+          );
+          await this.database.changeLogs.add({
+            id: generateId(),
+            timestamp: now,
+            installationId,
+            operation: 'create',
+            entityType: 'connection',
+            entityId: installationId,
+            summary: `Asistente de unión topológica: generados ${createdCount} enlaces en estado «Sugerido» pendientes de confirmación.`,
+          });
+        }
+      }
+    );
+
+    return { createdCount };
   }
 }
 

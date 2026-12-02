@@ -2,9 +2,15 @@ import { z } from 'zod';
 import type {
   AppSettings,
   MigrationHistoryEntry,
+  RoleIconMapping,
   SubnetColorRule,
   ThemeMode,
 } from '../../domain/models/entities';
+import {
+  DEFAULT_INVENTORY_COLUMNS,
+  DEFAULT_ROLE_ICON_MAP,
+  type InventoryColumnKey,
+} from '../../domain/models/catalogs';
 import { DEFAULT_SUBNET_COLOR_RULES } from '../../domain/models/defaults';
 import {
   subnetColorRuleSchema,
@@ -19,7 +25,19 @@ export class SettingsRepository {
   async getSettings(): Promise<AppSettings> {
     const existing = await this.database.appSettings.get('global');
     if (existing) {
-      return existing;
+      return {
+        ...existing,
+        showTechnicalIds: existing.showTechnicalIds ?? false,
+        showInventoryIcons: existing.showInventoryIcons ?? true,
+        inventoryColumns:
+          existing.inventoryColumns && existing.inventoryColumns.length > 0
+            ? existing.inventoryColumns
+            : [...DEFAULT_INVENTORY_COLUMNS],
+        roleDefaultIcons: {
+          ...DEFAULT_ROLE_ICON_MAP,
+          ...(existing.roleDefaultIcons ?? {}),
+        },
+      };
     }
     const result = await initializeDatabase(this.database);
     return result.settings;
@@ -32,6 +50,10 @@ export class SettingsRepository {
   async updatePreferences(input: {
     theme?: ThemeMode;
     hoverDelayMs?: number;
+    showTechnicalIds?: boolean;
+    showInventoryIcons?: boolean;
+    inventoryColumns?: InventoryColumnKey[];
+    roleDefaultIcons?: RoleIconMapping;
   }): Promise<AppSettings> {
     this.database.assertWritable();
     const parsed = updatePreferencesSchema.parse(input);
@@ -47,6 +69,23 @@ export class SettingsRepository {
           ...current,
           ...(parsed.theme !== undefined ? { theme: parsed.theme } : {}),
           ...(parsed.hoverDelayMs !== undefined ? { hoverDelayMs: parsed.hoverDelayMs } : {}),
+          ...(parsed.showTechnicalIds !== undefined
+            ? { showTechnicalIds: parsed.showTechnicalIds }
+            : {}),
+          ...(parsed.showInventoryIcons !== undefined
+            ? { showInventoryIcons: parsed.showInventoryIcons }
+            : {}),
+          ...(parsed.inventoryColumns !== undefined
+            ? { inventoryColumns: parsed.inventoryColumns }
+            : {}),
+          ...(parsed.roleDefaultIcons !== undefined
+            ? {
+                roleDefaultIcons: {
+                  ...DEFAULT_ROLE_ICON_MAP,
+                  ...parsed.roleDefaultIcons,
+                },
+              }
+            : {}),
           updatedAt: now,
         };
         await this.database.appSettings.put(updated);
@@ -56,10 +95,7 @@ export class SettingsRepository {
           operation: 'update',
           entityType: 'settings',
           entityId: 'global',
-          summary:
-            parsed.theme !== undefined
-              ? `Actualización de preferencias: tema visual cambiado a «${parsed.theme === 'dark' ? 'Oscuro' : 'Claro'}».`
-              : `Actualización de preferencias globales (retardo hover: ${updated.hoverDelayMs} ms).`,
+          summary: 'Actualización de preferencias globales de visualización e iconos.',
         });
       }
     );
@@ -68,11 +104,17 @@ export class SettingsRepository {
       try {
         window.localStorage.setItem('pspnet-theme-cache', parsed.theme);
       } catch {
-        // Ignorado si localStorage no está disponible
+        // Ignorado
       }
     }
 
     return updated;
+  }
+
+  async resetRoleDefaultIcons(): Promise<AppSettings> {
+    return this.updatePreferences({
+      roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
+    });
   }
 
   async updateSubnetColorRules(rules: SubnetColorRule[]): Promise<AppSettings> {

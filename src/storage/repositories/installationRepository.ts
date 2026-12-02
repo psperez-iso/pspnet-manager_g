@@ -15,7 +15,9 @@ import {
   sanitizeMultilineText,
   sanitizeText,
 } from '../../utils/sanitize';
+import { DEFAULT_AUX_TABLE_COLUMNS } from '../../domain/models/catalogs';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import {
   createValidatedSnapshot,
   getSnapshotTransactionTables,
@@ -143,7 +145,9 @@ export class InstallationRepository {
         visible: false,
         x: 40,
         y: 40,
-        columns: ['name', 'role', 'ip', 'vlan'],
+        width: 640,
+        height: 270,
+        columns: [...DEFAULT_AUX_TABLE_COLUMNS],
       },
       layerFlags: {
         showVlans: true,
@@ -345,6 +349,44 @@ export class InstallationRepository {
         if (!existing) {
           return;
         }
+
+        const [
+          groupsSnap,
+          devicesSnap,
+          interfacesSnap,
+          networksSnap,
+          ipsSnap,
+          connsSnap,
+          diagramsSnap,
+          versionsSnap,
+          sessionsSnap,
+        ] = await Promise.all([
+          this.database.groups.where('installationId').equals(id).toArray(),
+          this.database.devices.where('installationId').equals(id).toArray(),
+          this.database.interfaces.where('installationId').equals(id).toArray(),
+          this.database.networks.where('installationId').equals(id).toArray(),
+          this.database.ipAddresses.where('installationId').equals(id).toArray(),
+          this.database.connections.where('installationId').equals(id).toArray(),
+          this.database.diagrams.where('installationId').equals(id).toArray(),
+          this.database.validationVersions.where('installationId').equals(id).toArray(),
+          this.database.diagnosticSessions.where('installationId').equals(id).toArray(),
+        ]);
+
+        deletionUndoManager.push({
+          label: `Instalación «${existing.name}» (${devicesSnap.length} dispositivos)`,
+          payload: {
+            installations: [existing],
+            groups: groupsSnap,
+            devices: devicesSnap,
+            interfaces: interfacesSnap,
+            networks: networksSnap,
+            ipAddresses: ipsSnap,
+            connections: connsSnap,
+            diagrams: diagramsSnap,
+            validationVersions: versionsSnap,
+            diagnosticSessions: sessionsSnap,
+          },
+        });
 
         await this.database.groups.where('installationId').equals(id).delete();
         await this.database.devices.where('installationId').equals(id).delete();

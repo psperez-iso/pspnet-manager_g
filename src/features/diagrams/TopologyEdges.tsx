@@ -16,6 +16,8 @@ export interface TopologyEdgeData extends Record<string, unknown> {
   targetPortLabel?: string;
   protocolLabel?: string;
   label?: string;
+  isNatLink?: boolean;
+  routeLaneOffset?: number;
   mediumType: ConnectionMediumType;
   validationState: ConnectionValidationState;
   showInterfaces: boolean;
@@ -36,6 +38,7 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
     selected,
   }) => {
     const d = (data ?? {}) as TopologyEdgeData;
+    const stepOffset = 28 + Math.abs(d.routeLaneOffset ?? 0);
 
     const [edgePath, labelX, labelY] = getSmoothStepPath({
       sourceX,
@@ -44,40 +47,46 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
       targetX,
       targetY,
       targetPosition,
-      borderRadius: 10,
+      borderRadius: 12,
+      offset: stepOffset,
     });
 
     const isSuggested = d.validationState === 'suggested';
     const isPending = d.validationState === 'pending_validation';
 
-    let strokeColor = '#10b981'; // Confirmado (verde esmeralda)
+    let strokeColor = '#10b981';
     let strokeDasharray: string | undefined;
 
     if (isSuggested) {
-      strokeColor = '#f59e0b'; // Ámbar discontinuo para sugeridos
-      strokeDasharray = '6 4';
+      strokeColor = '#f59e0b';
+      strokeDasharray = '7 4';
     } else if (isPending) {
-      strokeColor = '#a855f7'; // Púrpura punteado para pendientes de validar
+      strokeColor = '#a855f7';
       strokeDasharray = '3 3';
+    } else if (d.isNatLink) {
+      strokeColor = '#3b82f6';
+      strokeDasharray = '5 3';
     } else if (d.mediumType === 'fiber') {
       strokeColor = '#0ea5e9';
     } else if (d.mediumType === 'serial') {
       strokeColor = '#eab308';
-    } else if (d.mediumType === 'logical') {
-      strokeColor = '#64748b';
-      strokeDasharray = '4 4';
     }
 
-    // Posiciones cercanas a ambos extremos para etiquetas de boca (ej. Eth 1 / Eth 3)
-    const srcLabelX = sourceX + (targetX - sourceX) * 0.16;
-    const srcLabelY = sourceY + (targetY - sourceY) * 0.16;
-    const tgtLabelX = sourceX + (targetX - sourceX) * 0.84;
-    const tgtLabelY = sourceY + (targetY - sourceY) * 0.84;
+    const srcLabelX = sourceX + (targetX - sourceX) * 0.14;
+    const srcLabelY = sourceY + (targetY - sourceY) * 0.14;
+    const tgtLabelX = sourceX + (targetX - sourceX) * 0.86;
+    const tgtLabelY = sourceY + (targetY - sourceY) * 0.86;
 
-    const centerBadge =
-      d.label ||
-      d.protocolLabel ||
-      (isSuggested ? 'Sugerido' : isPending ? 'Pend. validar' : undefined);
+    const centerParts: string[] = [];
+    if (d.isNatLink && !d.protocolLabel?.includes('NAT')) {
+      centerParts.push('NAT');
+    }
+    if (d.label) centerParts.push(d.label);
+    else if (d.protocolLabel) centerParts.push(d.protocolLabel);
+    if (isSuggested) centerParts.push('Sugerido');
+    else if (isPending) centerParts.push('Pend. validar');
+
+    const centerBadge = centerParts.join(' · ');
 
     return (
       <>
@@ -92,7 +101,6 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
         />
 
         <EdgeLabelRenderer>
-          {/* Etiqueta en extremo origen */}
           {d.showInterfaces && d.sourcePortLabel && (
             <div
               style={{
@@ -110,7 +118,6 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
             </div>
           )}
 
-          {/* Etiqueta en extremo destino */}
           {d.showInterfaces && d.targetPortLabel && (
             <div
               style={{
@@ -128,7 +135,6 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
             </div>
           )}
 
-          {/* Etiqueta central (protocolo DLMS, estado sugerido + botón confirmar) */}
           {centerBadge && (
             <div
               style={{
@@ -140,12 +146,14 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
                 e.stopPropagation();
                 d.onSelectConnection?.(d.connectionId);
               }}
-              className={`nodrag nopan inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold shadow-sm ${
+              className={`nodrag nopan inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm ${
                 isSuggested
                   ? 'border-amber-500/50 bg-amber-50 text-amber-900 dark:bg-amber-950/90 dark:text-amber-200'
                   : isPending
                     ? 'border-purple-500/50 bg-purple-50 text-purple-900 dark:bg-purple-950/90 dark:text-purple-200'
-                    : 'border-slate-300 bg-white/95 text-slate-700 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-200'
+                    : d.isNatLink
+                      ? 'border-sky-500/50 bg-sky-50 text-sky-900 dark:bg-sky-950/90 dark:text-sky-200'
+                      : 'border-slate-300 bg-white/95 text-slate-700 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-200'
               }`}
             >
               <span>{centerBadge}</span>

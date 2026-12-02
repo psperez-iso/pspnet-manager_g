@@ -6,6 +6,7 @@ import {
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import { markPendingReviewIfValidated } from './versioningHelper';
 
 export type UpdateGroupPatch = Partial<
@@ -237,6 +238,8 @@ export class GroupRepository {
       async () => {
         const existing = await this.database.groups.get(id);
         if (!existing) return;
+        const affectedDevices = await this.database.devices.where('groupId').equals(id).toArray();
+        deletionUndoManager.push({ label: `Ubicación/Armario «${existing.name}»`, payload: { groups: [existing], devices: affectedDevices } });
 
         await markPendingReviewIfValidated(
           this.database,

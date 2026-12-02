@@ -1,4 +1,8 @@
-import { IP_CATEGORY_LABELS, type IpCategory } from '../../domain/models/catalogs';
+import {
+  DEVICE_ROLE_LABELS,
+  IP_CATEGORY_LABELS,
+  type IpCategory,
+} from '../../domain/models/catalogs';
 import type { IpAddress, Network } from '../../domain/models/entities';
 import {
   createIpAddressInputSchema,
@@ -15,10 +19,26 @@ import {
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { deletionUndoManager } from './deletionUndoService';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
 } from './versioningHelper';
+
+export interface DuplicateIpPeerInfo {
+  deviceId: string;
+  deviceName: string;
+  groupName?: string;
+  category: IpCategory;
+}
+
+export interface GatewayCandidateOption {
+  ipAddress: string;
+  deviceId: string;
+  deviceName: string;
+  roleLabel: string;
+  isPreferredGatewayRole: boolean;
+}
 
 export interface IpAddressDetailedItem {
   ip: IpAddress;
@@ -29,6 +49,7 @@ export interface IpAddressDetailedItem {
   linkedLocalIpAddress?: string;
   effectiveColor: string;
   duplicateCountInInstallation: number;
+  duplicatePeers: DuplicateIpPeerInfo[];
   issues: AddressingValidationIssue[];
 }
 
@@ -56,36 +77,100 @@ export class IpAddressRepository {
     return items.sort((a, b) => a.ipInt - b.ipInt);
   }
 
+  async listGatewayDeviceCandidates(
+    installationId: string,
+    excludeDeviceId?: string
+  ): Promise<GatewayCandidateOption[]> {
+    const [devices, ips] = await Promise.all([
+      this.database.devices
+        .where('installationId')
+        .equals(installationId)
+        .toArray(),
+      this.database.ipAddresses
+        .where('installationId')
+        .equals(installationId)
+        .toArray(),
+    ]);
+
+    const devMap = new Map(devices.map((d) => [d.id, d]));
+    const options: GatewayCandidateOption[] = [];
+
+    for (const ip of ips) {
+      if (excludeDeviceId && ip.deviceId === excludeDeviceId) continue;
+      const dev = devMap.get(ip.deviceId);
+      if (!dev || dev.isHidden) continue;
+
+      const isPreferred =
+        dev.role === 'router' ||
+        dev.role === 'firewall' ||
+        dev.role === 'vsat_modem' ||
+        dev.role === 'switch';
+
+      options.push({
+        ipAddress: ip.address,
+        deviceId: dev.id,
+        deviceName: dev.name,
+        roleLabel: DEVICE_ROLE_LABELS[dev.role],
+        isPreferredGatewayRole: isPreferred,
+      });
+    }
+
+    return options.sort((a, b) => {
+      if (a.isPreferredGatewayRole !== b.isPreferredGatewayRole) {
+        return a.isPreferredGatewayRole ? -1 : 1;
+      }
+      return a.deviceName.localeCompare(b.deviceName, 'es');
+    });
+  }
+
   async listDetailedByDevice(
     deviceId: string
   ): Promise<IpAddressDetailedItem[]> {
     const device = await this.database.devices.get(deviceId);
     if (!device) return [];
 
-    const [deviceIps, allInstIps, interfaces, networks, settings] =
-      await Promise.all([
-        this.listByDevice(deviceId),
-        this.database.ipAddresses
-          .where('installationId')
-          .equals(device.installationId)
-          .toArray(),
-        this.database.interfaces.where('deviceId').equals(deviceId).toArray(),
-        this.database.networks
-          .where('installationId')
-          .equals(device.installationId)
-          .toArray(),
-        this.database.appSettings.get('global'),
-      ]);
+    const [
+      deviceIps,
+      allInstIps,
+      allInstDevices,
+      allGroups,
+      interfaces,
+      networks,
+      settings,
+    ] = await Promise.all([
+      this.listByDevice(deviceId),
+      this.database.ipAddresses
+        .where('installationId')
+        .equals(device.installationId)
+        .toArray(),
+      this.database.devices
+        .where('installationId')
+        .equals(device.installationId)
+        .toArray(),
+      this.database.groups
+        .where('installationId')
+        .equals(device.installationId)
+        .toArray(),
+      this.database.interfaces.where('deviceId').equals(deviceId).toArray(),
+      this.database.networks
+        .where('installationId')
+        .equals(device.installationId)
+        .toArray(),
+      this.database.appSettings.get('global'),
+    ]);
 
     const ifaceMap = new Map(interfaces.map((i) => [i.id, i]));
     const netMap = new Map(networks.map((n) => [n.id, n]));
+    const devMap = new Map(allInstDevices.map((d) => [d.id, d]));
+    const grpMap = new Map(allGroups.map((g) => [g.id, g.name]));
     const ipMap = new Map(deviceIps.map((i) => [i.id, i]));
     const rules = settings?.subnetColorRules ?? [];
 
-    const addressFreq = new Map<string, number>();
+    const ipsByAddress = new Map<string, IpAddress[]>();
     for (const item of allInstIps) {
-      const key = `${item.address}`;
-      addressFreq.set(key, (addressFreq.get(key) ?? 0) + 1);
+      const list = ipsByAddress.get(item.address) ?? [];
+      list.push(item);
+      ipsByAddress.set(item.address, list);
     }
 
     return deviceIps.map((ip) => {
@@ -97,7 +182,23 @@ export class IpAddressRepository {
         ? ipMap.get(ip.linkedLocalIpId)
         : undefined;
 
-      const dupCount = addressFreq.get(ip.address) ?? 1;
+      const sameAddrList = ipsByAddress.get(ip.address) ?? [ip];
+      const dupCount = sameAddrList.length;
+
+      const duplicatePeers: DuplicateIpPeerInfo[] = sameAddrList
+        .filter((other) => other.id !== ip.id)
+        .map((other) => {
+          const otherDev = devMap.get(other.deviceId);
+          return {
+            deviceId: other.deviceId,
+            deviceName: otherDev?.name ?? 'Dispositivo desconocido',
+            groupName: otherDev?.groupId
+              ? grpMap.get(otherDev.groupId)
+              : undefined,
+            category: other.category,
+          };
+        });
+
       const issues = evaluateIpCoherence({
         address: ip.address,
         prefixLength: ip.prefixLength,
@@ -108,10 +209,11 @@ export class IpAddressRepository {
       });
 
       if (dupCount > 1) {
+        const peerNames = duplicatePeers.map((p) => `«${p.deviceName}»`).join(', ');
         issues.unshift({
           code: 'DUPLICATE_IP_IN_INSTALLATION',
           severity: 'error',
-          message: `IP duplicada: ${ip.address} está asignada ${dupCount} veces en esta instalación.`,
+          message: `IP duplicada (${dupCount} equipos): también asignada a ${peerNames}.`,
         });
       }
 
@@ -128,6 +230,7 @@ export class IpAddressRepository {
         linkedLocalIpAddress: linkedLocal?.address,
         effectiveColor,
         duplicateCountInInstallation: dupCount,
+        duplicatePeers,
         issues,
       };
     });
@@ -390,6 +493,19 @@ export class IpAddressRepository {
         const existing = await this.database.ipAddresses.get(id);
         if (!existing) return;
 
+        const siblingIps = await this.database.ipAddresses
+          .where('deviceId')
+          .equals(existing.deviceId)
+          .toArray();
+        const linkedSiblings = siblingIps.filter((s) => s.linkedLocalIpId === id);
+
+        deletionUndoManager.push({
+          label: `Dirección IP ${existing.address}/${existing.prefixLength}`,
+          payload: {
+            ipAddresses: [existing, ...linkedSiblings],
+          },
+        });
+
         await markPendingReviewIfValidated(
           this.database,
           existing.installationId,
@@ -397,18 +513,12 @@ export class IpAddressRepository {
         );
 
         const now = nowIso();
-        const siblingIps = await this.database.ipAddresses
-          .where('deviceId')
-          .equals(existing.deviceId)
-          .toArray();
-        for (const sib of siblingIps) {
-          if (sib.linkedLocalIpId === id) {
-            await this.database.ipAddresses.put({
-              ...sib,
-              linkedLocalIpId: undefined,
-              updatedAt: now,
-            });
-          }
+        for (const sib of linkedSiblings) {
+          await this.database.ipAddresses.put({
+            ...sib,
+            linkedLocalIpId: undefined,
+            updatedAt: now,
+          });
         }
 
         await this.database.ipAddresses.delete(id);
