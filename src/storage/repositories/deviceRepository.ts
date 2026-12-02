@@ -16,7 +16,10 @@ import {
 } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
-import { markPendingReviewIfValidated } from './versioningHelper';
+import {
+  getSnapshotTransactionTables,
+  markPendingReviewIfValidated,
+} from './versioningHelper';
 
 import {
   evaluateIpCoherence,

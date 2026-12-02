@@ -1087,7 +1087,7 @@ const TopologyCanvasInner: React.FC<{
       const srcDev = visibleDevMap.get(conn.sourceDeviceId);
       const tgtDev = visibleDevMap.get(conn.targetDeviceId);
       const srcRootDev = visibleDevMap.get(spec.sourceRootId);
-      const tgtRootDev = visibleDevMap.get(spec.targetDeviceId);
+      const tgtRootDev = visibleDevMap.get(spec.targetRootId);
 
       // Importante: si el extremo es una tarjeta hija (ej. iRMC), NO excluir el cuerpo de Hyper-V de los obstáculos salvo su margen lateral, para que la línea nunca atraviese Hyper-V por detrás!
       const isChildEndpoint =
@@ -1109,10 +1109,7 @@ const TopologyCanvasInner: React.FC<{
 
       if (srcRootDev?.groupId) ownAllowedIds.add(`group::${srcRootDev.groupId}`);
       if (tgtRootDev?.groupId) ownAllowedIds.add(`group::${tgtRootDev.groupId}`);
-      const tgtRootActual = visibleDevMap.get(spec.targetRootId);
-      if (tgtRootActual?.groupId) {
-        ownAllowedIds.add(`group::${tgtRootActual.groupId}`);
-      }
+
 
       const obstaclesForEdge = autoAdjustEnabled
         ? allObstacleBoxes.filter((ob) => !ownAllowedIds.has(ob.id))

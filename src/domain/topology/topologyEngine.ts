@@ -287,7 +287,7 @@ export function computeDeterministicAutoLayout(params: {
           const sx = placeOnLeft
             ? anchorBox.x - 135 - sz.w
             : anchorBox.x + anchorBox.width + 135;
-          const sy = anchorBox.y + idxSat * (sz.height + 40);
+          const sy = anchorBox.y + idxSat * (sz.h + 40);
 
           posMap.set(sat.id, {
             x: Math.round(sx),
