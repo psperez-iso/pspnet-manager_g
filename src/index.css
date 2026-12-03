@@ -22,6 +22,14 @@
     background-color: #0f172a;
     color: #f1f5f9;
   }
+
+  /* Corrección global de contraste hover en botones secundarios / Cancelar en modo oscuro */
+  html.dark button.border-slate-300:hover,
+  html.dark button.dark\:border-slate-700:hover {
+    background-color: #1e293b !important;
+    color: #f8fafc !important;
+    border-color: #475569 !important;
+  }
 }
 
 /* Minimapa compacto abajo a la derecha que se agranda suavemente al pasar el ratón o al pincharlo */

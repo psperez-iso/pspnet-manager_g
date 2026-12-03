@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   HardDrive,
   Network,
-  Plus,
   Server,
   ShieldCheck,
   Wind,
@@ -61,9 +60,9 @@ export const DashboardPage: React.FC = () => {
           </Link>
           <Link
             to="/instalaciones"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-100 dark:hover:bg-slate-800"
           >
-            <Plus className="h-4 w-4" />
+            <Wind className="h-4 w-4 text-emerald-500" />
             <span>Gestionar instalaciones</span>
           </Link>
         </div>
@@ -196,7 +195,7 @@ export const DashboardPage: React.FC = () => {
                     }
                     className="text-sm font-medium text-slate-700 dark:text-slate-300"
                   >
-                    {getRoleDisplayLabel(role, settings?.roleCustomLabels)}
+                    {getRoleDisplayLabel(role, settings?.roleCustomLabels, settings?.customDeviceTypes)}
                   </span>
                   <span className="text-lg font-bold text-slate-900 dark:text-white">
                     {count}

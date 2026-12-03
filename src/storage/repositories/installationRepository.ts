@@ -4,6 +4,7 @@ import {
   type CreateInstallationInput,
 } from '../../domain/models/schemas';
 import {
+  DEFAULT_AUX_TABLE_COLUMNS,
   INSTALLATION_TYPE_LABELS,
   type InstallationType,
   type ValidationStatus,
@@ -15,7 +16,6 @@ import {
   sanitizeMultilineText,
   sanitizeText,
 } from '../../utils/sanitize';
-import { DEFAULT_AUX_TABLE_COLUMNS } from '../../domain/models/catalogs';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
 import {
@@ -30,6 +30,7 @@ export interface InstallationSummaryItem {
   hiddenDevicesCount: number;
   groupsCount: number;
   ipCount: number;
+  turbinesCount: number;
   sampleIps: string[];
 }
 
@@ -42,7 +43,19 @@ export interface InstallationFilterCriteria {
 export type UpdateInstallationPatch = Partial<
   Pick<
     Installation,
-    'name' | 'code' | 'type' | 'location' | 'status' | 'notes' | 'customFields'
+    | 'name'
+    | 'code'
+    | 'type'
+    | 'location'
+    | 'status'
+    | 'nominalPowerMw'
+    | 'releasedPowerMw'
+    | 'turbineCount'
+    | 'turbineTechnologists'
+    | 'avifaunaConfig'
+    | 'chiropteraConfig'
+    | 'notes'
+    | 'customFields'
   >
 >;
 
@@ -57,11 +70,12 @@ export class InstallationRepository {
   async listSummaries(
     filters?: InstallationFilterCriteria
   ): Promise<InstallationSummaryItem[]> {
-    const [installations, devices, groups, ips] = await Promise.all([
+    const [installations, devices, groups, ips, turbines] = await Promise.all([
       this.listAll(),
       this.database.devices.toArray(),
       this.database.groups.toArray(),
       this.database.ipAddresses.toArray(),
+      this.database.windTurbines.toArray(),
     ]);
 
     const q = normalizeForSearch(filters?.query);
@@ -76,19 +90,27 @@ export class InstallationRepository {
       const customValues = Object.entries(inst.customFields)
         .map(([k, v]) => `${k} ${v}`)
         .join(' ');
+      const techs = (inst.turbineTechnologists ?? []).join(' ');
 
       const haystack = normalizeForSearch(
-        `${inst.name} ${inst.code ?? ''} ${inst.location} ${INSTALLATION_TYPE_LABELS[inst.type]} ${inst.notes} ${customValues} ${inst.id}`
+        `${inst.name} ${inst.code ?? ''} ${inst.location} ${INSTALLATION_TYPE_LABELS[inst.type]} ${techs} ${inst.notes} ${customValues}`
       );
       return haystack.includes(q);
     });
 
     return filtered.map((installation) => {
-      const instDevices = devices.filter((d) => d.installationId === installation.id);
+      const instDevices = devices.filter(
+        (d) => d.installationId === installation.id
+      );
       const visibleDevicesCount = instDevices.filter((d) => !d.isHidden).length;
       const hiddenDevicesCount = instDevices.length - visibleDevicesCount;
-      const groupsCount = groups.filter((g) => g.installationId === installation.id).length;
+      const groupsCount = groups.filter(
+        (g) => g.installationId === installation.id && !g.hidden
+      ).length;
       const instIps = ips.filter((ip) => ip.installationId === installation.id);
+      const turbinesCount = turbines.filter(
+        (t) => t.installationId === installation.id
+      ).length;
 
       return {
         installation,
@@ -96,7 +118,8 @@ export class InstallationRepository {
         hiddenDevicesCount,
         groupsCount,
         ipCount: instIps.length,
-        sampleIps: instIps.slice(0, 3).map((ip) => `${ip.address}/${ip.prefixLength}`),
+        turbinesCount,
+        sampleIps: instIps.slice(0, 3).map((ip) => ip.address),
       };
     });
   }
@@ -105,16 +128,13 @@ export class InstallationRepository {
     return this.database.installations.get(id);
   }
 
-  /**
-   * Crea una nueva instalación y su esquema principal asociado dentro de una única
-   * transacción atómica en IndexedDB. No impone unicidad por nombre.
-   */
   async create(rawInput: CreateInstallationInput): Promise<{
     installation: Installation;
     primaryDiagram: Diagram;
   }> {
     this.database.assertWritable();
     const validated = createInstallationInputSchema.parse(rawInput);
+
     const now = nowIso();
     const installationId = generateId();
     const diagramId = generateId();
@@ -124,10 +144,16 @@ export class InstallationRepository {
       name: validated.name,
       code: validated.code,
       type: validated.type,
-      location: validated.location,
+      location: validated.location ?? '',
       status: validated.status,
+      nominalPowerMw: validated.nominalPowerMw,
+      releasedPowerMw: validated.releasedPowerMw,
+      turbineCount: validated.turbineCount,
+      turbineTechnologists: validated.turbineTechnologists,
+      avifaunaConfig: validated.avifaunaConfig,
+      chiropteraConfig: validated.chiropteraConfig,
       customFields: validated.customFields,
-      notes: validated.notes,
+      notes: validated.notes ?? '',
       createdAt: now,
       updatedAt: now,
     };
@@ -135,10 +161,13 @@ export class InstallationRepository {
     const primaryDiagram: Diagram = {
       id: diagramId,
       installationId,
-      name: `Esquema principal — ${validated.name}`,
+      name: `Esquema principal — ${installation.name}`,
       isPrimary: true,
-      viewport: { x: 0, y: 0, zoom: 1 },
+      viewport: { x: 0, y: 0, zoom: 0.85 },
+      viewMode: 'with_cabinets',
+      autoAdjustRouting: true,
       nodeLayouts: {},
+      nodeLayoutsNoCabinets: {},
       busSegments: [],
       edgeLayouts: {},
       auxTableConfig: {
@@ -150,10 +179,15 @@ export class InstallationRepository {
         columns: [...DEFAULT_AUX_TABLE_COLUMNS],
       },
       layerFlags: {
+        simpleMode: false,
+        showDeviceNames: true,
+        showDeviceIps: true,
+        showLineLabels: true,
         showVlans: true,
         showInterfaces: true,
         showSuggestedLinks: true,
         showNatIps: true,
+        showUnconnectedDevices: true,
       },
       createdAt: now,
       updatedAt: now,
@@ -169,8 +203,8 @@ export class InstallationRepository {
         if (installation.status === 'validated') {
           const snap = await createValidatedSnapshot(
             this.database,
-            installationId,
-            `Validación inicial de «${installation.name}».`
+            installation.id,
+            `Validación inicial de «${installation.name}»`
           );
           installation.activeValidatedVersionId = snap.id;
           await this.database.installations.put(installation);
@@ -183,7 +217,7 @@ export class InstallationRepository {
           operation: 'create',
           entityType: 'installation',
           entityId: installationId,
-          summary: `Alta de instalación «${installation.name}» y creación de su esquema principal.`,
+          summary: `Alta de instalación «${installation.name}» (${INSTALLATION_TYPE_LABELS[installation.type]}).`,
         });
       }
     );
@@ -191,15 +225,12 @@ export class InstallationRepository {
     return { installation, primaryDiagram };
   }
 
-  async updateBasicInfo(
+  async update(
     id: string,
     patch: UpdateInstallationPatch
   ): Promise<Installation> {
-    return this.update(id, patch);
-  }
-
-  async update(id: string, patch: UpdateInstallationPatch): Promise<Installation> {
     this.database.assertWritable();
+
     let updated!: Installation;
 
     await this.database.transaction(
@@ -214,91 +245,96 @@ export class InstallationRepository {
         const nextName =
           patch.name !== undefined ? sanitizeText(patch.name) : existing.name;
         if (nextName.length < 2) {
-          throw new Error('El nombre de la instalación debe tener al menos 2 caracteres.');
-        }
-        if (nextName.length > 120) {
-          throw new Error('El nombre de la instalación no puede superar 120 caracteres.');
+          throw new Error(
+            'El nombre de la instalación debe tener al menos 2 caracteres.'
+          );
         }
 
-        const contentChanged =
-          (patch.name !== undefined && nextName !== existing.name) ||
-          (patch.code !== undefined &&
-            (sanitizeText(patch.code) || undefined) !== existing.code) ||
-          (patch.type !== undefined && patch.type !== existing.type) ||
-          (patch.location !== undefined &&
-            sanitizeText(patch.location) !== existing.location) ||
-          (patch.notes !== undefined &&
-            sanitizeMultilineText(patch.notes) !== existing.notes) ||
-          patch.customFields !== undefined;
+        const nextCode =
+          'code' in patch
+            ? sanitizeText(patch.code) || undefined
+            : existing.code;
+
+        const targetStatus = patch.status ?? existing.status;
 
         if (
           existing.status === 'validated' &&
-          contentChanged &&
-          patch.status === undefined
+          patch.status === undefined &&
+          (patch.name !== undefined ||
+            patch.location !== undefined ||
+            patch.notes !== undefined ||
+            patch.customFields !== undefined ||
+            patch.nominalPowerMw !== undefined ||
+            patch.releasedPowerMw !== undefined ||
+            patch.turbineCount !== undefined ||
+            patch.turbineTechnologists !== undefined ||
+            patch.avifaunaConfig !== undefined ||
+            patch.chiropteraConfig !== undefined)
         ) {
           await markPendingReviewIfValidated(
             this.database,
             id,
-            `Edición de ficha de instalación «${existing.name}»`
+            `Edición de ficha de instalación «${nextName}»`
           );
         }
 
-        const latestExisting = (await this.database.installations.get(id))!;
+        const refreshedExisting =
+          (await this.database.installations.get(id)) ?? existing;
         const now = nowIso();
-        const requestedStatus = patch.status ?? latestExisting.status;
 
         updated = {
-          ...latestExisting,
+          ...refreshedExisting,
           name: nextName,
-          code:
-            patch.code !== undefined
-              ? sanitizeText(patch.code) || undefined
-              : latestExisting.code,
-          type: patch.type ?? latestExisting.type,
+          code: nextCode,
+          type: patch.type ?? refreshedExisting.type,
           location:
             patch.location !== undefined
               ? sanitizeText(patch.location)
-              : latestExisting.location,
-          status: requestedStatus,
+              : refreshedExisting.location,
+          status:
+            patch.status !== undefined ? targetStatus : refreshedExisting.status,
+          nominalPowerMw:
+            'nominalPowerMw' in patch
+              ? patch.nominalPowerMw
+              : refreshedExisting.nominalPowerMw,
+          releasedPowerMw:
+            'releasedPowerMw' in patch
+              ? patch.releasedPowerMw
+              : refreshedExisting.releasedPowerMw,
+          turbineCount:
+            'turbineCount' in patch
+              ? patch.turbineCount
+              : refreshedExisting.turbineCount,
+          turbineTechnologists:
+            'turbineTechnologists' in patch
+              ? patch.turbineTechnologists
+              : refreshedExisting.turbineTechnologists,
+          avifaunaConfig:
+            'avifaunaConfig' in patch
+              ? patch.avifaunaConfig
+              : refreshedExisting.avifaunaConfig,
+          chiropteraConfig:
+            'chiropteraConfig' in patch
+              ? patch.chiropteraConfig
+              : refreshedExisting.chiropteraConfig,
           customFields:
             patch.customFields !== undefined
               ? sanitizeCustomFields(patch.customFields)
-              : latestExisting.customFields,
+              : refreshedExisting.customFields,
           notes:
             patch.notes !== undefined
               ? sanitizeMultilineText(patch.notes)
-              : latestExisting.notes,
+              : refreshedExisting.notes,
           updatedAt: now,
         };
 
         await this.database.installations.put(updated);
 
-        // Si cambió el nombre, sincronizar el título por defecto del esquema principal
-        if (nextName !== existing.name) {
-          const diagrams = await this.database.diagrams
-            .where('installationId')
-            .equals(id)
-            .toArray();
-          for (const diag of diagrams) {
-            if (
-              diag.isPrimary &&
-              diag.name === `Esquema principal — ${existing.name}`
-            ) {
-              await this.database.diagrams.put({
-                ...diag,
-                name: `Esquema principal — ${nextName}`,
-                updatedAt: now,
-              });
-            }
-          }
-        }
-
-        // Si transiciona a Validado, crear snapshot inmutable de validación
-        if (existing.status !== 'validated' && requestedStatus === 'validated') {
+        if (existing.status !== 'validated' && updated.status === 'validated') {
           const snap = await createValidatedSnapshot(
             this.database,
             id,
-            `Validación manual de la instalación «${updated.name}».`
+            `Validación manual de instalación «${updated.name}»`
           );
           updated = {
             ...updated,
@@ -314,7 +350,7 @@ export class InstallationRepository {
           operation: 'update',
           entityType: 'installation',
           entityId: id,
-          summary: `Edición de instalación «${updated.name}» (estado: ${updated.status}).`,
+          summary: `Actualización de instalación «${updated.name}».`,
         });
       }
     );
@@ -322,10 +358,6 @@ export class InstallationRepository {
     return updated;
   }
 
-  /**
-   * Elimina de forma transaccional una instalación y todas sus entidades dependientes.
-   * Requiere confirmación explícita previa en la interfaz de usuario.
-   */
   async deleteCascade(id: string): Promise<void> {
     this.database.assertWritable();
 
@@ -335,6 +367,7 @@ export class InstallationRepository {
         this.database.installations,
         this.database.groups,
         this.database.devices,
+        this.database.windTurbines,
         this.database.interfaces,
         this.database.networks,
         this.database.ipAddresses,
@@ -353,6 +386,7 @@ export class InstallationRepository {
         const [
           groupsSnap,
           devicesSnap,
+          turbinesSnap,
           interfacesSnap,
           networksSnap,
           ipsSnap,
@@ -363,6 +397,7 @@ export class InstallationRepository {
         ] = await Promise.all([
           this.database.groups.where('installationId').equals(id).toArray(),
           this.database.devices.where('installationId').equals(id).toArray(),
+          this.database.windTurbines.where('installationId').equals(id).toArray(),
           this.database.interfaces.where('installationId').equals(id).toArray(),
           this.database.networks.where('installationId').equals(id).toArray(),
           this.database.ipAddresses.where('installationId').equals(id).toArray(),
@@ -373,11 +408,12 @@ export class InstallationRepository {
         ]);
 
         deletionUndoManager.push({
-          label: `Instalación «${existing.name}» (${devicesSnap.length} dispositivos)`,
+          label: `Instalación «${existing.name}» (${devicesSnap.length} eq., ${turbinesSnap.length} aeros)`,
           payload: {
             installations: [existing],
             groups: groupsSnap,
             devices: devicesSnap,
+            windTurbines: turbinesSnap,
             interfaces: interfacesSnap,
             networks: networksSnap,
             ipAddresses: ipsSnap,
@@ -390,6 +426,7 @@ export class InstallationRepository {
 
         await this.database.groups.where('installationId').equals(id).delete();
         await this.database.devices.where('installationId').equals(id).delete();
+        await this.database.windTurbines.where('installationId').equals(id).delete();
         await this.database.interfaces.where('installationId').equals(id).delete();
         await this.database.networks.where('installationId').equals(id).delete();
         await this.database.ipAddresses.where('installationId').equals(id).delete();
@@ -406,7 +443,7 @@ export class InstallationRepository {
           operation: 'delete',
           entityType: 'installation',
           entityId: id,
-          summary: `Eliminación completa de la instalación «${existing.name}» y sus registros asociados.`,
+          summary: `Eliminación en cascada de la instalación «${existing.name}».`,
         });
       }
     );

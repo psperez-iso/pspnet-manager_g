@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   AppSettings,
+  CustomDeviceTypeDefinition,
   MigrationHistoryEntry,
   RoleIconMapping,
   SubnetColorRule,
@@ -41,6 +42,9 @@ export class SettingsRepository {
         },
         roleCustomLabels: existing.roleCustomLabels ?? {},
         roleTextColors: existing.roleTextColors ?? {},
+        customDeviceTypes: existing.customDeviceTypes ?? [],
+        clusterBoxColorHex: existing.clusterBoxColorHex ?? '#f59e0b',
+        pdfDefaultTheme: existing.pdfDefaultTheme ?? 'light',
       };
     }
     const result = await initializeDatabase(this.database);
@@ -62,6 +66,9 @@ export class SettingsRepository {
     roleDefaultIcons?: RoleIconMapping;
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
+    customDeviceTypes?: CustomDeviceTypeDefinition[];
+    clusterBoxColorHex?: string;
+    pdfDefaultTheme?: ThemeMode;
   }): Promise<AppSettings> {
     this.database.assertWritable();
     const parsed = updatePreferencesSchema.parse(input);
@@ -105,6 +112,15 @@ export class SettingsRepository {
             : {}),
           ...(parsed.roleTextColors !== undefined
             ? { roleTextColors: parsed.roleTextColors }
+            : {}),
+          ...(parsed.customDeviceTypes !== undefined
+            ? { customDeviceTypes: parsed.customDeviceTypes }
+            : {}),
+          ...(parsed.clusterBoxColorHex !== undefined
+            ? { clusterBoxColorHex: parsed.clusterBoxColorHex }
+            : {}),
+          ...(parsed.pdfDefaultTheme !== undefined
+            ? { pdfDefaultTheme: parsed.pdfDefaultTheme }
             : {}),
           updatedAt: now,
         };

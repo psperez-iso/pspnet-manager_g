@@ -7,7 +7,7 @@ import type {
   NodeLayoutEntry,
 } from '../models/entities';
 
-export function getRoleHierarchyRank(role: DeviceRole): number {
+export function getRoleHierarchyRank(role: DeviceRole | string): number {
   switch (role) {
     case 'vsat_modem':
     case 'router':
@@ -102,8 +102,18 @@ export function computeExpandedGroupEnvelope(params: {
   layouts: Record<string, NodeLayoutEntry>;
   degMap?: Map<string, number>;
   childCountMap?: Map<string, number>;
+  forceTighten?: boolean;
+  compactMode?: boolean;
 }): NodeLayoutEntry | null {
-  const { groupId, devices, layouts, degMap, childCountMap } = params;
+  const {
+    groupId,
+    devices,
+    layouts,
+    degMap,
+    childCountMap,
+    forceTighten = false,
+    compactMode = false,
+  } = params;
   const members = devices.filter(
     (d) =>
       d.groupId === groupId &&
@@ -115,9 +125,10 @@ export function computeExpandedGroupEnvelope(params: {
   const prevGrp = layouts[groupId];
   if (members.length === 0) return prevGrp ?? null;
 
-  const padX = 24;
-  const padTop = 52;
-  const padBottom = 22;
+  // Márgenes holgados bajo la cabecera del armario (76px) y en la base inferior (38px, especialmente para Hyper-V con hijos)
+  const padX = 32;
+  const padTop = 76;
+  const padBottom = 38;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -128,8 +139,10 @@ export function computeExpandedGroupEnvelope(params: {
     const l = layouts[m.id];
     const isSw = m.role === 'switch' && (degMap?.get(m.id) ?? 0) >= 2;
     const kids = childCountMap?.get(m.id) ?? 0;
-    const w = l.width ?? (isSw ? 480 : 245);
-    const h = l.height ?? (isSw ? 86 : 126 + kids * 56);
+    const w = compactMode ? (isSw ? 280 : 68) : l.width ?? (isSw ? 480 : 245);
+    const h = compactMode
+      ? 68
+      : l.height ?? (isSw ? 88 : 144 + kids * 74);
     if (l.x < minX) minX = l.x;
     if (l.y < minY) minY = l.y;
     if (l.x + w > maxX) maxX = l.x + w;
@@ -142,7 +155,7 @@ export function computeExpandedGroupEnvelope(params: {
   const tightBottom = Math.round(maxY + padBottom);
 
   // Si el usuario redimensionó manualmente el armario, respetar su forma/tamaño manual siempre que los miembros quepan dentro
-  if (prevGrp?.manualSize && prevGrp.width && prevGrp.height) {
+  if (!forceTighten && prevGrp?.manualSize && prevGrp.width && prevGrp.height) {
     const curLeft = prevGrp.x;
     const curTop = prevGrp.y;
     const curRight = prevGrp.x + prevGrp.width;
@@ -195,8 +208,8 @@ export function computeDeterministicAutoLayout(params: {
 
   const viewMode: DiagramCabinetViewMode = options.viewMode ?? 'with_cabinets';
   const colSpacing = options.horizontalGap ?? 310;
-  const grpPadX = options.groupPaddingX ?? 24;
-  const grpPadTop = options.groupPaddingY ?? 52;
+  const grpPadX = options.groupPaddingX ?? 32;
+  const grpPadTop = options.groupPaddingY ?? 76;
 
   const visibleDevices = devices.filter((d) => !d.isHidden);
   const devMap = new Map(visibleDevices.map((d) => [d.id, d]));
@@ -261,8 +274,8 @@ export function computeDeterministicAutoLayout(params: {
         prev?.manualSize && prev.height
           ? prev.height
           : isSwBus
-            ? 84
-            : 126 + (childCountMap.get(d.id) ?? 0) * 56;
+            ? 88
+            : 144 + (childCountMap.get(d.id) ?? 0) * 74;
       return { w, h };
     };
 
@@ -528,8 +541,8 @@ export function computeDeterministicAutoLayout(params: {
     const innerH = cluster.bounds.maxY - cluster.bounds.minY;
 
     const prevGrp = existingLayouts[grp.id];
-    const snugW = Math.max(290, innerW + grpPadX * 2);
-    const snugH = Math.max(175, innerH + grpPadTop + 22);
+    const snugW = Math.max(300, innerW + grpPadX * 2);
+    const snugH = Math.max(200, innerH + grpPadTop + 38);
 
     const boxW =
       prevGrp?.manualSize && prevGrp.width
@@ -680,8 +693,16 @@ export function computeSnapAlignAdjustment(params: {
   connections: Connection[];
   currentLayouts: Record<string, NodeLayoutEntry>;
   viewMode: DiagramCabinetViewMode;
+  adjustCabinetsToo?: boolean;
 }): Record<string, NodeLayoutEntry> {
-  const { devices, groups, connections, currentLayouts, viewMode } = params;
+  const {
+    devices,
+    groups,
+    connections,
+    currentLayouts,
+    viewMode,
+    adjustCabinetsToo = true,
+  } = params;
   const next: Record<string, NodeLayoutEntry> = {};
   for (const [k, v] of Object.entries(currentLayouts)) {
     next[k] = { ...v };
@@ -827,8 +848,8 @@ export function computeSnapAlignAdjustment(params: {
     }
   }
 
-  // En vista con armarios, ceñir los armarios a sus miembros respetando tamaños manuales
-  if (viewMode === 'with_cabinets') {
+  // Si el usuario eligió ajustar también los armarios, ceñirlos limpiamente alrededor de sus dispositivos según su posición
+  if (viewMode === 'with_cabinets' && adjustCabinetsToo) {
     for (const grp of groups.filter((g) => !g.hidden && !g.collapsed)) {
       const env = computeExpandedGroupEnvelope({
         groupId: grp.id,
@@ -836,6 +857,7 @@ export function computeSnapAlignAdjustment(params: {
         layouts: next,
         degMap,
         childCountMap,
+        forceTighten: true,
       });
       if (env) {
         next[grp.id] = env;
@@ -850,8 +872,27 @@ function findClosestFreeSlot(
   boxStart: number,
   boxSize: number,
   targetCoord: number,
-  usedSlots: Set<number>
+  usedSlots: Set<number>,
+  preferredRange?: [number, number]
 ): number | null {
+  // 1) Intentar primero dentro del tramo de VLAN correspondiente del Switch si se indicó
+  if (preferredRange) {
+    let bestInZone: number | null = null;
+    let bestZoneDist = Infinity;
+    for (const slot of PERIMETER_SLOTS) {
+      if (slot < preferredRange[0] || slot > preferredRange[1]) continue;
+      if (usedSlots.has(slot)) continue;
+      const coord = boxStart + boxSize * SLOT_RATIOS[slot];
+      const dist = Math.abs(coord - targetCoord);
+      if (dist < bestZoneDist) {
+        bestZoneDist = dist;
+        bestInZone = slot;
+      }
+    }
+    if (bestInZone !== null) return bestInZone;
+  }
+
+  // 2) Si no hay tramo restringido o estaba lleno, elegir la ranura libre más próxima
   let bestSlot: number | null = null;
   let bestDist = Infinity;
   for (const slot of PERIMETER_SLOTS) {
@@ -879,6 +920,8 @@ export function chooseDistributedHandlesForEdges(params: {
     targetId: string;
     fixedSourceHandle?: string;
     fixedTargetHandle?: string;
+    preferredSourceSlotRange?: [number, number];
+    preferredTargetSlotRange?: [number, number];
   }>;
   nodePositions: Map<
     string,
@@ -973,14 +1016,15 @@ export function chooseDistributedHandlesForEdges(params: {
     fallbackSides: PerimeterSide[],
     box: ReturnType<typeof getBox>,
     peerCoordX: number,
-    peerCoordY: number
+    peerCoordY: number,
+    preferredSlotRange?: [number, number]
   ): { handle: string; side: PerimeterSide; slot: number } => {
     const sideOrder = [preferredSide, ...fallbackSides];
     for (const side of sideOrder) {
       const used = getUsed(nodeId, side);
       const freeSlot =
         side === 'top' || side === 'bottom'
-          ? findClosestFreeSlot(box.x, box.w, peerCoordX, used)
+          ? findClosestFreeSlot(box.x, box.w, peerCoordX, used, preferredSlotRange)
           : findClosestFreeSlot(box.y, box.h, peerCoordY, used);
       if (freeSlot !== null) {
         markUsed(nodeId, side, freeSlot);
@@ -1047,7 +1091,8 @@ export function chooseDistributedHandlesForEdges(params: {
         fallbacks,
         sBox,
         tBox.cx,
-        tBox.cy
+        tBox.cy,
+        edge.preferredSourceSlotRange
       );
       sourceHandle = alloc.handle;
       chosenSrcSide = alloc.side;
@@ -1077,7 +1122,8 @@ export function chooseDistributedHandlesForEdges(params: {
         fallbacks,
         tBox,
         srcExitX,
-        srcExitY
+        srcExitY,
+        edge.preferredTargetSlotRange
       );
       targetHandle = allocTgt.handle;
     }

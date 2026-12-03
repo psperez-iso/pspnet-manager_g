@@ -14,6 +14,7 @@ import {
   Layers,
   Pencil,
   Shield,
+  Trash2,
 } from 'lucide-react';
 import {
   GROUP_TYPE_LABELS,
@@ -21,7 +22,10 @@ import {
   type DeviceRole,
   type GroupType,
 } from '../../domain/models/catalogs';
-import type { RoleIconMapping } from '../../domain/models/entities';
+import type {
+  CustomDeviceTypeDefinition,
+  RoleIconMapping,
+} from '../../domain/models/entities';
 import { PERIMETER_SLOTS } from '../../domain/topology/topologyEngine';
 import {
   DeviceIconBadge,
@@ -39,7 +43,7 @@ export interface PortHandleItem {
 export interface EmbeddedChildDeviceItem {
   deviceId: string;
   name: string;
-  role: DeviceRole;
+  role: DeviceRole | string;
   iconOverride?: string;
   textColor?: string;
   hasLeftCable?: boolean;
@@ -52,23 +56,35 @@ export interface EmbeddedChildDeviceItem {
   }>;
 }
 
+export interface SwitchVlanZoneVisual {
+  zoneKey: string;
+  vlanTitle: string;
+  switchIpDisplay?: string;
+  colorHex: string;
+}
+
 export interface DeviceNodeData extends Record<string, unknown> {
   deviceId: string;
   name: string;
-  role: DeviceRole;
+  role: DeviceRole | string;
   vendor: string;
   iconOverride?: string;
   textColor?: string;
   roleDefaultIcons?: RoleIconMapping;
   roleCustomLabels?: Record<string, string>;
+  customDeviceTypes?: CustomDeviceTypeDefinition[];
+  clusterBoxColorHex?: string;
   groupName?: string;
   natFirewallName?: string;
   isVirtual: boolean;
   isSwitchBus: boolean;
+  switchVlanZones?: SwitchVlanZoneVisual[];
   isClusterBox?: boolean;
   clusteredCount?: number;
   customWidth?: number;
   editMode: boolean;
+  showDeviceNames: boolean;
+  showDeviceIps: boolean;
   showTechnicalIds: boolean;
   duplicateNameCount: number;
   ipLines: Array<{
@@ -88,6 +104,7 @@ export interface DeviceNodeData extends Record<string, unknown> {
   onSelectIps?: (deviceId: string) => void;
   onOpenClusterDetail?: (deviceId: string) => void;
   onHideFromDiagram?: (deviceId: string) => void;
+  onDeleteFromDiagram?: (deviceId: string) => void;
   onResizeEnd?: (
     entityId: string,
     kind: 'device' | 'group' | 'bus',
@@ -233,12 +250,187 @@ function getPortPillSummaryClasses(st: ConnectionValidationState): string {
 export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected }) => {
   const d = data as DeviceNodeData;
 
-  const visibleIps = d.ipLines.filter((ip) => d.showNatIps || !ip.isNat);
-  const topAccentColor = visibleIps[0]?.colorHex ?? '#10b981';
-  const roleLabel = getRoleDisplayLabel(d.role, d.roleCustomLabels);
+  const visibleIps = d.showDeviceIps
+    ? d.ipLines.filter((ip) => d.showNatIps || !ip.isNat)
+    : [];
+  const allIpsForColor = d.ipLines.filter((ip) => d.showNatIps || !ip.isNat);
+  const topAccentColor = allIpsForColor[0]?.colorHex ?? '#10b981';
+  const roleLabel = getRoleDisplayLabel(
+    d.role,
+    d.roleCustomLabels,
+    d.customDeviceTypes
+  );
+  const pureIconOnlyMode = !d.showDeviceNames && !d.showDeviceIps;
 
-  // MODO 1: BARRA SWITCH HORIZONTAL
+  // MODO PURO ICONO («SIMPLE» SIN NOMBRE NI IPs): solo icono nítido y líneas (salvo barra Switch multi-VLAN que conserva sus colores)
+  if (pureIconOnlyMode && !d.isSwitchBus) {
+    const badgeAccent = d.isClusterBox
+      ? d.clusterBoxColorHex || '#f59e0b'
+      : d.textColor || topAccentColor;
+
+    return (
+      <div
+        onClick={(e) => {
+          if (d.isClusterBox) {
+            e.stopPropagation();
+            d.onOpenClusterDetail?.(d.deviceId);
+          }
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (d.editMode) d.onSelectEdit?.(d.deviceId);
+        }}
+        style={{ borderColor: badgeAccent }}
+        className={`group relative flex h-16 w-16 items-center justify-center rounded-2xl border-2 bg-white shadow-md transition dark:bg-[#131d27] ${
+          selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
+        }`}
+      >
+        {renderPerimeterHandles(d.editMode)}
+        <DeviceIconBadge
+          role={d.role}
+          iconOverride={d.iconOverride}
+          roleDefaultIcons={d.roleDefaultIcons}
+          customDeviceTypes={d.customDeviceTypes}
+          accentColor={badgeAccent}
+        />
+        {d.editMode && selected && d.onDeleteFromDiagram && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              d.onDeleteFromDiagram?.(d.deviceId);
+            }}
+            title="Eliminar dispositivo"
+            className="nodrag absolute -top-2.5 -right-2.5 rounded-full bg-red-600 p-1 text-white shadow"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // MODO 1: BARRA SWITCH HORIZONTAL (CON SOPORTE MULTI-VLAN BICOLOR / MULTICOLOR!)
   if (d.isSwitchBus) {
+    const multiZones =
+      d.switchVlanZones && d.switchVlanZones.length >= 2
+        ? d.switchVlanZones
+        : null;
+
+    if (multiZones) {
+      return (
+        <div
+          style={{
+            width: d.customWidth ? `${d.customWidth}px` : '560px',
+            minWidth: '360px',
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            if (d.editMode) d.onSelectEdit?.(d.deviceId);
+          }}
+          className={`group relative h-full overflow-visible rounded-2xl bg-white shadow-md transition dark:bg-[#111921] ${
+            selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
+          }`}
+        >
+          <NodeResizer
+            isVisible={Boolean(d.editMode && selected)}
+            minWidth={360}
+            minHeight={64}
+            lineClassName="!border-emerald-500"
+            handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-emerald-500"
+            onResizeEnd={(_evt, params) => {
+              d.onResizeEnd?.(d.deviceId, 'device', params.width, params.height);
+            }}
+          />
+
+          {renderPerimeterHandles(d.editMode)}
+
+          {/* Barra dividida por tramos coloreados según cada VLAN configurada en el Switch (ej. VLAN ENEL verde a la izq. | VLAN ISOTROL naranja a la dcha.) */}
+          <div className="flex h-full w-full items-stretch overflow-hidden rounded-2xl">
+            {multiZones.map((zone, zIdx) => (
+              <div
+                key={zone.zoneKey}
+                style={{
+                  borderColor: zone.colorHex,
+                  backgroundColor: `${zone.colorHex}1C`,
+                }}
+                className={`flex flex-1 flex-col justify-center border-2 px-3.5 py-2 ${
+                  zIdx === 0
+                    ? 'rounded-l-2xl border-r'
+                    : zIdx === multiZones.length - 1
+                      ? 'rounded-r-2xl border-l'
+                      : 'border-x'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {zIdx === 0 && (
+                      <DeviceIconBadge
+                        role={d.role}
+                        iconOverride={d.iconOverride}
+                        roleDefaultIcons={d.roleDefaultIcons}
+                        customDeviceTypes={d.customDeviceTypes}
+                        accentColor={zone.colorHex}
+                        size="sm"
+                      />
+                    )}
+                    {d.showDeviceNames && (
+                      <span className="text-[11px] font-extrabold tracking-wide text-slate-900 dark:text-white">
+                        {d.name}{' '}
+                        {d.showVlans && (
+                          <span style={{ color: zone.colorHex }}>
+                            · {zone.vlanTitle}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {d.showDeviceIps && zone.switchIpDisplay && (
+                  <span className="mt-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:text-slate-200">
+                    {zone.switchIpDisplay}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {d.editMode && (
+            <div className="nodrag absolute -top-3 right-2 flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] shadow dark:border-slate-700 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => d.onSelectEdit?.(d.deviceId)}
+                className="font-semibold text-slate-700 hover:underline dark:text-slate-200"
+              >
+                Ficha
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => d.onSelectIps?.(d.deviceId)}
+                className="font-semibold text-sky-600 hover:underline dark:text-sky-400"
+              >
+                VLANs/IPs
+              </button>
+              {selected && d.onDeleteFromDiagram && (
+                <>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={() => d.onDeleteFromDiagram?.(d.deviceId)}
+                    className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                  >
+                    Borrar
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
     const nonConfirmedPorts = d.portHandles.filter(
       (p) => p.validationState !== 'confirmed'
     );
@@ -262,7 +454,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         <NodeResizer
           isVisible={Boolean(d.editMode && selected)}
           minWidth={300}
-          minHeight={68}
+          minHeight={64}
           lineClassName="!border-emerald-500"
           handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-emerald-500"
           onResizeEnd={(_evt, params) => {
@@ -278,36 +470,36 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
               role={d.role}
               iconOverride={d.iconOverride}
               roleDefaultIcons={d.roleDefaultIcons}
+              customDeviceTypes={d.customDeviceTypes}
               accentColor={d.textColor || topAccentColor}
             />
             <div>
-              <div className="flex items-center gap-1.5">
-                <span
-                  style={d.textColor ? { color: d.textColor } : undefined}
-                  className="text-xs font-extrabold tracking-wide text-slate-900 dark:text-white"
-                >
-                  {d.name}
-                </span>
-                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 uppercase dark:text-emerald-300">
-                  Barra Switch
-                </span>
-                {d.showTechnicalIds && (
-                  <span className="font-mono text-[9px] text-slate-500">
-                    #{d.deviceId.slice(0, 6)}
+              {d.showDeviceNames && (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    style={d.textColor ? { color: d.textColor } : undefined}
+                    className="text-xs font-extrabold tracking-wide text-slate-900 dark:text-white"
+                  >
+                    {d.name}
                   </span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-700 dark:text-slate-200">
-                {visibleIps.map((ip) => (
-                  <span key={ip.id} className="inline-flex items-center gap-1">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: ip.colorHex }}
-                    />
-                    {ip.display}
+                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 uppercase dark:text-emerald-300">
+                    Barra Switch
                   </span>
-                ))}
-              </div>
+                </div>
+              )}
+              {visibleIps.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-700 dark:text-slate-200">
+                  {visibleIps.map((ip) => (
+                    <span key={ip.id} className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: ip.colorHex }}
+                      />
+                      {ip.display}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -316,7 +508,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
               <button
                 type="button"
                 onClick={() => d.onSelectEdit?.(d.deviceId)}
-                className="rounded border border-slate-300 bg-white/80 px-2 py-0.5 font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                className="rounded border border-slate-300 bg-white/80 px-2 py-0.5 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 Ficha
               </button>
@@ -325,13 +517,23 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                 onClick={() => d.onSelectIps?.(d.deviceId)}
                 className="rounded border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-semibold text-sky-800 dark:text-sky-300"
               >
-                IPs / Bocas
+                IPs
               </button>
+              {selected && d.onDeleteFromDiagram && (
+                <button
+                  type="button"
+                  onClick={() => d.onDeleteFromDiagram?.(d.deviceId)}
+                  title="Eliminar Switch"
+                  className="rounded border border-red-500/40 bg-red-500/10 p-1 text-red-600 dark:text-red-400"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
             </div>
           )}
         </div>
 
-        {nonConfirmedPorts.length > 0 && (
+        {d.showInterfaces && nonConfirmedPorts.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1">
             {nonConfirmedPorts.map((p) => (
               <span
@@ -347,16 +549,21 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
     );
   }
 
-  // MODO 2: CUADRO CONTRAÍDO PARA SERIES MASIVAS (ej. 20 Trackers en 1 cuadro con ventana emergente)
+  // MODO 2: CUADRO CONTRAÍDO CON COLOR EDITABLE DESDE ADMINISTRACIÓN (`clusterBoxColorHex`)
   if (d.isClusterBox || (d.clusteredCount && d.clusteredCount > 0)) {
     const count = d.clusteredCount ?? 0;
+    const clusterColor = d.clusterBoxColorHex || '#f59e0b';
+
     return (
       <div
+        style={{
+          borderColor: `${clusterColor}B0`,
+        }}
         onClick={(e) => {
           e.stopPropagation();
           d.onOpenClusterDetail?.(d.deviceId);
         }}
-        className={`group relative min-w-[235px] max-w-[285px] cursor-pointer rounded-2xl border-2 border-amber-500/60 bg-white px-3.5 py-3 shadow-lg transition hover:border-amber-400 dark:bg-[#161f29] ${
+        className={`group relative min-w-[235px] max-w-[285px] cursor-pointer rounded-2xl border-2 bg-white px-3.5 py-3 shadow-lg transition dark:bg-[#161f29] ${
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
@@ -368,32 +575,55 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
               role={d.role}
               iconOverride={d.iconOverride}
               roleDefaultIcons={d.roleDefaultIcons}
-              accentColor={d.textColor || '#f59e0b'}
+              customDeviceTypes={d.customDeviceTypes}
+              accentColor={d.textColor || clusterColor}
             />
             <div>
+              {d.showDeviceNames && (
+                <span
+                  style={d.textColor ? { color: d.textColor } : undefined}
+                  className="block text-xs font-extrabold text-slate-900 dark:text-white"
+                >
+                  {d.name}
+                </span>
+              )}
               <span
-                style={d.textColor ? { color: d.textColor } : undefined}
-                className="block text-xs font-extrabold text-slate-900 dark:text-white"
+                style={{ color: clusterColor }}
+                className="block text-[10px] font-semibold"
               >
-                {d.name}
-              </span>
-              <span className="block text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                 Conjunto contraído · {count} dispositivos
               </span>
             </div>
           </div>
-          <Layers className="h-4 w-4 shrink-0 text-amber-500" />
+          <Layers className="h-4 w-4 shrink-0" style={{ color: clusterColor }} />
         </div>
 
-        <div className="nodrag mt-2.5 flex items-center justify-between rounded-lg bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-          <span>1 línea troncal resumida</span>
-          <span className="underline">Ver {count} equipos ↗</span>
+        <div
+          style={{
+            backgroundColor: `${clusterColor}1A`,
+            color: clusterColor,
+          }}
+          className="nodrag mt-2.5 flex items-center justify-between rounded-lg px-2.5 py-1 text-[10px] font-bold"
+        >
+          <span>Ver {count} equipos ↗</span>
+          {d.editMode && selected && d.onDeleteFromDiagram && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onDeleteFromDiagram?.(d.deviceId);
+              }}
+              className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] text-white"
+            >
+              Eliminar
+            </button>
+          )}
         </div>
       </div>
     );
   }
 
-  // MODO 3: DISPOSITIVO ESTÁNDAR + TARJETAS INTEGRADAS (iRMC CON TRAZO PROFUNDO HASTA SU SUB-CAJA)
+  // MODO 3: DISPOSITIVO ESTÁNDAR + TARJETAS INTEGRADAS + BOTÓN ELIMINAR EN MODO EDICIÓN
   const nonConfirmedPorts = d.portHandles.filter(
     (p) => p.validationState !== 'confirmed'
   );
@@ -423,33 +653,31 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             role={d.role}
             iconOverride={d.iconOverride}
             roleDefaultIcons={d.roleDefaultIcons}
+            customDeviceTypes={d.customDeviceTypes}
             accentColor={d.textColor || topAccentColor}
           />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1">
-              <span
-                title={d.name}
-                style={d.textColor ? { color: d.textColor } : undefined}
-                className="truncate text-xs font-bold text-slate-900 dark:text-white"
-              >
-                {d.name}
+          {d.showDeviceNames && (
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <span
+                  title={d.name}
+                  style={d.textColor ? { color: d.textColor } : undefined}
+                  className="truncate text-xs font-bold text-slate-900 dark:text-white"
+                >
+                  {d.name}
+                </span>
+                {d.duplicateNameCount > 1 && (
+                  <span className="rounded bg-sky-500/15 px-1 text-[9px] font-semibold text-sky-700 dark:text-sky-300">
+                    ×{d.duplicateNameCount}
+                  </span>
+                )}
+              </div>
+              <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
+                {roleLabel}
+                {d.vendor ? ` · ${d.vendor}` : ''}
               </span>
-              {d.duplicateNameCount > 1 && (
-                <span className="rounded bg-sky-500/15 px-1 text-[9px] font-semibold text-sky-700 dark:text-sky-300">
-                  ×{d.duplicateNameCount}
-                </span>
-              )}
-              {d.showTechnicalIds && (
-                <span className="font-mono text-[9px] text-slate-400">
-                  #{d.deviceId.slice(0, 4)}
-                </span>
-              )}
             </div>
-            <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
-              {roleLabel}
-              {d.vendor ? ` · ${d.vendor}` : ''}
-            </span>
-          </div>
+          )}
         </div>
 
         {d.editMode && (
@@ -467,7 +695,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         )}
       </div>
 
-      {d.natFirewallName && (
+      {d.showDeviceNames && d.natFirewallName && (
         <div className="mt-1 inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-800 dark:text-sky-300">
           <Shield className="h-2.5 w-2.5" />
           <span>NAT vía {d.natFirewallName}</span>
@@ -498,7 +726,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
       )}
 
-      {nonConfirmedPorts.length > 0 && (
+      {d.showInterfaces && nonConfirmedPorts.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {nonConfirmedPorts.map((p) => (
             <span
@@ -511,19 +739,22 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
       )}
 
-      {/* SUB-MÓDULOS INTEGRADOS CON PUENTE DE ENTRADA PROFUNDA PARA QUE EL CABLE TOQUE EL CUADRO DE iRMC */}
+      {/* SUB-MÓDULOS INTEGRADOS */}
       {d.embeddedChildren.length > 0 && (
         <div className="nodrag mt-2 space-y-1.5 rounded-lg border border-purple-500/30 bg-purple-500/[0.06] p-2">
-          <span className="block text-[9px] font-bold tracking-wider text-purple-800 uppercase dark:text-purple-300">
-            Módulos / Tarjetas integradas ({d.embeddedChildren.length})
-          </span>
+          {d.showDeviceNames && (
+            <span className="block text-[9px] font-bold tracking-wider text-purple-800 uppercase dark:text-purple-300">
+              Módulos integrados ({d.embeddedChildren.length})
+            </span>
+          )}
           {d.embeddedChildren.map((child) => {
-            const childIps = child.ipLines.filter(
-              (ip) => d.showNatIps || !ip.isNat
-            );
+            const childIps = d.showDeviceIps
+              ? child.ipLines.filter((ip) => d.showNatIps || !ip.isNat)
+              : [];
             const childRoleLbl = getRoleDisplayLabel(
               child.role,
-              d.roleCustomLabels
+              d.roleCustomLabels,
+              d.customDeviceTypes
             );
 
             return (
@@ -531,7 +762,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                 key={child.deviceId}
                 className="relative rounded-md border border-slate-300 bg-white/95 px-2 py-1.5 text-[10px] dark:border-slate-600 dark:bg-slate-900/95"
               >
-                {/* Trazo visual profundo desde el borde exterior de Hyper-V hasta tocar la propia sub-tarjeta iRMC! */}
                 {child.hasLeftCable && (
                   <span
                     aria-hidden="true"
@@ -545,7 +775,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                   />
                 )}
 
-                {/* Handles situados exactamente en el borde exterior de Hyper-V pero alineados con el centro de iRMC y unidos por el puente verde de arriba */}
                 <Handle
                   type="target"
                   position={Position.Left}
@@ -581,22 +810,25 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                       role={child.role}
                       iconOverride={child.iconOverride}
                       roleDefaultIcons={d.roleDefaultIcons}
+                      customDeviceTypes={d.customDeviceTypes}
                       accentColor={child.textColor || '#10b981'}
                       size="sm"
                     />
-                    <div className="min-w-0">
-                      <span
-                        style={
-                          child.textColor ? { color: child.textColor } : undefined
-                        }
-                        className="block truncate font-bold text-slate-900 dark:text-white"
-                      >
-                        {child.name}
-                      </span>
-                      <span className="block truncate text-[9px] text-slate-500">
-                        {childRoleLbl}
-                      </span>
-                    </div>
+                    {d.showDeviceNames && (
+                      <div className="min-w-0">
+                        <span
+                          style={
+                            child.textColor ? { color: child.textColor } : undefined
+                          }
+                          className="block truncate font-bold text-slate-900 dark:text-white"
+                        >
+                          {child.name}
+                        </span>
+                        <span className="block truncate text-[9px] text-slate-500">
+                          {childRoleLbl}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   {d.editMode && (
                     <div className="flex items-center gap-1">
@@ -607,7 +839,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                           d.onSelectIps?.(child.deviceId);
                         }}
                         className="rounded bg-sky-500/15 px-1 text-[9px] font-semibold text-sky-700 dark:text-sky-300"
-                        title={`IPs y bocas de ${child.name}`}
                       >
                         IPs
                       </button>
@@ -618,7 +849,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                           d.onSelectEdit?.(child.deviceId);
                         }}
                         className="rounded p-0.5 text-slate-500 hover:text-emerald-600"
-                        title={`Editar ${child.name}`}
                       >
                         <Pencil className="h-2.5 w-2.5" />
                       </button>
@@ -644,6 +874,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
       )}
 
+      {/* Barra inferior al seleccionar el nodo en Modo Edición: incluye Editar, Puertos/IPs y ELIMINAR dispositivo */}
       {d.editMode && selected && (
         <div className="nodrag mt-2 flex items-center justify-between gap-1 border-t border-slate-200 pt-1.5 text-[10px] dark:border-slate-800">
           <button
@@ -651,7 +882,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             onClick={() => d.onSelectEdit?.(d.deviceId)}
             className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
           >
-            Editar ficha / cables
+            Ficha
           </button>
           <button
             type="button"
@@ -660,6 +891,19 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           >
             Puertos / IPs
           </button>
+          {d.onDeleteFromDiagram && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onDeleteFromDiagram?.(d.deviceId);
+              }}
+              className="inline-flex items-center gap-0.5 font-semibold text-red-600 hover:underline dark:text-red-400"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Eliminar</span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -683,7 +927,7 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
         <NodeResizer
           isVisible={Boolean(selected)}
           minWidth={260}
-          minHeight={150}
+          minHeight={160}
           lineClassName="!border-purple-500"
           handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-purple-500"
           onResizeEnd={(_evt, params) => {

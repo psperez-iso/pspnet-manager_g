@@ -48,6 +48,15 @@ export class DiagramRepository {
         viewMode: primary.viewMode ?? 'with_cabinets',
         autoAdjustRouting: primary.autoAdjustRouting ?? true,
         nodeLayoutsNoCabinets: primary.nodeLayoutsNoCabinets ?? {},
+        layerFlags: {
+          ...primary.layerFlags,
+          simpleMode: primary.layerFlags.simpleMode ?? false,
+          showDeviceNames: primary.layerFlags.showDeviceNames ?? true,
+          showDeviceIps: primary.layerFlags.showDeviceIps ?? true,
+          showLineLabels: primary.layerFlags.showLineLabels ?? true,
+          showUnconnectedDevices:
+            primary.layerFlags.showUnconnectedDevices ?? true,
+        },
       };
     }
 
@@ -79,6 +88,10 @@ export class DiagramRepository {
         columns: [...DEFAULT_AUX_TABLE_COLUMNS],
       },
       layerFlags: {
+        simpleMode: false,
+        showDeviceNames: true,
+        showDeviceIps: true,
+        showLineLabels: true,
         showVlans: true,
         showInterfaces: true,
         showSuggestedLinks: true,
@@ -636,7 +649,8 @@ export class DiagramRepository {
    */
   async runSnapAlignAdjustment(
     diagramId: string,
-    targetViewMode?: DiagramCabinetViewMode
+    targetViewMode?: DiagramCabinetViewMode,
+    adjustCabinetsToo = true
   ): Promise<Diagram> {
     this.database.assertWritable();
     let updated!: Diagram;
@@ -675,6 +689,7 @@ export class DiagramRepository {
           connections,
           currentLayouts: currentMap,
           viewMode: mode,
+          adjustCabinetsToo,
         });
 
         await markPendingReviewIfValidated(

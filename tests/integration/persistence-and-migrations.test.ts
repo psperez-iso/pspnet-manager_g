@@ -65,8 +65,9 @@ describe('IndexedDB, migración inicial v1 y persistencia entre sesiones', () =>
     expect(metrics.totalDiagrams).toBe(1);
 
     const migrations = await settingsRepo2.getMigrationHistory();
-    expect(migrations).toHaveLength(1);
+    expect(migrations).toHaveLength(2);
     expect(migrations[0].version).toBe(1);
+    expect(migrations[1].version).toBe(2);
 
     dbSession2.close();
     await dbSession2.delete();

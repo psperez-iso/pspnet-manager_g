@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  FolderOpen,
   RefreshCw,
   Settings,
   Upload,
@@ -27,12 +28,15 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     synced: true,
     reason: 'synced_with_last_export',
     message: 'Comprobando estado de sincronización…',
+    discrepancyLines: [],
+    availableFolderFiles: [],
   });
+  const [selectedFolderFileName, setSelectedFolderFileName] =
+    useState<string>('');
   const [checking, setChecking] = useState(false);
   const [showDetailsPopover, setShowDetailsPopover] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Escuchar en vivo el conteo de changeLogs para actualizar al instante Verde/Rojo cuando el usuario edite algo
   const changeLogsCount = useLiveQuery(() => db.changeLogs.count(), [], 0);
 
   const runCheck = useCallback(async (interactive = false) => {
@@ -40,15 +44,19 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     try {
       const res = await evaluateGlobalSyncHealth(interactive);
       setHealth(res);
+      if (res.availableFolderFiles.length > 0) {
+        // Preseleccionar por defecto el JSON más reciente (índice 0)
+        setSelectedFolderFileName(res.availableFolderFiles[0].fileName);
+      }
       if (interactive) {
-        setShowDetailsPopover(true);
-      } else if (!res.synced && res.reason === 'newer_json_in_folder') {
         setShowDetailsPopover(true);
       }
     } catch (err) {
       setHealth({
         synced: false,
         reason: 'never_exported',
+        discrepancyLines: [],
+        availableFolderFiles: [],
         message:
           err instanceof Error
             ? err.message
@@ -59,12 +67,10 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     }
   }, []);
 
-  // 1) Revisión automática al abrir el navegador/app y cuando cambien logs o lastBackupAt
   useEffect(() => {
     void runCheck(false);
   }, [runCheck, changeLogsCount, settings?.lastBackupAt]);
 
-  // 2) Revisión periódica automática cada X minutos si está habilitada en Administración
   useEffect(() => {
     const enabled = settings?.autoSyncCheckEnabled ?? true;
     const intervalMin = Math.max(1, settings?.autoSyncIntervalMinutes ?? 5);
@@ -77,20 +83,21 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     return () => window.clearInterval(timerId);
   }, [runCheck, settings?.autoSyncCheckEnabled, settings?.autoSyncIntervalMinutes]);
 
-  const handleImportDetectedNewestJson = async () => {
-    if (!health.newerFileComparison) return;
-    await storageMaintenanceRepository.importFullSnapshot(
-      health.newerFileComparison.rawJsonText
-    );
+  const handleImportSelectedFolderJson = async () => {
+    const chosen =
+      health.availableFolderFiles.find(
+        (f) => f.fileName === selectedFolderFileName
+      ) ?? health.availableFolderFiles[0];
+    if (!chosen) return;
+
+    await storageMaintenanceRepository.importFullSnapshot(chosen.rawText);
     await refreshSettings();
-    setNotice(
-      `Importado correctamente «${health.newerFileComparison.fileName}».`
-    );
+    setNotice(`Sincronizado en verde con «${chosen.fileName}».`);
     setShowDetailsPopover(false);
     await runCheck(false);
   };
 
-  const handleManualPickJsonToSync = async (
+  const handleManualPickJsonFromOtherDir = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
@@ -100,7 +107,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       const cmp = await compareSnapshotJsonWithLocalDb(file.name, text);
       await storageMaintenanceRepository.importFullSnapshot(cmp.rawJsonText);
       await refreshSettings();
-      setNotice(`Aplicación sincronizada con «${file.name}».`);
+      setNotice(`Sincronizado en verde con «${file.name}».`);
       setShowDetailsPopover(false);
       await runCheck(false);
     } catch (err) {
@@ -116,7 +123,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     try {
       const saved = await exportSnapshotDirectlyToLinkedFolder();
       await refreshSettings();
-      setNotice(`Guardado «${saved}» en carpeta vinculada.`);
+      setNotice(`Guardado «${saved}» y sincronizado.`);
       setShowDetailsPopover(false);
       await runCheck(false);
     } catch (err) {
@@ -134,7 +141,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </span>
       )}
 
-      {/* BOTÓN DE SINCRONIZACIÓN: VERDE SI ESTÁ SINCRONIZADO, ROJO SI NO LO ESTÁ */}
       <button
         type="button"
         onClick={() => void runCheck(true)}
@@ -155,21 +161,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         <span>Sincronización</span>
       </button>
 
-      {/* Acción rápida directa al lado si hay un JSON más actual detectado */}
-      {!health.synced && health.newerFileComparison && !readOnly && (
-        <button
-          type="button"
-          onClick={() => void handleImportDetectedNewestJson()}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/50 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-500/25 dark:text-red-200"
-        >
-          <Upload className="h-3.5 w-3.5" />
-          <span>Importar JSON más actual</span>
-        </button>
-      )}
-
-      {/* Desplegable de detalle al pulsar «Sincronización» */}
       {showDetailsPopover && (
-        <div className="absolute top-10 right-0 z-50 w-80 rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-slate-700 dark:bg-[#131d27]">
+        <div className="absolute top-10 right-0 z-50 w-96 max-w-[92vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-slate-700 dark:bg-[#131d27]">
           <div className="flex items-start justify-between gap-2">
             <span
               className={`font-bold ${
@@ -178,7 +171,9 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                   : 'text-red-600 dark:text-red-400'
               }`}
             >
-              {health.synced ? 'App sincronizada y al día' : 'App no sincronizada'}
+              {health.synced
+                ? 'Sincronizado (0 discrepancias)'
+                : 'No sincronizado — Motivo y discrepancias'}
             </span>
             <button
               type="button"
@@ -189,51 +184,73 @@ export const GlobalSyncHeaderBar: React.FC = () => {
             </button>
           </div>
 
-          <p className="mt-1.5 leading-relaxed text-slate-600 dark:text-slate-300">
+          <p className="mt-1.5 leading-relaxed font-medium text-slate-700 dark:text-slate-200">
             {health.message}
           </p>
 
-          {health.newerFileComparison && (
-            <p className="mt-1 font-mono text-[11px] text-slate-500">
-              Fecha JSON: {formatDateTimeEs(health.newerFileComparison.fileExportedAt)}
-            </p>
+          {/* Desglose exacto del motivo y diferencias entre dispositivos, IPs, esquemas, aerogeneradores... */}
+          {health.discrepancyLines.length > 0 && (
+            <ul className="mt-2 space-y-1 rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-800 dark:text-red-200">
+              {health.discrepancyLines.map((line, idx) => (
+                <li key={idx}>{line}</li>
+              ))}
+            </ul>
           )}
 
-          <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-            {health.newerFileComparison && !readOnly && (
+          <div className="mt-3 flex flex-col gap-2.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+            {/* Desplegable con los JSON disponibles en la carpeta prefijada (el más reciente marcado por defecto!) */}
+            {health.availableFolderFiles.length > 0 && !readOnly && (
+              <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+                <label
+                  htmlFor="sync-folder-json-select"
+                  className="block text-[11px] font-bold text-slate-700 dark:text-slate-300"
+                >
+                  JSON disponibles en carpeta «{health.folderName}»:
+                </label>
+                <select
+                  id="sync-folder-json-select"
+                  value={selectedFolderFileName}
+                  onChange={(e) => setSelectedFolderFileName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                >
+                  {health.availableFolderFiles.map((f, idx) => (
+                    <option key={f.fileName} value={f.fileName}>
+                      {idx === 0 ? '★ [Más reciente] ' : ''}
+                      {f.fileName} ({formatDateTimeEs(f.exportedAt)})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void handleImportSelectedFolderJson()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Importar JSON seleccionado</span>
+                </button>
+              </div>
+            )}
+
+            {health.folderName && !health.synced && !readOnly && (
               <button
                 type="button"
-                onClick={() => void handleImportDetectedNewestJson()}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 font-bold text-slate-950 hover:bg-emerald-400"
+                onClick={() => void handleSaveToFolderNow()}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-bold text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300"
               >
-                <Upload className="h-3.5 w-3.5" />
-                <span>
-                  Importar «{health.newerFileComparison.fileName}»
-                </span>
+                <Download className="h-3.5 w-3.5" />
+                <span>Guardar estado actual en «{health.folderName}»</span>
               </button>
             )}
 
-            {health.folderName &&
-              health.reason === 'unexported_local_changes' &&
-              !readOnly && (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveToFolderNow()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 font-bold text-slate-950 hover:bg-emerald-400"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Guardar cambios actuales en carpeta</span>
-                </button>
-              )}
-
-            {!health.synced && !readOnly && (
-              <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                <Upload className="h-3.5 w-3.5" />
-                <span>Seleccionar e importar JSON más actual…</span>
+            {/* Opción para buscar manualmente en cualquier otro directorio del PC */}
+            {!readOnly && (
+              <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+                <FolderOpen className="h-3.5 w-3.5 text-sky-500" />
+                <span>Buscar JSON en otro directorio manualmente…</span>
                 <input
                   type="file"
                   accept=".json,application/json"
-                  onChange={(e) => void handleManualPickJsonToSync(e)}
+                  onChange={(e) => void handleManualPickJsonFromOtherDir(e)}
                   className="hidden"
                 />
               </label>
@@ -245,7 +262,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
             >
               <Settings className="h-3 w-3" />
-              <span>Configurar sincronización automática en Administración</span>
+              <span>Configurar carpeta de backups en Administración</span>
             </Link>
           </div>
         </div>

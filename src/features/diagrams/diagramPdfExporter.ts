@@ -12,7 +12,7 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
   viewModeLabel: string;
   visibleDevicesCount: number;
   visibleLinksCount: number;
-  theme: 'dark' | 'light';
+  pdfTheme: 'dark' | 'light';
 }): Promise<void> {
   const {
     canvasContainerEl,
@@ -20,29 +20,50 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
     viewModeLabel,
     visibleDevicesCount,
     visibleLinksCount,
-    theme,
+    pdfTheme,
   } = params;
 
-  const bgColor = theme === 'dark' ? '#090e13' : '#f8fafc';
+  const htmlRoot = document.documentElement;
+  const wasHtmlDark = htmlRoot.classList.contains('dark');
 
-  const dataUrl = await toPng(canvasContainerEl, {
-    cacheBust: false,
-    pixelRatio: 2,
-    backgroundColor: bgColor,
-    filter: (node) => {
-      if (!(node instanceof HTMLElement)) return true;
-      // Excluir controles flotantes de zoom y minimapa para que el PDF salga limpio como plano técnico
-      if (
-        node.classList.contains('react-flow__controls') ||
-        node.classList.contains('react-flow__minimap')
-      ) {
-        return false;
-      }
-      return true;
-    },
-  });
+  // Aplicar temporalmente la clase de tema elegida para el PDF (por defecto Modo Claro profesional limpio, sin fondo negro!)
+  if (pdfTheme === 'light' && wasHtmlDark) {
+    htmlRoot.classList.remove('dark');
+  } else if (pdfTheme === 'dark' && !wasHtmlDark) {
+    htmlRoot.classList.add('dark');
+  }
 
-  // Crear PDF A4 Horizontal (297 mm x 210 mm) en una ÚNICA página
+  let dataUrl: string;
+  try {
+    // Breve espera para que las tarjetas Tailwind actualicen colores al tema del PDF
+    await new Promise((r) => setTimeout(r, 90));
+
+    const bgColor = pdfTheme === 'light' ? '#ffffff' : '#0b1219';
+
+    dataUrl = await toPng(canvasContainerEl, {
+      cacheBust: false,
+      pixelRatio: 2,
+      backgroundColor: bgColor,
+      filter: (node) => {
+        if (!(node instanceof HTMLElement)) return true;
+        if (
+          node.classList.contains('react-flow__controls') ||
+          node.classList.contains('react-flow__minimap')
+        ) {
+          return false;
+        }
+        return true;
+      },
+    });
+  } finally {
+    // Restaurar exactamente el tema visual activo del usuario en la aplicación
+    if (wasHtmlDark && !htmlRoot.classList.contains('dark')) {
+      htmlRoot.classList.add('dark');
+    } else if (!wasHtmlDark && htmlRoot.classList.contains('dark')) {
+      htmlRoot.classList.remove('dark');
+    }
+  }
+
   const pdf = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -56,22 +77,50 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
   const availW = pageW - margin * 2;
   const availH = pageH - margin * 2 - headerH - 3;
 
-  // Cabecera / Cajetín superior profesional
-  pdf.setFillColor(15, 23, 42);
-  pdf.roundedRect(margin, margin, availW, headerH, 2, 2, 'F');
+  if (pdfTheme === 'light') {
+    // Cajetín técnico limpio y profesional sobre fondo claro
+    pdf.setFillColor(241, 245, 249);
+    pdf.setDrawColor(148, 163, 184);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(margin, margin, availW, headerH, 2, 2, 'FD');
 
-  pdf.setTextColor(16, 185, 129);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(11);
-  pdf.text('PSPnet Manager — Esquema de Red de Comunicaciones', margin + 4, margin + 6.5);
+    pdf.setTextColor(5, 150, 105);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11);
+    pdf.text(
+      'PSPnet Manager — Esquema de Red de Comunicaciones',
+      margin + 4,
+      margin + 6.5
+    );
 
-  pdf.setTextColor(241, 245, 249);
-  pdf.setFontSize(9.5);
-  pdf.text(
-    `Instalacion: ${installation.name}${installation.code ? ` (${installation.code})` : ''}  |  Tipo: ${INSTALLATION_TYPE_LABELS[installation.type]}  |  Vista: ${viewModeLabel}`,
-    margin + 4,
-    margin + 12.5
-  );
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFontSize(9.2);
+    pdf.text(
+      `Instalacion: ${installation.name}${installation.code ? ` (${installation.code})` : ''}  |  Tipo: ${INSTALLATION_TYPE_LABELS[installation.type]}  |  Vista: ${viewModeLabel}`,
+      margin + 4,
+      margin + 12.5
+    );
+  } else {
+    pdf.setFillColor(15, 23, 42);
+    pdf.roundedRect(margin, margin, availW, headerH, 2, 2, 'F');
+
+    pdf.setTextColor(16, 185, 129);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11);
+    pdf.text(
+      'PSPnet Manager — Esquema de Red de Comunicaciones',
+      margin + 4,
+      margin + 6.5
+    );
+
+    pdf.setTextColor(241, 245, 249);
+    pdf.setFontSize(9.2);
+    pdf.text(
+      `Instalacion: ${installation.name}${installation.code ? ` (${installation.code})` : ''}  |  Tipo: ${INSTALLATION_TYPE_LABELS[installation.type]}  |  Vista: ${viewModeLabel}`,
+      margin + 4,
+      margin + 12.5
+    );
+  }
 
   const dateStr = new Intl.DateTimeFormat('es-ES', {
     timeZone: 'Europe/Madrid',
@@ -81,7 +130,7 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
 
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8);
-  pdf.setTextColor(148, 163, 184);
+  pdf.setTextColor(100, 116, 139);
   pdf.text(
     `Estado: ${VALIDATION_STATUS_LABELS[installation.status]}  |  Equipos: ${visibleDevicesCount}  |  Enlaces: ${visibleLinksCount}  |  Fecha: ${dateStr}`,
     pageW - margin - 4,
@@ -89,7 +138,6 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
     { align: 'right' }
   );
 
-  // Medir proporción real de la imagen capturada para centrarla sin deformar y aprovechando toda la página A4
   const imgDims = await new Promise<{ w: number; h: number }>((resolve) => {
     const img = new Image();
     img.onload = () => resolve({ w: img.width || 1600, h: img.height || 900 });
@@ -98,8 +146,7 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
   });
 
   const imgTopY = margin + headerH + 3;
-  // Marco del área del esquema
-  pdf.setDrawColor(203, 213, 225);
+  pdf.setDrawColor(148, 163, 184);
   pdf.setLineWidth(0.3);
   pdf.rect(margin, imgTopY, availW, availH);
 
@@ -114,5 +161,7 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
   const safeName = installation.name
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 40);
-  pdf.save(`Esquema_${safeName || 'Red'}_${viewModeLabel.replace(/\s+/g, '_')}.pdf`);
+  pdf.save(
+    `Esquema_${safeName || 'Red'}_${viewModeLabel.replace(/\s+/g, '_')}_${pdfTheme === 'light' ? 'Claro' : 'Oscuro'}.pdf`
+  );
 }

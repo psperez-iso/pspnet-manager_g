@@ -1,6 +1,7 @@
 import {
   DEVICE_ROLE_LABELS,
   type DeviceRole,
+  type InstallationType,
 } from '../../domain/models/catalogs';
 import type { Device } from '../../domain/models/entities';
 import {
@@ -29,8 +30,9 @@ import type { IpCategory } from '../../domain/models/catalogs';
 
 export interface DeviceSearchFilters {
   installationId?: string | 'all';
+  installationType?: InstallationType | 'all';
   query?: string;
-  role?: DeviceRole | 'all';
+  role?: DeviceRole | string | 'all';
   groupId?: string | 'all' | 'unassigned';
   vendor?: string | 'all';
   networkId?: string | 'all';
@@ -148,6 +150,7 @@ export class DeviceRepository {
     ]);
 
     const installationMap = new Map(installations.map((i) => [i.id, i.name]));
+    const installationTypeMap = new Map(installations.map((i) => [i.id, i.type]));
     const groupMap = new Map(groups.map((g) => [g.id, g.name]));
     const deviceMap = new Map(allDevices.map((d) => [d.id, d]));
     const ifaceMap = new Map(allInterfaces.map((i) => [i.id, i]));
@@ -260,6 +263,7 @@ export class DeviceRepository {
     }
 
     const instFilter = filters.installationId ?? 'all';
+    const instTypeFilter = filters.installationType ?? 'all';
     const roleFilter = filters.role ?? 'all';
     const groupFilter = filters.groupId ?? 'all';
     const vendorFilter = filters.vendor ?? 'all';
@@ -271,6 +275,7 @@ export class DeviceRepository {
 
     for (const dev of allDevices) {
       if (instFilter !== 'all' && dev.installationId !== instFilter) continue;
+      if (instTypeFilter !== 'all' && installationTypeMap.get(dev.installationId) !== instTypeFilter) continue;
       if (visibility === 'visible_only' && dev.isHidden) continue;
       if (visibility === 'hidden_only' && !dev.isHidden) continue;
       if (roleFilter !== 'all' && dev.role !== roleFilter) continue;
@@ -424,18 +429,7 @@ export class DeviceRepository {
     let created!: Device;
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         const installation = await this.database.installations.get(validated.installationId);
         if (!installation) {
@@ -522,18 +516,7 @@ export class DeviceRepository {
 
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         const existing = await this.database.devices.get(id);
         if (!existing) {
@@ -730,17 +713,8 @@ export class DeviceRepository {
     await this.database.transaction(
       'rw',
       [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
+        ...getSnapshotTransactionTables(this.database),
         this.database.diagnosticSessions,
-        this.database.changeLogs,
       ],
       async () => {
         const existing = await this.database.devices.get(id);
@@ -923,17 +897,8 @@ export class DeviceRepository {
     await this.database.transaction(
       'rw',
       [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
+        ...getSnapshotTransactionTables(this.database),
         this.database.diagnosticSessions,
-        this.database.changeLogs,
       ],
       async () => {
         const targetDevices = (
@@ -1194,7 +1159,7 @@ export class DeviceRepository {
           isHidden: false,
           isVirtual: false,
           customFields: {
-            'Rol agrupado': DEVICE_ROLE_LABELS[members[0].role],
+            'Rol agrupado': (DEVICE_ROLE_LABELS as Record<string, string>)[members[0].role] ?? members[0].role,
           },
           notes: `Agrupación contraída de ${members.length} dispositivos (${members[0].name}…).`,
           createdAt: now,
@@ -1247,8 +1212,7 @@ export class DeviceRepository {
             targetDeviceId: clusterDevice.id,
             mediumType: 'ethernet',
             validationState: 'confirmed',
-            label: `${members.length} eq.`,
-            notes: `Enlace troncal único hacia el conjunto contraído «${cleanName}».`,
+                        notes: `Enlace troncal único hacia el conjunto contraído «${cleanName}».`,
             createdAt: now,
             updatedAt: now,
           });

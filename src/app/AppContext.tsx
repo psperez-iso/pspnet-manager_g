@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppSettings, RoleIconMapping, ThemeMode } from '../domain/models/entities';
+import type { AppSettings, CustomDeviceTypeDefinition, RoleIconMapping, ThemeMode } from '../domain/models/entities';
 import type { InventoryColumnKey } from '../domain/models/catalogs';
 import { db, initializeDatabase } from '../storage/db';
 import { settingsRepository } from '../storage/repositories/settingsRepository';
@@ -21,6 +21,9 @@ interface AppContextValue {
     roleDefaultIcons?: RoleIconMapping;
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
+    customDeviceTypes?: CustomDeviceTypeDefinition[];
+    clusterBoxColorHex?: string;
+    pdfDefaultTheme?: ThemeMode;
   }) => Promise<void>;
   refreshSettings: () => Promise<void>;
 }
@@ -106,6 +109,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       roleDefaultIcons?: RoleIconMapping;
       roleCustomLabels?: Record<string, string>;
       roleTextColors?: Record<string, string>;
+      customDeviceTypes?: CustomDeviceTypeDefinition[];
+      clusterBoxColorHex?: string;
+      pdfDefaultTheme?: ThemeMode;
     }) => {
       const updated = await settingsRepository.updatePreferences(patch);
       setSettings(updated);

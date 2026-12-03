@@ -11,6 +11,20 @@ import type {
   ValidationStatus,
 } from './catalogs';
 
+export interface AvifaunaInstallationConfig {
+  enabled: boolean;
+  allTurbinesAuto?: boolean;
+  allTurbinesManual?: boolean;
+  autoTurbinesList: string;
+  manualTurbinesList: string;
+}
+
+export interface ChiropteraInstallationConfig {
+  enabled: boolean;
+  allTurbinesAuto?: boolean;
+  autoTurbinesList: string;
+}
+
 export interface Installation {
   id: string;
   name: string;
@@ -18,8 +32,30 @@ export interface Installation {
   type: InstallationType;
   location: string;
   status: ValidationStatus;
+  nominalPowerMw?: number;
+  releasedPowerMw?: number;
+  turbineCount?: number;
+  turbineTechnologists?: string[];
+  avifaunaConfig?: AvifaunaInstallationConfig;
+  chiropteraConfig?: ChiropteraInstallationConfig;
   activeValidatedVersionId?: string;
   customFields: Record<string, string>;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WindTurbine {
+  id: string;
+  installationId: string;
+  turbineNumber: string;
+  technologist: string;
+  model: string;
+  plcType: string;
+  swVersion: string;
+  alarmsVersion: string;
+  avifaunaMode?: 'none' | 'auto' | 'manual';
+  hasChiroptera?: boolean;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -48,7 +84,7 @@ export interface Device {
   clusterParentId?: string;
   natFirewallDeviceId?: string;
   name: string;
-  role: DeviceRole;
+  role: DeviceRole | string;
   vendor: string;
   model?: string;
   serialNumber?: string;
@@ -195,6 +231,10 @@ export interface Diagram {
     columns: string[];
   };
   layerFlags: {
+    simpleMode?: boolean;
+    showDeviceNames?: boolean;
+    showDeviceIps?: boolean;
+    showLineLabels?: boolean;
     showVlans: boolean;
     showInterfaces: boolean;
     showSuggestedLinks: boolean;
@@ -261,6 +301,7 @@ export type ChangeEntityType =
   | 'connection'
   | 'diagram'
   | 'validationVersion'
+  | 'windTurbine'
   | 'importTemplate'
   | 'settings'
   | 'system';
@@ -289,6 +330,13 @@ export interface RoleIconMapping {
   [role: string]: BuiltinIconKey | string;
 }
 
+export interface CustomDeviceTypeDefinition {
+  key: string;
+  label: string;
+  iconSpec: string;
+  textColor?: string;
+}
+
 export interface AppSettings {
   id: 'global';
   schemaVersion: number;
@@ -303,6 +351,9 @@ export interface AppSettings {
   roleDefaultIcons?: RoleIconMapping;
   roleCustomLabels?: Record<string, string>;
   roleTextColors?: Record<string, string>;
+  customDeviceTypes?: CustomDeviceTypeDefinition[];
+  clusterBoxColorHex?: string;
+  pdfDefaultTheme?: ThemeMode;
   subnetColorRules: SubnetColorRule[];
   lastBackupAt?: string;
   persistentStorageGranted?: boolean;

@@ -107,7 +107,7 @@ export const DiagramAuxiliaryTable: React.FC<DiagramAuxiliaryTableProps> = ({
             record[col.label] = r.vlanLabel || '';
             break;
           case 'role':
-            record[col.label] = DEVICE_ROLE_LABELS[r.device.role];
+            record[col.label] = (DEVICE_ROLE_LABELS as Record<string, string>)[r.device.role] ?? r.device.role;
             break;
           case 'group':
             record[col.label] = r.groupName ?? '';
@@ -299,7 +299,7 @@ export const DiagramAuxiliaryTable: React.FC<DiagramAuxiliaryTableProps> = ({
                         key={col.id}
                         className="px-2 py-1.5 text-slate-600 dark:text-slate-300"
                       >
-                        {DEVICE_ROLE_LABELS[r.device.role]}
+                        {(DEVICE_ROLE_LABELS as Record<string, string>)[r.device.role] ?? r.device.role}
                       </td>
                     );
                   }

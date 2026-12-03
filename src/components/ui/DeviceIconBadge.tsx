@@ -35,26 +35,35 @@ import {
 import {
   DEFAULT_ROLE_ICON_MAP,
   DEVICE_ROLE_LABELS,
+  INSTALLATION_TYPE_CODES,
   type BuiltinIconKey,
   type DeviceRole,
+  type InstallationType,
 } from '../../domain/models/catalogs';
-import type { RoleIconMapping } from '../../domain/models/entities';
+import type {
+  CustomDeviceTypeDefinition,
+  RoleIconMapping,
+} from '../../domain/models/entities';
 
 export function getRoleDisplayLabel(
-  role: DeviceRole,
-  roleCustomLabels?: Record<string, string>
+  role: DeviceRole | string,
+  roleCustomLabels?: Record<string, string>,
+  customDeviceTypes?: CustomDeviceTypeDefinition[]
 ): string {
   const custom = roleCustomLabels?.[role];
   if (custom && custom.trim().length > 0) {
     return custom.trim();
   }
-  return DEVICE_ROLE_LABELS[role] ?? role;
+  const userType = customDeviceTypes?.find((t) => t.key === role);
+  if (userType) return userType.label;
+  return (DEVICE_ROLE_LABELS as Record<string, string>)[role] ?? role;
 }
 
 export function getDeviceEffectiveTextColor(
-  role: DeviceRole,
+  role: DeviceRole | string,
   textColorOverride?: string,
-  roleTextColors?: Record<string, string>
+  roleTextColors?: Record<string, string>,
+  customDeviceTypes?: CustomDeviceTypeDefinition[]
 ): string | undefined {
   if (textColorOverride && textColorOverride.trim().length > 0) {
     return textColorOverride.trim();
@@ -63,13 +72,15 @@ export function getDeviceEffectiveTextColor(
   if (fromRole && fromRole.trim().length > 0) {
     return fromRole.trim();
   }
-  return undefined;
+  const userType = customDeviceTypes?.find((t) => t.key === role);
+  return userType?.textColor;
 }
 
 export function resolveEffectiveDeviceIconSpec(
-  role: DeviceRole,
+  role: DeviceRole | string,
   iconOverride?: string,
-  roleDefaultIcons?: RoleIconMapping
+  roleDefaultIcons?: RoleIconMapping,
+  customDeviceTypes?: CustomDeviceTypeDefinition[]
 ): string {
   if (iconOverride && iconOverride.trim().length > 0) {
     return iconOverride.trim();
@@ -78,7 +89,9 @@ export function resolveEffectiveDeviceIconSpec(
   if (fromGlobalRole && fromGlobalRole.trim().length > 0) {
     return fromGlobalRole.trim();
   }
-  return DEFAULT_ROLE_ICON_MAP[role] ?? 'hard_drive';
+  const userType = customDeviceTypes?.find((t) => t.key === role);
+  if (userType) return userType.iconSpec;
+  return (DEFAULT_ROLE_ICON_MAP as Record<string, string>)[role] ?? 'hard_drive';
 }
 
 export function renderIconBySpec(
@@ -99,6 +112,47 @@ export function renderIconBySpec(
   const cls = `${sizeClass} shrink-0`;
 
   switch (key) {
+    // Red de Aeros: 3 pequeños aerogeneradores agrupados con sus 3 palas
+    case 'wind_farm_net':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          {/* Aero izquierdo */}
+          <path d="M6 11v9M4 20h4M6 10V6M6 10l3.2 2M6 10l-3.2 2" />
+          {/* Aero central más alto */}
+          <path d="M12 8v12M10 20h4M12 7V2.5M12 7l3.6 2.2M12 7L8.4 9.2" />
+          {/* Aero derecho */}
+          <path d="M18 11v9M16 20h4M18 10V6M18 10l3.2 2M18 10l-3.2 2" />
+        </svg>
+      );
+
+    // Centro de Control (CC): videowall multipantalla + pupitre de operación
+    case 'control_center_cc':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="2" y="3" width="20" height="11" rx="1.8" />
+          <line x1="12" y1="3" x2="12" y2="14" />
+          <line x1="2" y1="8.5" x2="22" y2="8.5" />
+          <path d="M5 19h14" />
+          <path d="M8 14v5M16 14v5" />
+        </svg>
+      );
+
     // Aerogenerador real: mástil vertical, base y buje con 3 palas a 120°
     case 'wind_turbine':
       return (
@@ -405,9 +459,10 @@ export async function readAndResizeIconImageFile(file: File): Promise<string> {
 }
 
 interface DeviceIconBadgeProps {
-  role: DeviceRole;
+  role: DeviceRole | string;
   iconOverride?: string;
   roleDefaultIcons?: RoleIconMapping;
+  customDeviceTypes?: CustomDeviceTypeDefinition[];
   accentColor?: string;
   size?: 'sm' | 'md';
 }
@@ -416,10 +471,16 @@ export const DeviceIconBadge: React.FC<DeviceIconBadgeProps> = ({
   role,
   iconOverride,
   roleDefaultIcons,
+  customDeviceTypes,
   accentColor = '#10b981',
   size = 'md',
 }) => {
-  const spec = resolveEffectiveDeviceIconSpec(role, iconOverride, roleDefaultIcons);
+  const spec = resolveEffectiveDeviceIconSpec(
+    role,
+    iconOverride,
+    roleDefaultIcons,
+    customDeviceTypes
+  );
   const iconSize = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
   const padClass = size === 'sm' ? 'p-1' : 'p-1.5';
 
@@ -432,6 +493,42 @@ export const DeviceIconBadge: React.FC<DeviceIconBadgeProps> = ({
       className={`inline-flex items-center justify-center rounded-lg ${padClass}`}
     >
       {renderIconBySpec(spec, iconSize)}
+    </span>
+  );
+};
+
+export function getInstallationTypeIconSpec(type: InstallationType): BuiltinIconKey {
+  switch (type) {
+    case 'wind':
+      return 'wind_turbine';
+    case 'pv':
+      return 'solar_panel';
+    case 'thermosolar':
+      return 'thermosolar_sun';
+    case 'substation':
+      return 'substation_set';
+    case 'control_center':
+      return 'control_center_cc';
+    case 'bess':
+      return 'bess_battery';
+    case 'hydro':
+      return 'hydro_dam';
+    case 'other':
+    default:
+      return 'network';
+  }
+}
+
+export const InstallationTypeBadge: React.FC<{
+  type: InstallationType;
+  showCode?: boolean;
+}> = ({ type, showCode = true }) => {
+  const iconSpec = getInstallationTypeIconSpec(type);
+  const code = INSTALLATION_TYPE_CODES[type];
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+      {renderIconBySpec(iconSpec, 'h-4 w-4')}
+      {showCode && <span className="font-mono text-[11px]">{code}</span>}
     </span>
   );
 };

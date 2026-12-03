@@ -7,7 +7,10 @@ import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
-import { markPendingReviewIfValidated } from './versioningHelper';
+import {
+  getSnapshotTransactionTables,
+  markPendingReviewIfValidated,
+} from './versioningHelper';
 
 export type UpdateGroupPatch = Partial<
   Pick<Group, 'name' | 'type' | 'parentId' | 'collapsed' | 'hidden' | 'sortOrder' | 'notes'>
@@ -74,18 +77,7 @@ export class GroupRepository {
     let created!: Group;
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         const installation = await this.database.installations.get(validated.installationId);
         if (!installation) {
@@ -141,18 +133,7 @@ export class GroupRepository {
 
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         const existing = await this.database.groups.get(id);
         if (!existing) {
@@ -223,18 +204,7 @@ export class GroupRepository {
 
     await this.database.transaction(
       'rw',
-      [
-        this.database.installations,
-        this.database.groups,
-        this.database.devices,
-        this.database.interfaces,
-        this.database.networks,
-        this.database.ipAddresses,
-        this.database.connections,
-        this.database.diagrams,
-        this.database.validationVersions,
-        this.database.changeLogs,
-      ],
+      getSnapshotTransactionTables(this.database),
       async () => {
         const existing = await this.database.groups.get(id);
         if (!existing) return;

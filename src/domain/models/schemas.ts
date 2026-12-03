@@ -2,7 +2,6 @@ import { z } from 'zod';
 import {
   CONNECTION_MEDIA,
   CONNECTION_STATES,
-  DEVICE_ROLES,
   GROUP_TYPES,
   INSTALLATION_TYPES,
   INTERFACE_KINDS,
@@ -49,6 +48,26 @@ export const createInstallationInputSchema = z.object({
     .optional()
     .transform((v) => sanitizeText(v)),
   status: z.enum(VALIDATION_STATUSES).optional().default('in_preparation'),
+  nominalPowerMw: z.number().min(0).max(50000).optional(),
+  releasedPowerMw: z.number().min(0).max(50000).optional(),
+  turbineCount: z.number().int().min(0).max(2000).optional(),
+  turbineTechnologists: z.array(z.string()).optional(),
+  avifaunaConfig: z
+    .object({
+      enabled: z.boolean(),
+      allTurbinesAuto: z.boolean().optional(),
+      allTurbinesManual: z.boolean().optional(),
+      autoTurbinesList: z.string().default(''),
+      manualTurbinesList: z.string().default(''),
+    })
+    .optional(),
+  chiropteraConfig: z
+    .object({
+      enabled: z.boolean(),
+      allTurbinesAuto: z.boolean().optional(),
+      autoTurbinesList: z.string().default(''),
+    })
+    .optional(),
   notes: z
     .string()
     .optional()
@@ -90,7 +109,7 @@ export const createDeviceInputSchema = z.object({
     .transform((v) => sanitizeText(v))
     .refine((v) => v.length >= 1, 'El nombre del dispositivo es obligatorio.')
     .refine((v) => v.length <= 140, 'El nombre del dispositivo no puede superar 140 caracteres.'),
-  role: z.enum(DEVICE_ROLES),
+  role: z.string().min(1, 'El tipo o rol del dispositivo es obligatorio.'),
   vendor: z
     .string()
     .optional()
@@ -279,7 +298,58 @@ export const updatePreferencesSchema = z.object({
   roleDefaultIcons: z.record(z.string(), z.string()).optional(),
   roleCustomLabels: z.record(z.string(), z.string()).optional(),
   roleTextColors: z.record(z.string(), z.string()).optional(),
+  customDeviceTypes: z
+    .array(
+      z.object({
+        key: z.string().min(1),
+        label: z.string().min(1),
+        iconSpec: z.string().min(1),
+        textColor: z.string().optional(),
+      })
+    )
+    .optional(),
+  clusterBoxColorHex: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  pdfDefaultTheme: z.enum(['dark', 'light']).optional(),
 });
+
+export const createWindTurbineInputSchema = z.object({
+  installationId: z.string().min(1, 'Selecciona el parque eólico.'),
+  turbineNumber: z
+    .string()
+    .transform((v) => sanitizeText(v))
+    .refine((v) => v.length >= 1, 'El número o código de máquina es obligatorio.'),
+  technologist: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeText(v)),
+  model: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeText(v)),
+  plcType: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeText(v)),
+  swVersion: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeText(v)),
+  alarmsVersion: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeText(v)),
+  avifaunaMode: z.enum(['none', 'auto', 'manual']).optional().default('none'),
+  hasChiroptera: z.boolean().optional().default(false),
+  notes: z
+    .string()
+    .optional()
+    .transform((v) => sanitizeMultilineText(v)),
+});
+
+export type CreateWindTurbineInput = z.input<typeof createWindTurbineInputSchema>;
 
 export const createConnectionInputSchema = z
   .object({

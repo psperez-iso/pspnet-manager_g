@@ -3,14 +3,18 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Database,
   Download,
+  FileDown,
   FileSearch,
   FolderSync,
   HardDrive,
   History,
   ImagePlus,
+  Layers,
+  Network,
   Palette,
   Plus,
   RotateCcw,
+  Shapes,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -22,7 +26,10 @@ import {
   SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
 } from '../../domain/models/catalogs';
-import type { SubnetColorRule } from '../../domain/models/entities';
+import type {
+  CustomDeviceTypeDefinition,
+  SubnetColorRule,
+} from '../../domain/models/entities';
 import {
   formatBytes,
   getBrowserStorageStatus,
@@ -53,7 +60,10 @@ import {
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
-import { useAppUsedColors } from '../../components/ui/AppColorPalettePicker';
+import {
+  AppColorPalettePicker,
+  useAppUsedColors,
+} from '../../components/ui/AppColorPalettePicker';
 import { DEFAULT_DB_NAME } from '../../storage/version';
 import { generateId } from '../../utils/id';
 import {
@@ -89,9 +99,11 @@ export const AdminPage: React.FC = () => {
   );
 
   const [editableRules, setEditableRules] = useState<SubnetColorRule[]>([]);
-  const [editingRoleModal, setEditingRoleModal] = useState<DeviceRole | null>(
-    null
-  );
+  const [editingRoleModal, setEditingRoleModal] = useState<
+    DeviceRole | string | null
+  >(null);
+  const [creatingNewCustomType, setCreatingNewCustomType] = useState(false);
+
   const [feedback, setFeedback] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -180,7 +192,7 @@ export const AdminPage: React.FC = () => {
       await storageMaintenanceRepository.importFullSnapshot(text);
       await refreshSettings();
       await refreshStorageQuota();
-      setFeedback('Copia JSON restaurada íntegramente en IndexedDB.');
+      setFeedback('Copia JSON restaurada y sincronizada en verde.');
     } catch (err) {
       setRuleError(
         err instanceof Error
@@ -284,20 +296,29 @@ export const AdminPage: React.FC = () => {
   };
 
   const handleUploadRoleIconDirect = async (
-    role: DeviceRole,
+    roleKey: string,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const dataUrl = await readAndResizeIconImageFile(file);
-      const nextIcons = {
-        ...(settings?.roleDefaultIcons ?? {}),
-        [role]: dataUrl,
-      };
-      await updateVisualPreferences({ roleDefaultIcons: nextIcons });
+      const customTypes = settings?.customDeviceTypes ?? [];
+      const isCustom = customTypes.some((t) => t.key === roleKey);
+      if (isCustom) {
+        const nextCustom = customTypes.map((t) =>
+          t.key === roleKey ? { ...t, iconSpec: dataUrl } : t
+        );
+        await updateVisualPreferences({ customDeviceTypes: nextCustom });
+      } else {
+        const nextIcons = {
+          ...(settings?.roleDefaultIcons ?? {}),
+          [roleKey]: dataUrl,
+        };
+        await updateVisualPreferences({ roleDefaultIcons: nextIcons });
+      }
       setFeedback(
-        `Foto actualizada para «${getRoleDisplayLabel(role, settings?.roleCustomLabels)}».`
+        `Imagen personalizada asignada a «${getRoleDisplayLabel(roleKey, settings?.roleCustomLabels, settings?.customDeviceTypes)}».`
       );
     } catch (err) {
       setRuleError(
@@ -309,22 +330,41 @@ export const AdminPage: React.FC = () => {
   };
 
   const handleSaveRoleModal = async (
-    role: DeviceRole,
+    roleKey: string,
     result: { iconSpec: string; customLabel?: string; textColor?: string }
   ) => {
+    const customTypes = settings?.customDeviceTypes ?? [];
+    const existingCustom = customTypes.find((t) => t.key === roleKey);
+
+    if (existingCustom) {
+      const nextCustom: CustomDeviceTypeDefinition[] = customTypes.map((t) =>
+        t.key === roleKey
+          ? {
+              ...t,
+              label: result.customLabel || t.label,
+              iconSpec: result.iconSpec,
+              textColor: result.textColor,
+            }
+          : t
+      );
+      await updateVisualPreferences({ customDeviceTypes: nextCustom });
+      setFeedback('Tipo personalizado actualizado.');
+      return;
+    }
+
     const nextIcons = {
       ...(settings?.roleDefaultIcons ?? {}),
-      [role]: result.iconSpec,
+      [roleKey]: result.iconSpec,
     };
     const nextLabels = { ...(settings?.roleCustomLabels ?? {}) };
     if (result.customLabel) {
-      nextLabels[role] = result.customLabel;
+      nextLabels[roleKey] = result.customLabel;
     }
     const nextColors = { ...(settings?.roleTextColors ?? {}) };
     if (result.textColor) {
-      nextColors[role] = result.textColor;
+      nextColors[roleKey] = result.textColor;
     } else {
-      delete nextColors[role];
+      delete nextColors[roleKey];
     }
 
     await updateVisualPreferences({
@@ -333,6 +373,35 @@ export const AdminPage: React.FC = () => {
       roleTextColors: nextColors,
     });
     setFeedback('Icono, nombre y color actualizados.');
+  };
+
+  const handleCreateNewCustomType = async (result: {
+    iconSpec: string;
+    customLabel?: string;
+    textColor?: string;
+  }) => {
+    const label = (result.customLabel || 'Nuevo Dispositivo').trim();
+    const key = `custom_${generateId().slice(0, 8)}`;
+    const nextCustom: CustomDeviceTypeDefinition[] = [
+      ...(settings?.customDeviceTypes ?? []),
+      {
+        key,
+        label,
+        iconSpec: result.iconSpec || 'server',
+        textColor: result.textColor,
+      },
+    ];
+    await updateVisualPreferences({ customDeviceTypes: nextCustom });
+    setCreatingNewCustomType(false);
+    setFeedback(`Nuevo tipo de dispositivo «${label}» añadido al catálogo.`);
+  };
+
+  const handleDeleteCustomType = async (key: string) => {
+    const nextCustom = (settings?.customDeviceTypes ?? []).filter(
+      (t) => t.key !== key
+    );
+    await updateVisualPreferences({ customDeviceTypes: nextCustom });
+    setFeedback('Tipo personalizado eliminado del catálogo.');
   };
 
   const handleSaveHover = async (e: React.FormEvent) => {
@@ -361,6 +430,10 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const customDeviceTypes = settings?.customDeviceTypes ?? [];
+  const clusterBoxColor = settings?.clusterBoxColorHex ?? '#f59e0b';
+  const pdfDefaultTheme = settings?.pdfDefaultTheme ?? 'light';
+
   return (
     <div className="space-y-6">
       <div>
@@ -368,7 +441,7 @@ export const AdminPage: React.FC = () => {
           Administración y Sincronización
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Sincronización automática con carpeta JSON, copias/reset, papelera reversible de cambios eliminados e iconos compactos.
+          Sincronización automática con carpeta JSON, copias/reset, cola de deshacer, catálogo ampliable de iconos y reglas globales.
         </p>
       </div>
 
@@ -390,7 +463,7 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* SECCIÓN 1: CONFIGURACIÓN DE SINCRONIZACIÓN AUTOMÁTICA CON CARPETA DEL PC Y COPIAS JSON */}
+      {/* SECCIÓN 1: SINCRONIZACIÓN Y COPIAS JSON */}
       <section className="rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="space-y-1">
@@ -407,7 +480,7 @@ export const AdminPage: React.FC = () => {
                   <strong className="font-mono text-emerald-600 dark:text-emerald-400">
                     {linkedFolderName}
                   </strong>
-                  . El botón superior <strong>Sincronización</strong> se pondrá en verde si estás al día o en rojo si detecta cambios o un JSON más actual.
+                  . El botón superior <strong>Sincronización</strong> muestra discrepancias exactas y permite elegir cualquier JSON de la carpeta.
                 </>
               ) : (
                 'Vincula una carpeta de tu PC para revisar automáticamente al abrir la app y cada X minutos si tus datos coinciden con el último JSON.'
@@ -484,7 +557,6 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Opciones de revisión automática al inicio y cada X minutos */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
           <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
             <input
@@ -531,55 +603,65 @@ export const AdminPage: React.FC = () => {
         </div>
 
         {comparisonResult && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 text-xs">
-            <span>
-              Resultado comparación con <strong>{comparisonResult.fileName}</strong> ({formatDateTimeEs(comparisonResult.fileExportedAt)}):{' '}
-              <strong>
-                {comparisonResult.status === 'file_is_newer'
-                  ? 'El archivo JSON es MÁS ACTUAL que la web.'
-                  : comparisonResult.status === 'app_has_unexported_changes'
-                    ? 'La app web tiene cambios más recientes que ese archivo.'
-                    : 'Ambos están sincronizados al día.'}
-              </strong>
-            </span>
-            {comparisonResult.status === 'file_is_newer' && !readOnly && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await storageMaintenanceRepository.importFullSnapshot(
-                    comparisonResult.rawJsonText
-                  );
-                  await refreshSettings();
-                  setComparisonResult(null);
-                  setFeedback('Importado el JSON más reciente.');
-                }}
-                className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
-              >
-                Importar este JSON
-              </button>
+          <div className="mt-3 space-y-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Comparación con <strong>{comparisonResult.fileName}</strong> ({formatDateTimeEs(comparisonResult.fileExportedAt)}):{' '}
+                <strong>
+                  {comparisonResult.discrepancyReport.identicalData
+                    ? '0 discrepancias (100 % idéntico).'
+                    : `${comparisonResult.discrepancyReport.totalDiscrepancies} diferencia(s) detectada(s).`}
+                </strong>
+              </span>
+              {!comparisonResult.discrepancyReport.identicalData && !readOnly && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await storageMaintenanceRepository.importFullSnapshot(
+                      comparisonResult.rawJsonText
+                    );
+                    await refreshSettings();
+                    setComparisonResult(null);
+                    setFeedback('JSON importado y sincronizado en verde.');
+                  }}
+                  className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
+                >
+                  Importar este JSON
+                </button>
+              )}
+            </div>
+            {comparisonResult.discrepancyReport.summaryLines.length > 0 && (
+              <ul className="list-inside list-disc text-[11px] text-slate-700 dark:text-slate-300">
+                {comparisonResult.discrepancyReport.summaryLines.map((l, idx) => (
+                  <li key={idx}>{l}</li>
+                ))}
+              </ul>
             )}
           </div>
         )}
       </section>
 
-      {/* SECCIÓN 2: HISTORIAL ACOTADO DE ELEMENTOS ELIMINADOS / DESHACER CAMBIOS */}
+      {/* SECCIÓN 2: ELEMENTOS ELIMINADOS PENDIENTES DE DESHACER (CON ICONO) */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Elementos eliminados pendientes de deshacer ({undoEntries.length} / máx. {MAX_UNDO_HISTORY_ITEMS})
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Cuando el aviso inferior desaparece tras 5 segundos, puedes seguir recuperando aquí los últimos {MAX_UNDO_HISTORY_ITEMS} borrados sin saturar el espacio del navegador.
-            </p>
+          <div className="flex items-start gap-2.5">
+            <Undo2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Elementos eliminados pendientes de deshacer ({undoEntries.length} / máx. {MAX_UNDO_HISTORY_ITEMS})
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Recupera cualquiera de los últimos {MAX_UNDO_HISTORY_ITEMS} borrados aunque el aviso flotante de 5 segundos ya haya desaparecido.
+              </p>
+            </div>
           </div>
           {undoEntries.length > 0 && !readOnly && (
             <button
               type="button"
               onClick={() => deletionUndoManager.clear()}
-              className="self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+              className="self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
             >
-              Vaciar historial de deshacer
+              Vaciar historial
             </button>
           )}
         </div>
@@ -614,7 +696,7 @@ export const AdminPage: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950 hover:bg-emerald-400"
                   >
                     <Undo2 className="h-3.5 w-3.5" />
-                    <span>Deshacer y restaurar</span>
+                    <span>Deshacer</span>
                   </button>
                   <button
                     type="button"
@@ -631,32 +713,50 @@ export const AdminPage: React.FC = () => {
         )}
       </section>
 
-      {/* SECCIÓN 3: ICONOS POR DEFECTO EN RECUADROS COMPACTOS (SOLO ICONO + NOMBRE + FOTO) */}
+      {/* SECCIÓN 3: GESTIÓN DE ICONOS Y CREACIÓN MANUAL DE NUEVOS TIPOS (CON ICONO, SIN PALABRA "FOTO") */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-          <div>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2.5">
+            <Shapes className="h-5 w-5 text-emerald-500" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Iconos por defecto según tipo de dispositivo
+              Iconos por defecto y tipos de dispositivo personalizados
             </h2>
           </div>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={async () => {
-              await settingsRepository.resetRoleDefaultIcons();
-              await refreshSettings();
-              setFeedback('Todos los iconos restaurados a sus valores originales.');
-            }}
-            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Restaurar todos</span>
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => setCreatingNewCustomType(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir icono / tipo manual</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={async () => {
+                await settingsRepository.resetRoleDefaultIcons();
+                await refreshSettings();
+                setFeedback('Todos los iconos del sistema restaurados.');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Restaurar todos</span>
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
           {SELECTABLE_DEVICE_ROLES.map((r) => {
-            const roleLabel = getRoleDisplayLabel(r, settings?.roleCustomLabels);
+            const roleLabel = getRoleDisplayLabel(
+              r,
+              settings?.roleCustomLabels,
+              customDeviceTypes
+            );
             const roleTextColor = settings?.roleTextColors?.[r];
 
             return (
@@ -674,6 +774,7 @@ export const AdminPage: React.FC = () => {
                     <DeviceIconBadge
                       role={r}
                       roleDefaultIcons={settings?.roleDefaultIcons}
+                      customDeviceTypes={customDeviceTypes}
                       accentColor={roleTextColor || '#10b981'}
                       size="sm"
                     />
@@ -686,12 +787,13 @@ export const AdminPage: React.FC = () => {
                   </span>
                 </button>
 
+                {/* Botón limpio de subida de imagen SIN la palabra "Foto" */}
                 <label
-                  title="Subir foto"
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  title="Subir imagen personalizada desde el PC"
+                  aria-label={`Subir imagen para ${roleLabel}`}
+                  className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
-                  <ImagePlus className="h-3 w-3 text-emerald-500" />
-                  <span>Foto</span>
+                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
                   <input
                     type="file"
                     accept="image/*"
@@ -703,10 +805,66 @@ export const AdminPage: React.FC = () => {
               </div>
             );
           })}
+
+          {/* Tipos e iconos añadidos manualmente por el usuario */}
+          {customDeviceTypes.map((ct) => (
+            <div
+              key={ct.key}
+              className="flex items-center justify-between gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/[0.06] px-2.5 py-1.5 text-xs"
+            >
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => setEditingRoleModal(ct.key)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <span className="rounded-lg ring-1 ring-emerald-500/40">
+                  <DeviceIconBadge
+                    role={ct.key}
+                    customDeviceTypes={customDeviceTypes}
+                    accentColor={ct.textColor || '#10b981'}
+                    size="sm"
+                  />
+                </span>
+                <span
+                  style={ct.textColor ? { color: ct.textColor } : undefined}
+                  className="truncate font-bold text-slate-900 dark:text-white"
+                >
+                  {ct.label}
+                </span>
+              </button>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <label
+                  title="Subir imagen personalizada"
+                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={readOnly}
+                    onChange={(e) => void handleUploadRoleIconDirect(ct.key, e)}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => void handleDeleteCustomType(ct.key)}
+                  title="Eliminar este tipo personalizado"
+                  className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
-      {/* SECCIÓN 4: ESTADO DE INDEXEDDB Y PREFERENCIAS */}
+      {/* SECCIÓN 4: INDEXEDDB + PREFERENCIAS DE TEMA Y EXPORTACIÓN PDF (CLARO / OSCURO) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex items-center gap-2">
@@ -719,7 +877,7 @@ export const AdminPage: React.FC = () => {
           <dl className="mt-4 space-y-2 text-xs">
             <div className="flex justify-between">
               <dt className="text-slate-500 dark:text-slate-400">Base de datos:</dt>
-              <dd className="font-mono font-semibold">{DEFAULT_DB_NAME} (v{settings?.schemaVersion ?? 1})</dd>
+              <dd className="font-mono font-semibold">{DEFAULT_DB_NAME} (v{settings?.schemaVersion ?? 2})</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-slate-500 dark:text-slate-400">Espacio usado / Cuota navegador:</dt>
@@ -731,7 +889,7 @@ export const AdminPage: React.FC = () => {
               <div className="flex justify-between">
                 <dt className="text-slate-500 dark:text-slate-400">Registros almacenados:</dt>
                 <dd className="font-mono">
-                  {stats.installations} plantas · {stats.devices} eq. · {stats.ipAddresses} IPs · {stats.validationVersions} snapshots
+                  {stats.installations} plantas · {stats.devices} eq. · {stats.windTurbines} aeros · {stats.ipAddresses} IPs
                 </dd>
               </div>
             )}
@@ -742,7 +900,7 @@ export const AdminPage: React.FC = () => {
               type="button"
               disabled={readOnly}
               onClick={() => void handlePruneSnapshots()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               <span>Limpiar snapshots inactivos</span>
@@ -752,7 +910,7 @@ export const AdminPage: React.FC = () => {
               type="button"
               disabled={readOnly}
               onClick={() => void handlePruneLogs()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
             >
               <History className="h-3.5 w-3.5 text-sky-500" />
               <span>Compactar historial (&gt;50)</span>
@@ -776,13 +934,15 @@ export const AdminPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <Palette className="h-5 w-5 text-emerald-500" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Preferencias de interfaz e IDs técnicos
+              Preferencias de interfaz y exportación PDF de esquemas
             </h2>
           </div>
 
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-sm text-slate-700 dark:text-slate-300">Tema visual</span>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Tema visual de la aplicación
+              </span>
               <div className="inline-flex rounded-xl border border-slate-300 p-1 dark:border-slate-700">
                 <button
                   type="button"
@@ -811,12 +971,55 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-              <div>
-                <span className="block font-semibold text-slate-800 dark:text-slate-200">
-                  Mostrar IDs técnicos internos (UUID)
-                </span>
+            {/* Opción configurable para exportar los PDF de esquemas en Modo Claro profesional por defecto o Modo Oscuro */}
+            <div className="flex items-center justify-between rounded-xl border border-sky-500/30 bg-sky-500/[0.06] px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <FileDown className="h-4 w-4 text-sky-500" />
+                <div>
+                  <span className="block font-semibold text-slate-800 dark:text-slate-200">
+                    Modo por defecto al exportar Esquemas en PDF
+                  </span>
+                  <span className="block text-[10px] text-slate-500">
+                    También podrás elegirlo al momento desde el botón PDF en Esquemas
+                  </span>
+                </div>
               </div>
+              <div className="inline-flex rounded-xl border border-slate-300 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() =>
+                    void updateVisualPreferences({ pdfDefaultTheme: 'light' })
+                  }
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                    pdfDefaultTheme === 'light'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Claro
+                </button>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() =>
+                    void updateVisualPreferences({ pdfDefaultTheme: 'dark' })
+                  }
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                    pdfDefaultTheme === 'dark'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Oscuro
+                </button>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                Mostrar IDs técnicos internos (UUID)
+              </span>
               <input
                 type="checkbox"
                 disabled={readOnly}
@@ -862,23 +1065,15 @@ export const AdminPage: React.FC = () => {
         </section>
       </div>
 
-      {/* SECCIÓN 5: REGLAS GLOBALES DE COLOR CIDR */}
+      {/* SECCIÓN 5: REGLAS GLOBALES DE COLOR CIDR + COLOR DE ELEMENTOS COMBINADOS (CON ICONO) */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Reglas globales de color por rango CIDR
-            </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-              <span>Colores actualmente en uso en la app:</span>
-              {usedColors.map((c) => (
-                <span
-                  key={c.hex}
-                  title={`${c.label} (${c.hex})`}
-                  style={{ backgroundColor: c.hex }}
-                  className="inline-block h-3.5 w-3.5 rounded-full border border-black/20"
-                />
-              ))}
+          <div className="flex items-center gap-2.5">
+            <Network className="h-5 w-5 text-emerald-500" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Reglas globales de color por rango CIDR y elementos combinados
+              </h2>
             </div>
           </div>
 
@@ -888,10 +1083,11 @@ export const AdminPage: React.FC = () => {
               disabled={readOnly}
               onClick={async () => {
                 await settingsRepository.resetSubnetColorRules();
+                await updateVisualPreferences({ clusterBoxColorHex: '#f59e0b' });
                 await refreshSettings();
-                setFeedback('Reglas de color restauradas.');
+                setFeedback('Reglas y colores globales restaurados.');
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Restaurar iniciales</span>
@@ -914,9 +1110,36 @@ export const AdminPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Añadir regla</span>
+              <span>Añadir regla CIDR</span>
             </button>
           </div>
+        </div>
+
+        {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="flex items-center gap-2.5">
+            <Layers
+              className="h-5 w-5"
+              style={{ color: clusterBoxColor }}
+            />
+            <div>
+              <span className="block font-bold text-slate-900 dark:text-white">
+                Color global de recuadros de elementos combinados (ej. Trackers)
+              </span>
+              <span className="block text-[11px] text-slate-500">
+                Se aplica al borde, icono y etiquetas de todas las agrupaciones contraídas en Esquemas.
+              </span>
+            </div>
+          </div>
+
+          <AppColorPalettePicker
+            value={clusterBoxColor}
+            onChange={(hex) =>
+              void updateVisualPreferences({ clusterBoxColorHex: hex })
+            }
+            disabled={readOnly}
+            compact
+          />
         </div>
 
         <form onSubmit={handleSaveRules} className="mt-4 space-y-2.5">
@@ -968,7 +1191,7 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) =>
                     handleRuleChange(rule.id, { cidr: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
 
@@ -980,7 +1203,7 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) =>
                     handleRuleChange(rule.id, { label: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
 
@@ -1011,7 +1234,7 @@ export const AdminPage: React.FC = () => {
         </form>
       </section>
 
-      {/* Historial de operaciones */}
+      {/* Historial */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-amber-500" />
@@ -1034,6 +1257,7 @@ export const AdminPage: React.FC = () => {
         </div>
       </section>
 
+      {/* Modal edición de icono existente */}
       <RoleIconPickerModal
         open={editingRoleModal !== null}
         role={editingRoleModal}
@@ -1042,17 +1266,27 @@ export const AdminPage: React.FC = () => {
             ? resolveEffectiveDeviceIconSpec(
                 editingRoleModal,
                 undefined,
-                settings?.roleDefaultIcons
+                settings?.roleDefaultIcons,
+                customDeviceTypes
               )
             : ''
         }
         currentLabel={
           editingRoleModal
-            ? getRoleDisplayLabel(editingRoleModal, settings?.roleCustomLabels)
+            ? getRoleDisplayLabel(
+                editingRoleModal,
+                settings?.roleCustomLabels,
+                customDeviceTypes
+              )
             : ''
         }
         currentTextColor={
-          editingRoleModal ? settings?.roleTextColors?.[editingRoleModal] ?? '' : ''
+          editingRoleModal
+            ? customDeviceTypes.find((t) => t.key === editingRoleModal)
+                ?.textColor ??
+              settings?.roleTextColors?.[editingRoleModal] ??
+              ''
+            : ''
         }
         readOnly={readOnly}
         allowEditRoleName
@@ -1064,11 +1298,26 @@ export const AdminPage: React.FC = () => {
         onClose={() => setEditingRoleModal(null)}
       />
 
+      {/* Modal creación de nuevo tipo / icono manual */}
+      <RoleIconPickerModal
+        open={creatingNewCustomType}
+        role="other"
+        currentIconSpec="wind_farm_net"
+        currentLabel="Nuevo tipo de dispositivo"
+        currentTextColor=""
+        readOnly={readOnly}
+        allowEditRoleName
+        onSave={async (res) => {
+          await handleCreateNewCustomType(res);
+        }}
+        onClose={() => setCreatingNewCustomType(false)}
+      />
+
       <ConfirmDialog
         open={confirmResetOpen}
         requireChallengeCode
         title="Resetear toda la aplicación a cero"
-        description="Se eliminarán TODAS las instalaciones, armarios, dispositivos, interfaces, direcciones IP, esquemas y preferencias personalizadas de este navegador."
+        description="Se eliminarán TODAS las instalaciones, armarios, dispositivos, aerogeneradores, interfaces, direcciones IP, esquemas y preferencias personalizadas de este navegador."
         confirmLabel="Sí, borrar toda la información"
         onConfirm={() => void handleConfirmFactoryReset()}
         onCancel={() => setConfirmResetOpen(false)}

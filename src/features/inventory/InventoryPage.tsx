@@ -30,11 +30,14 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_INVENTORY_COLUMNS,
+  INSTALLATION_TYPES,
+  INSTALLATION_TYPE_LABELS,
   INVENTORY_COLUMN_KEYS,
   INVENTORY_COLUMN_LABELS,
   IP_CATEGORY_LABELS,
   SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
+  type InstallationType,
   type InventoryColumnKey,
 } from '../../domain/models/catalogs';
 import type { Device } from '../../domain/models/entities';
@@ -60,6 +63,11 @@ import { DeviceFormModal } from './DeviceFormModal';
 import { DeviceAddressingModal } from './DeviceAddressingModal';
 import { InventoryExportModal } from './InventoryExportModal';
 import { ClusterMembersModal } from './ClusterMembersModal';
+import {
+  InventorySummaryModals,
+  type InventorySummaryModalKind,
+} from './InventorySummaryModals';
+import { db } from '../../storage/db';
 import { useAppContext } from '../../app/AppContext';
 
 type InventorySortField = 'name' | 'role' | 'location' | 'ip' | 'updatedAt';
@@ -79,7 +87,9 @@ export const InventoryPage: React.FC = () => {
   const selectedInstallationId = searchParams.get('installationId') ?? 'all';
 
   const [query, setQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<DeviceRole | 'all'>('all');
+  const [instTypeFilter, setInstTypeFilter] = useState<InstallationType | 'all'>('all');
+  const [roleFilter, setRoleFilter] = useState<DeviceRole | string | 'all'>('all');
+  const [summaryModalKind, setSummaryModalKind] = useState<InventorySummaryModalKind>(null);
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [networkFilter, setNetworkFilter] = useState<string>('all');
   const [vendorFilter, setVendorFilter] = useState<string>('all');
@@ -170,6 +180,7 @@ export const InventoryPage: React.FC = () => {
     () =>
       deviceRepository.search({
         installationId: selectedInstallationId,
+        installationType: instTypeFilter,
         query,
         role: roleFilter,
         groupId: groupFilter,
@@ -179,6 +190,7 @@ export const InventoryPage: React.FC = () => {
       }),
     [
       selectedInstallationId,
+      instTypeFilter,
       query,
       roleFilter,
       groupFilter,
@@ -200,11 +212,13 @@ export const InventoryPage: React.FC = () => {
       } else if (sortField === 'role') {
         const ra = getRoleDisplayLabel(
           a.device.role,
-          settings?.roleCustomLabels
+          settings?.roleCustomLabels,
+          settings?.customDeviceTypes
         );
         const rb = getRoleDisplayLabel(
           b.device.role,
-          settings?.roleCustomLabels
+          settings?.roleCustomLabels,
+          settings?.customDeviceTypes
         );
         res =
           ra.localeCompare(rb, 'es') ||
@@ -543,6 +557,7 @@ export const InventoryPage: React.FC = () => {
                   role={dev.role}
                   iconOverride={dev.iconOverride}
                   roleDefaultIcons={settings?.roleDefaultIcons}
+                  customDeviceTypes={settings?.customDeviceTypes}
                   accentColor={customTextCol || primaryAccent}
                   size={isChildRow ? 'sm' : 'md'}
                 />
@@ -616,7 +631,7 @@ export const InventoryPage: React.FC = () => {
         return (
           <div>
             <span className="block font-medium text-slate-800 dark:text-slate-200">
-              {getRoleDisplayLabel(dev.role, settings?.roleCustomLabels)}
+              {getRoleDisplayLabel(dev.role, settings?.roleCustomLabels, settings?.customDeviceTypes)}
             </span>
             <span className="block text-slate-500 dark:text-slate-400">
               {dev.vendor || 'Sin proveedor'}
@@ -845,7 +860,29 @@ export const InventoryPage: React.FC = () => {
     );
   };
 
+  const kpiSummaryCounts = useLiveQuery(
+    async () => {
+      const [devs, grps, ips, nets] = await Promise.all([
+        db.devices.toArray(),
+        db.groups.toArray(),
+        db.ipAddresses.toArray(),
+        db.networks.toArray(),
+      ]);
+      const matchInst = (instId: string) =>
+        selectedInstallationId === 'all' || instId === selectedInstallationId;
+      return {
+        devices: devs.filter((d) => !d.isHidden && matchInst(d.installationId)).length,
+        cabinets: grps.filter((g) => !g.hidden && matchInst(g.installationId)).length,
+        ips: ips.filter((ip) => matchInst(ip.installationId)).length,
+        networks: nets.filter((n) => matchInst(n.installationId)).length,
+      };
+    },
+    [selectedInstallationId],
+    { devices: 0, cabinets: 0, ips: 0, networks: 0 }
+  );
+
   const hasActiveFilters =
+    instTypeFilter !== 'all' ||
     query.trim().length > 0 ||
     roleFilter !== 'all' ||
     groupFilter !== 'all' ||
@@ -870,10 +907,9 @@ export const InventoryPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           {installations.length > 0 && (
-            <>
-              {/* Botón para habilitar o deshabilitar los cuadros de selección (ocultos por defecto!) */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-900/60">
               <button
                 type="button"
                 disabled={readOnly}
@@ -883,22 +919,22 @@ export const InventoryPage: React.FC = () => {
                     return !prev;
                   });
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                   selectionModeEnabled
-                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800'
                 }`}
               >
                 <CheckSquare className="h-3.5 w-3.5" />
                 <span>
-                  {selectionModeEnabled ? 'Salir de selección' : 'Seleccionar varios'}
+                  {selectionModeEnabled ? 'Salir selección' : 'Seleccionar varios'}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setExportModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Exportar Excel / PDF</span>
@@ -907,12 +943,16 @@ export const InventoryPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowColumnConfigurator((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Settings2 className="h-3.5 w-3.5" />
-                <span>Columnas e iconos</span>
+                <span>Columnas</span>
               </button>
+            </div>
+          )}
 
+          {installations.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] p-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -920,9 +960,9 @@ export const InventoryPage: React.FC = () => {
                     setShowNetworksPanel((prev) => !prev);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
               >
-                <NetworkIcon className="h-4 w-4" />
+                <NetworkIcon className="h-3.5 w-3.5" />
                 <span>Redes CIDR</span>
               </button>
 
@@ -933,30 +973,106 @@ export const InventoryPage: React.FC = () => {
                     setShowGroupsPanel((prev) => !prev);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3 py-2 text-xs font-semibold text-purple-800 hover:bg-purple-500/20 dark:text-purple-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-500/20 dark:text-purple-300"
               >
-                <FolderTree className="h-4 w-4" />
+                <FolderTree className="h-3.5 w-3.5" />
                 <span>Armarios</span>
               </button>
-            </>
-          )}
 
-          <button
-            type="button"
-            disabled={readOnly || installations.length === 0}
-            onClick={() => {
-              setEditingDevice(null);
-              setDeviceModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm hover:bg-emerald-400 disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nuevo dispositivo</span>
-          </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  setEditingDevice(null);
+                  setDeviceModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Nuevo dispositivo</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Barra contextual cuando el modo de selección múltiple está activado */}
+      {installations.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('devices')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-sky-500/50 hover:shadow-sm dark:border-slate-800 dark:bg-[#111921]"
+          >
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                Dispositivos
+              </span>
+              <span className="mt-1 block text-2xl font-bold text-slate-900 dark:text-white">
+                {kpiSummaryCounts.devices}
+              </span>
+            </div>
+            <span className="rounded-xl bg-sky-500/15 p-2.5 text-sky-500">
+              <Server className="h-5 w-5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('cabinets')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-purple-500/50 hover:shadow-sm dark:border-slate-800 dark:bg-[#111921]"
+          >
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                Armarios
+              </span>
+              <span className="mt-1 block text-2xl font-bold text-slate-900 dark:text-white">
+                {kpiSummaryCounts.cabinets}
+              </span>
+            </div>
+            <span className="rounded-xl bg-purple-500/15 p-2.5 text-purple-500">
+              <FolderTree className="h-5 w-5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('ips')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800 dark:bg-[#111921]"
+          >
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                Direcciones IP
+              </span>
+              <span className="mt-1 block text-2xl font-bold text-slate-900 dark:text-white">
+                {kpiSummaryCounts.ips}
+              </span>
+            </div>
+            <span className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-500">
+              <Cable className="h-5 w-5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('networks')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-amber-500/50 hover:shadow-sm dark:border-slate-800 dark:bg-[#111921]"
+          >
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                Redes CIDR
+              </span>
+              <span className="mt-1 block text-2xl font-bold text-slate-900 dark:text-white">
+                {kpiSummaryCounts.networks}
+              </span>
+            </div>
+            <span className="rounded-xl bg-amber-500/15 p-2.5 text-amber-500">
+              <NetworkIcon className="h-5 w-5" />
+            </span>
+          </button>
+        </div>
+      )}
+
+            {/* Barra contextual cuando el modo de selección múltiple está activado */}
       {selectionModeEnabled && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-3">
@@ -1151,8 +1267,32 @@ export const InventoryPage: React.FC = () => {
 
       {installations.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
-            <div className="lg:col-span-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label
+                htmlFor="inv-plant-type-filter"
+                className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
+              >
+                Tipo de planta
+              </label>
+              <select
+                id="inv-plant-type-filter"
+                value={instTypeFilter}
+                onChange={(e) =>
+                  setInstTypeFilter(e.target.value as InstallationType | 'all')
+                }
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="all">Todos los tipos de planta</option>
+                {INSTALLATION_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {INSTALLATION_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
               <label
                 htmlFor="inv-inst-filter"
                 className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
@@ -1163,18 +1303,23 @@ export const InventoryPage: React.FC = () => {
                 id="inv-inst-filter"
                 value={selectedInstallationId}
                 onChange={(e) => handleSelectInstallation(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todas las instalaciones ({installations.length})</option>
-                {installations.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.name}
-                  </option>
-                ))}
+                {installations
+                  .filter(
+                    (inst) =>
+                      instTypeFilter === 'all' || inst.type === instTypeFilter
+                  )
+                  .map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.name}
+                    </option>
+                  ))}
               </select>
             </div>
 
-            <div className="lg:col-span-2">
+            <div>
               <label
                 htmlFor="inv-search"
                 className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
@@ -1182,14 +1327,14 @@ export const InventoryPage: React.FC = () => {
                 Búsqueda rápida
               </label>
               <div className="relative mt-1">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
                 <input
                   id="inv-search"
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Nombre, IP, VLAN, puerto, serie o proveedor…"
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  placeholder="Nombre, IP, VLAN, puerto, serie…"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
             </div>
@@ -1199,18 +1344,23 @@ export const InventoryPage: React.FC = () => {
                 htmlFor="inv-role-filter"
                 className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
               >
-                Tipo / Rol
+                Tipo de dispositivo
               </label>
               <select
                 id="inv-role-filter"
                 value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value as DeviceRole | 'all')}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todos los tipos</option>
                 {SELECTABLE_DEVICE_ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {getRoleDisplayLabel(r, settings?.roleCustomLabels)}
+                    {getRoleDisplayLabel(r, settings?.roleCustomLabels, settings?.customDeviceTypes)}
+                  </option>
+                ))}
+                {(settings?.customDeviceTypes ?? []).map((ct) => (
+                  <option key={ct.key} value={ct.key}>
+                    {ct.label}
                   </option>
                 ))}
               </select>
@@ -1231,7 +1381,7 @@ export const InventoryPage: React.FC = () => {
                     e.target.value as NonNullable<DeviceSearchFilters['visibility']>
                   )
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="visible_only">Solo visibles</option>
                 <option value="all">Visibles y ocultos</option>
@@ -1241,98 +1391,130 @@ export const InventoryPage: React.FC = () => {
           </div>
 
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <select
-              aria-label="Filtrar por ubicación o armario"
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            >
-              <option value="all">Todas las ubicaciones / armarios</option>
-              <option value="unassigned">Sin grupo asignado</option>
-              {groupsForFilter.map((grp) => (
-                <option key={grp.id} value={grp.id}>
-                  {grp.name}
-                </option>
-              ))}
-            </select>
-
-            {selectedInstallationId !== 'all' && (
-              <select
-                aria-label="Filtrar por subred CIDR o VLAN"
-                value={networkFilter}
-                onChange={(e) => setNetworkFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            <div>
+              <label
+                htmlFor="inv-group-filter"
+                className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
               >
-                <option value="all">Todas las redes CIDR / VLANs</option>
-                {networksForFilter.map((net) => (
-                  <option key={net.id} value={net.id}>
-                    {net.name} ({net.cidr}{net.vlanId ? ` · VLAN ${net.vlanId}` : ''})
+                Ubicación / Armario
+              </label>
+              <select
+                id="inv-group-filter"
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="all">Todas las ubicaciones / armarios</option>
+                <option value="unassigned">Sin grupo asignado</option>
+                {groupsForFilter.map((grp) => (
+                  <option key={grp.id} value={grp.id}>
+                    {grp.name}
                   </option>
                 ))}
               </select>
+            </div>
+
+            {selectedInstallationId !== 'all' && (
+              <div>
+                <label
+                  htmlFor="inv-net-filter"
+                  className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
+                >
+                  Subred CIDR / VLAN
+                </label>
+                <select
+                  id="inv-net-filter"
+                  value={networkFilter}
+                  onChange={(e) => setNetworkFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todas las redes CIDR / VLANs</option>
+                  {networksForFilter.map((net) => (
+                    <option key={net.id} value={net.id}>
+                      {net.name} ({net.cidr}{net.vlanId ? ` · VLAN ${net.vlanId}` : ''})
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
 
-            <select
-              aria-label="Filtrar por proveedor"
-              value={vendorFilter}
-              onChange={(e) => setVendorFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            >
-              <option value="all">Todos los proveedores</option>
-              {distinctVendors.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-
-            {/* Control directo de ORDENACIÓN en pantalla de Inventario */}
-            <div className="flex items-center gap-1.5 lg:col-span-2">
-              <ArrowDownAZ className="h-4 w-4 shrink-0 text-emerald-500" />
-              <select
-                aria-label="Ordenar inventario por"
-                value={`${sortField}:${sortDir}`}
-                onChange={(e) => {
-                  const [f, d] = e.target.value.split(':') as [
-                    InventorySortField,
-                    SortDirection,
-                  ];
-                  setSortField(f);
-                  setSortDir(d);
-                }}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            <div>
+              <label
+                htmlFor="inv-vendor-filter"
+                className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
               >
-                <option value="name:asc">Ordenar: Nombre (A → Z)</option>
-                <option value="name:desc">Ordenar: Nombre (Z → A)</option>
-                <option value="ip:asc">Ordenar: Dirección IP (Menor → Mayor)</option>
-                <option value="ip:desc">Ordenar: Dirección IP (Mayor → Menor)</option>
-                <option value="role:asc">Ordenar: Tipo / Rol (A → Z)</option>
-                <option value="location:asc">Ordenar: Ubicación / Armario (A → Z)</option>
-                <option value="updatedAt:desc">Ordenar: Editados más recientes</option>
+                Proveedor
+              </label>
+              <select
+                id="inv-vendor-filter"
+                value={vendorFilter}
+                onChange={(e) => setVendorFilter(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="all">Todos los proveedores</option>
+                {distinctVendors.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
               </select>
+            </div>
 
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery('');
-                    setRoleFilter('all');
-                    setGroupFilter('all');
-                    setNetworkFilter('all');
-                    setVendorFilter('all');
-                    setVisibility('visible_only');
+            <div className={selectedInstallationId !== 'all' ? 'lg:col-span-2' : 'lg:col-span-3'}>
+              <label
+                htmlFor="inv-sort-select"
+                className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400"
+              >
+                Ordenación de tabla
+              </label>
+              <div className="mt-1 flex items-center gap-1.5">
+                <ArrowDownAZ className="h-4 w-4 shrink-0 text-emerald-500" />
+                <select
+                  id="inv-sort-select"
+                  value={`${sortField}:${sortDir}`}
+                  onChange={(e) => {
+                    const [f, d] = e.target.value.split(':') as [
+                      InventorySortField,
+                      SortDirection,
+                    ];
+                    setSortField(f);
+                    setSortDir(d);
                   }}
-                  className="shrink-0 text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  Limpiar
-                </button>
-              )}
+                  <option value="name:asc">Nombre (A → Z)</option>
+                  <option value="name:desc">Nombre (Z → A)</option>
+                  <option value="ip:asc">Dirección IP (Menor → Mayor)</option>
+                  <option value="ip:desc">Dirección IP (Mayor → Menor)</option>
+                  <option value="role:asc">Tipo / Rol (A → Z)</option>
+                  <option value="location:asc">Ubicación / Armario (A → Z)</option>
+                  <option value="updatedAt:desc">Editados más recientes</option>
+                </select>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setInstTypeFilter('all');
+                      setRoleFilter('all');
+                      setGroupFilter('all');
+                      setNetworkFilter('all');
+                      setVendorFilter('all');
+                      setVisibility('visible_only');
+                    }}
+                    className="shrink-0 text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </section>
       )}
 
-      {installations.length > 0 && (
+            {installations.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -1581,7 +1763,7 @@ export const InventoryPage: React.FC = () => {
                     .filter((d) => !selectedIds.has(d.id) && !d.clusterParentId)
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels)})
+                        {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels, settings?.customDeviceTypes)})
                       </option>
                     ))}
                 </select>
@@ -1668,6 +1850,18 @@ export const InventoryPage: React.FC = () => {
         onUncombined={(cnt) =>
           setFeedback(`Descombinados ${cnt} equipos; vuelven a ser individuales.`)
         }
+      />
+
+      <InventorySummaryModals
+        activeKind={summaryModalKind}
+        selectedInstallationId={selectedInstallationId}
+        readOnly={readOnly}
+        onEditDevice={(d) => {
+          setEditingDevice(d);
+          setDeviceModalOpen(true);
+        }}
+        onEditIps={(d) => setAddressingDevice(d)}
+        onClose={() => setSummaryModalKind(null)}
       />
 
       <ConfirmDialog

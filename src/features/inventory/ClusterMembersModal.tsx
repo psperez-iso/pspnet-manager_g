@@ -123,6 +123,7 @@ export const ClusterMembersModal: React.FC<ClusterMembersModalProps> = ({
                     role={m.role}
                     iconOverride={m.iconOverride}
                     roleDefaultIcons={settings?.roleDefaultIcons}
+                    customDeviceTypes={settings?.customDeviceTypes}
                     size="sm"
                   />
                   <div>
@@ -130,7 +131,7 @@ export const ClusterMembersModal: React.FC<ClusterMembersModalProps> = ({
                       {m.name}
                     </span>
                     <span className="ml-2 text-slate-500">
-                      {getRoleDisplayLabel(m.role, settings?.roleCustomLabels)}
+                      {getRoleDisplayLabel(m.role, settings?.roleCustomLabels, settings?.customDeviceTypes)}
                       {m.vendor ? ` · ${m.vendor}` : ''}
                     </span>
                   </div>

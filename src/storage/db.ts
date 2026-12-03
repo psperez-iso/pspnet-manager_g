@@ -14,6 +14,7 @@ import type {
   Network,
   NetworkInterface,
   ValidationVersion,
+  WindTurbine,
 } from '../domain/models/entities';
 import { DEFAULT_SUBNET_COLOR_RULES } from '../domain/models/defaults';
 import { DEFAULT_INVENTORY_COLUMNS, DEFAULT_ROLE_ICON_MAP } from '../domain/models/catalogs';
@@ -37,6 +38,7 @@ export class PSPnetDatabase extends Dexie {
   ipAddresses!: Table<IpAddress, string>;
   connections!: Table<Connection, string>;
   diagrams!: Table<Diagram, string>;
+  windTurbines!: Table<WindTurbine, string>;
   validationVersions!: Table<ValidationVersion, string>;
   importTemplates!: Table<ImportTemplate, string>;
   diagnosticSessions!: Table<DiagnosticSession, string>;
@@ -132,6 +134,9 @@ export async function initializeDatabase(
           showInventoryIcons: true,
           inventoryColumns: [...DEFAULT_INVENTORY_COLUMNS],
           roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
+          customDeviceTypes: [],
+          clusterBoxColorHex: '#f59e0b',
+          pdfDefaultTheme: 'light',
           subnetColorRules: DEFAULT_SUBNET_COLOR_RULES.map((rule) => ({ ...rule })),
           initializedAt: now,
           updatedAt: now,

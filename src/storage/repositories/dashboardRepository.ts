@@ -1,5 +1,4 @@
 import type {
-  DeviceRole,
   InstallationType,
   ValidationStatus,
 } from '../../domain/models/catalogs';
@@ -20,7 +19,7 @@ export interface DashboardMetrics {
   pendingConnections: number;
   installationsByType: Partial<Record<InstallationType, number>>;
   installationsByStatus: Partial<Record<ValidationStatus, number>>;
-  devicesByRole: Partial<Record<DeviceRole, number>>;
+  devicesByRole: Record<string, number>;
   duplicateIpsDetected: number;
   incoherentIpsDetected: number;
   lastBackupAt?: string;
@@ -64,7 +63,7 @@ export class DashboardRepository {
       }
     }
 
-    const devicesByRole: Partial<Record<DeviceRole, number>> = {};
+    const devicesByRole: Record<string, number> = {};
     let visibleCount = 0;
     let hiddenCount = 0;
     for (const dev of devices) {

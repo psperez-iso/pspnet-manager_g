@@ -13,6 +13,7 @@ export interface StoreBreakdownStats {
   installations: number;
   groups: number;
   devices: number;
+  windTurbines: number;
   interfaces: number;
   networks: number;
   ipAddresses: number;
@@ -33,6 +34,7 @@ export interface QuickFullSnapshotFile {
     installations: unknown[];
     groups: unknown[];
     devices: unknown[];
+    windTurbines?: unknown[];
     interfaces: unknown[];
     networks: unknown[];
     ipAddresses: unknown[];
@@ -54,6 +56,7 @@ export class StorageMaintenanceRepository {
       installations,
       groups,
       devices,
+      windTurbines,
       interfaces,
       networks,
       ipAddresses,
@@ -66,6 +69,7 @@ export class StorageMaintenanceRepository {
       this.database.installations.count(),
       this.database.groups.count(),
       this.database.devices.toArray(),
+      this.database.windTurbines.count(),
       this.database.interfaces.count(),
       this.database.networks.count(),
       this.database.ipAddresses.count(),
@@ -87,6 +91,7 @@ export class StorageMaintenanceRepository {
       installations,
       groups,
       devices: devices.length,
+      windTurbines,
       interfaces,
       networks,
       ipAddresses,
@@ -167,6 +172,7 @@ export class StorageMaintenanceRepository {
       installations,
       groups,
       devices,
+      windTurbines,
       interfaces,
       networks,
       ipAddresses,
@@ -181,6 +187,7 @@ export class StorageMaintenanceRepository {
       this.database.installations.toArray(),
       this.database.groups.toArray(),
       this.database.devices.toArray(),
+      this.database.windTurbines.toArray(),
       this.database.interfaces.toArray(),
       this.database.networks.toArray(),
       this.database.ipAddresses.toArray(),
@@ -194,16 +201,18 @@ export class StorageMaintenanceRepository {
     ]);
 
     const now = nowIso();
+    const updatedSettingsList = appSettings.map((s) =>
+      (s as AppSettings).id === 'global'
+        ? { ...(s as AppSettings), lastBackupAt: now, updatedAt: now }
+        : s
+    );
+
     if (!this.database.isReadOnly()) {
-      const currentGlobal = appSettings.find(
+      const currentGlobal = updatedSettingsList.find(
         (s) => (s as AppSettings).id === 'global'
       ) as AppSettings | undefined;
       if (currentGlobal) {
-        await this.database.appSettings.put({
-          ...currentGlobal,
-          lastBackupAt: now,
-          updatedAt: now,
-        });
+        await this.database.appSettings.put(currentGlobal);
       }
     }
 
@@ -217,6 +226,7 @@ export class StorageMaintenanceRepository {
         installations,
         groups,
         devices,
+        windTurbines,
         interfaces,
         networks,
         ipAddresses,
@@ -226,7 +236,7 @@ export class StorageMaintenanceRepository {
         importTemplates,
         diagnosticSessions,
         changeLogs,
-        appSettings,
+        appSettings: updatedSettingsList,
       },
     };
   }
@@ -250,6 +260,7 @@ export class StorageMaintenanceRepository {
         this.database.installations,
         this.database.groups,
         this.database.devices,
+        this.database.windTurbines,
         this.database.interfaces,
         this.database.networks,
         this.database.ipAddresses,
@@ -266,6 +277,7 @@ export class StorageMaintenanceRepository {
           this.database.installations.clear(),
           this.database.groups.clear(),
           this.database.devices.clear(),
+          this.database.windTurbines.clear(),
           this.database.interfaces.clear(),
           this.database.networks.clear(),
           this.database.ipAddresses.clear(),
@@ -286,6 +298,9 @@ export class StorageMaintenanceRepository {
         }
         if (Array.isArray(d.devices) && d.devices.length > 0) {
           await this.database.devices.bulkAdd(d.devices as never[]);
+        }
+        if (Array.isArray(d.windTurbines) && d.windTurbines.length > 0) {
+          await this.database.windTurbines.bulkAdd(d.windTurbines as never[]);
         }
         if (Array.isArray(d.interfaces) && d.interfaces.length > 0) {
           await this.database.interfaces.bulkAdd(d.interfaces as never[]);
@@ -314,19 +329,42 @@ export class StorageMaintenanceRepository {
         if (Array.isArray(d.changeLogs) && d.changeLogs.length > 0) {
           await this.database.changeLogs.bulkAdd(d.changeLogs as never[]);
         }
-        if (Array.isArray(d.appSettings) && d.appSettings.length > 0) {
-          await this.database.appSettings.clear();
-          await this.database.appSettings.bulkAdd(d.appSettings as never[]);
-        }
 
+        const restoreTimestamp = nowIso();
         await this.database.changeLogs.add({
           id: generateId(),
-          timestamp: nowIso(),
-          operation: 'restore',
+          timestamp: restoreTimestamp,
+          operation: 'system',
           entityType: 'system',
           entityId: 'global',
           summary: 'Restauración completa de copia JSON aplicada.',
         });
+
+        if (Array.isArray(d.appSettings) && d.appSettings.length > 0) {
+          await this.database.appSettings.clear();
+          const syncedSettings = (d.appSettings as AppSettings[]).map((s) =>
+            s.id === 'global'
+              ? {
+                  ...s,
+                  schemaVersion: CURRENT_SCHEMA_VERSION,
+                  appVersion: APP_VERSION,
+                  // Marcar lastBackupAt >= restoreTimestamp para que quede inmediatamente en VERDE sincronizado!
+                  lastBackupAt: restoreTimestamp,
+                  updatedAt: restoreTimestamp,
+                }
+              : s
+          );
+          await this.database.appSettings.bulkAdd(syncedSettings as never[]);
+        } else {
+          const cur = await this.database.appSettings.get('global');
+          if (cur) {
+            await this.database.appSettings.put({
+              ...cur,
+              lastBackupAt: restoreTimestamp,
+              updatedAt: restoreTimestamp,
+            });
+          }
+        }
       }
     );
   }
@@ -343,6 +381,7 @@ export class StorageMaintenanceRepository {
         this.database.installations,
         this.database.groups,
         this.database.devices,
+        this.database.windTurbines,
         this.database.interfaces,
         this.database.networks,
         this.database.ipAddresses,
@@ -359,6 +398,7 @@ export class StorageMaintenanceRepository {
           this.database.installations.clear(),
           this.database.groups.clear(),
           this.database.devices.clear(),
+          this.database.windTurbines.clear(),
           this.database.interfaces.clear(),
           this.database.networks.clear(),
           this.database.ipAddresses.clear(),
@@ -378,10 +418,15 @@ export class StorageMaintenanceRepository {
           appVersion: APP_VERSION,
           theme: 'dark',
           hoverDelayMs: 350,
+          autoSyncCheckEnabled: true,
+          autoSyncIntervalMinutes: 5,
           showTechnicalIds: false,
           showInventoryIcons: true,
           inventoryColumns: [...DEFAULT_INVENTORY_COLUMNS],
           roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
+          customDeviceTypes: [],
+          clusterBoxColorHex: '#f59e0b',
+          pdfDefaultTheme: 'light',
           subnetColorRules: DEFAULT_SUBNET_COLOR_RULES.map((r) => ({ ...r })),
           initializedAt: now,
           updatedAt: now,

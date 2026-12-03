@@ -9,6 +9,7 @@ import type {
   Network,
   NetworkInterface,
   ValidationVersion,
+  WindTurbine,
 } from '../../domain/models/entities';
 import { generateId, nowIso } from '../../utils/id';
 import { db, type PSPnetDatabase } from '../db';
@@ -24,6 +25,7 @@ export interface ReversibleDeletionEntry {
     installations?: Installation[];
     groups?: Group[];
     devices?: Device[];
+    windTurbines?: WindTurbine[];
     interfaces?: NetworkInterface[];
     networks?: Network[];
     ipAddresses?: IpAddress[];
@@ -159,6 +161,7 @@ class DeletionUndoManager {
         database.installations,
         database.groups,
         database.devices,
+        database.windTurbines,
         database.interfaces,
         database.networks,
         database.ipAddresses,
@@ -178,6 +181,9 @@ class DeletionUndoManager {
         }
         if (payload.devices?.length) {
           await database.devices.bulkPut(payload.devices);
+        }
+        if (payload.windTurbines?.length) {
+          await database.windTurbines.bulkPut(payload.windTurbines);
         }
         if (payload.networks?.length) {
           await database.networks.bulkPut(payload.networks);

@@ -99,7 +99,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
   const [installationId, setInstallationId] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<DeviceRole>('switch');
+  const [role, setRole] = useState<DeviceRole | string>('switch');
   const [vendor, setVendor] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
@@ -494,6 +494,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               role={role}
               iconOverride={iconOverride}
               roleDefaultIcons={settings?.roleDefaultIcons}
+              customDeviceTypes={settings?.customDeviceTypes}
             />
             <div>
               <h2
@@ -576,12 +577,17 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 id="dev-role"
                 disabled={readOnly || submitting}
                 value={role}
-                onChange={(e) => setRole(e.target.value as DeviceRole)}
+                onChange={(e) => setRole(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 {SELECTABLE_DEVICE_ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {getRoleDisplayLabel(r, settings?.roleCustomLabels)}
+                    {getRoleDisplayLabel(r, settings?.roleCustomLabels, settings?.customDeviceTypes)}
+                  </option>
+                ))}
+                {(settings?.customDeviceTypes ?? []).map((ct) => (
+                  <option key={ct.key} value={ct.key}>
+                    {ct.label} (Personalizado)
                   </option>
                 ))}
               </select>
@@ -734,6 +740,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     role={role}
                     iconOverride={iconOverride}
                     roleDefaultIcons={settings?.roleDefaultIcons}
+              customDeviceTypes={settings?.customDeviceTypes}
                     accentColor={textColorOverride || settings?.roleTextColors?.[role] || '#10b981'}
                   />
                 </span>

@@ -15,7 +15,7 @@ import { AppColorPalettePicker } from './AppColorPalettePicker';
 
 interface RoleIconPickerModalProps {
   open: boolean;
-  role: DeviceRole | null;
+  role: DeviceRole | string | null;
   currentIconSpec: string;
   currentLabel: string;
   currentTextColor: string;
@@ -49,8 +49,8 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
 
   useEffect(() => {
     if (!open || !role) return;
-    setSelectedIcon(currentIconSpec || DEFAULT_ROLE_ICON_MAP[role]);
-    setLabelInput(currentLabel || DEVICE_ROLE_LABELS[role]);
+    setSelectedIcon(currentIconSpec || (DEFAULT_ROLE_ICON_MAP as Record<string, string>)[role] || 'hard_drive');
+    setLabelInput(currentLabel || (DEVICE_ROLE_LABELS as Record<string, string>)[role] || role);
     setTextColor(currentTextColor || '');
     setHoveredTitle('');
     setError(null);
@@ -78,7 +78,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
     e.preventDefault();
     await onSave({
       iconSpec: selectedIcon,
-      customLabel: labelInput.trim() || DEVICE_ROLE_LABELS[role],
+      customLabel: labelInput.trim() || (DEVICE_ROLE_LABELS as Record<string, string>)[role] || role,
       textColor: textColor.trim() || undefined,
     });
     onClose();
@@ -139,7 +139,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
                 />
                 <button
                   type="button"
-                  onClick={() => setLabelInput(DEVICE_ROLE_LABELS[role])}
+                  onClick={() => setLabelInput((DEVICE_ROLE_LABELS as Record<string, string>)[role] || role)}
                   title="Restaurar nombre original"
                   className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
                 >
@@ -229,8 +229,8 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
               disabled={readOnly}
               onClick={async () => {
                 await onSave({
-                  iconSpec: DEFAULT_ROLE_ICON_MAP[role],
-                  customLabel: DEVICE_ROLE_LABELS[role],
+                  iconSpec: (DEFAULT_ROLE_ICON_MAP as Record<string, string>)[role] || 'hard_drive',
+                  customLabel: (DEVICE_ROLE_LABELS as Record<string, string>)[role] || role,
                   textColor: undefined,
                 });
                 onClose();

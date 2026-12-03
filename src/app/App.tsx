@@ -5,6 +5,8 @@ import { Layout } from './Layout';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { InstallationsPage } from '../features/installations/InstallationsPage';
 import { InventoryPage } from '../features/inventory/InventoryPage';
+import { WindTurbinesPage } from '../features/turbines/WindTurbinesPage';
+import { ImportsPage } from '../features/imports/ImportsPage';
 import { DiagramsOverviewPage } from '../features/diagrams/DiagramsOverviewPage';
 import { PhaseModuleNoticePage } from '../features/common/PhaseModuleNoticePage';
 import { AdminPage } from '../features/admin/AdminPage';
@@ -43,21 +45,9 @@ const AppShell: React.FC = () => {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/instalaciones" element={<InstallationsPage />} />
           <Route path="/inventario" element={<InventoryPage />} />
+          <Route path="/aerogeneradores" element={<WindTurbinesPage />} />
           <Route path="/esquemas" element={<DiagramsOverviewPage />} />
-          <Route
-            path="/importaciones"
-            element={
-              <PhaseModuleNoticePage
-                title="Importación de Inventarios"
-                subtitle="Carga asistida de libros Excel (.xlsx) y CSV con plantillas versionadas y vista previa."
-                targetPhase="Fase 5"
-                scopePoints={[
-                  'Compatibilidad con Plantilla_Direccionamiento_AljarafePS_v6.xlsx, Plantilla_EcoNetFlow.xlsx (v1) y plantilla nativa v2.',
-                  'Limpieza de espacios no separables (NBSP), mapeo de columnas y avisos de conflicto sin bloqueo forzoso.',
-                ]}
-              />
-            }
-          />
+          <Route path="/importaciones" element={<ImportsPage />} />
           <Route
             path="/asistente"
             element={

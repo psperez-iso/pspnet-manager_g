@@ -162,7 +162,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
         installation: item.installationName,
         group: item.groupName ?? '',
         name: item.device.name,
-        role: DEVICE_ROLE_LABELS[item.device.role],
+        role: (DEVICE_ROLE_LABELS as Record<string, string>)[item.device.role] ?? item.device.role,
         vendor: item.device.vendor ?? '',
         model: item.device.model ?? '',
         serial: item.device.serialNumber ?? '',

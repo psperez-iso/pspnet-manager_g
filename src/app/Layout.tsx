@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   Bot,
   Database,
+  Fan,
   FileSpreadsheet,
   HardDrive,
   LayoutDashboard,
@@ -32,6 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
   { to: '/instalaciones', label: 'Instalaciones', icon: Wind },
   { to: '/inventario', label: 'Inventario', icon: Server },
+  { to: '/aerogeneradores', label: 'Aerogeneradores', icon: Fan },
   { to: '/esquemas', label: 'Esquemas', icon: Network },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
   { to: '/asistente', label: 'Asistente técnico', icon: Bot },

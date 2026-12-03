@@ -16,6 +16,7 @@ export function getSnapshotTransactionTables(database: PSPnetDatabase) {
     database.ipAddresses,
     database.connections,
     database.diagrams,
+    database.windTurbines,
     database.validationVersions,
     database.changeLogs,
   ];
@@ -38,6 +39,7 @@ export async function createValidatedSnapshot(
     ipAddresses,
     connections,
     diagrams,
+    windTurbines,
     existingVersions,
   ] = await Promise.all([
     database.installations.get(installationId),
@@ -48,6 +50,7 @@ export async function createValidatedSnapshot(
     database.ipAddresses.where('installationId').equals(installationId).toArray(),
     database.connections.where('installationId').equals(installationId).toArray(),
     database.diagrams.where('installationId').equals(installationId).toArray(),
+    database.windTurbines.where('installationId').equals(installationId).toArray(),
     database.validationVersions.where('installationId').equals(installationId).toArray(),
   ]);
 
@@ -76,6 +79,7 @@ export async function createValidatedSnapshot(
       ipAddresses,
       connections,
       diagrams,
+      windTurbines,
     },
   };
 

@@ -12,15 +12,43 @@ export const INSTALLATION_TYPES = [
 export type InstallationType = (typeof INSTALLATION_TYPES)[number];
 
 export const INSTALLATION_TYPE_LABELS: Record<InstallationType, string> = {
-  wind: 'Parque eólico',
+  wind: 'Planta eólica',
   pv: 'Planta fotovoltaica',
-  thermosolar: 'Termosolar',
-  substation: 'Subestación',
+  thermosolar: 'Planta termosolar',
+  substation: 'Subestación eléctrica',
   control_center: 'Centro de control',
-  bess: 'Almacenamiento BESS',
-  hydro: 'Hidroeléctrica',
+  bess: 'Almacenamiento baterías',
+  hydro: 'Planta hidroeléctrica',
   other: 'Otra instalación',
 };
+
+export const INSTALLATION_TYPE_CODES: Record<InstallationType, string> = {
+  wind: 'PE',
+  pv: 'PFV',
+  thermosolar: 'PTS',
+  substation: 'SET',
+  control_center: 'CC',
+  bess: 'BESS',
+  hydro: 'CH',
+  other: 'OTR',
+};
+
+export const WIND_TECHNOLOGISTS = [
+  'Gamesa',
+  'Siemens Gamesa',
+  'Vestas',
+  'GE',
+  'Nordex',
+  'Acciona',
+  'Enercon',
+  'Alstom / Ecotècnia',
+  'Suzlon',
+  'Goldwind',
+  'Envision',
+  'Ingeteam',
+  'Made',
+  'Otro tecnólogo',
+] as const;
 
 export const VALIDATION_STATUSES = [
   'in_preparation',
@@ -142,6 +170,8 @@ export const DEVICE_ROLE_LABELS: Record<DeviceRole, string> = {
 export const BUILTIN_ICON_KEYS = [
   // Energías Renovables y Planta
   'wind_turbine',
+  'wind_farm_net',
+  'control_center_cc',
   'solar_panel',
   'solar_tracker',
   'hydro_dam',
@@ -197,6 +227,8 @@ export type BuiltinIconKey = (typeof BUILTIN_ICON_KEYS)[number];
 
 export const BUILTIN_ICON_LABELS: Record<BuiltinIconKey, string> = {
   wind_turbine: 'Aerogenerador (Mástil 3 palas)',
+  wind_farm_net: 'Red de Aeros (Varios pequeños aerogeneradores)',
+  control_center_cc: 'Centro de Control (CC)',
   solar_panel: 'Placa Solar Fotovoltaica Inclinada',
   solar_tracker: 'Tracker / Seguidor Solar',
   hydro_dam: 'Central Hidroeléctrica',
