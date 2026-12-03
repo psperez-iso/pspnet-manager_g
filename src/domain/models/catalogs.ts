@@ -502,6 +502,6 @@ export function formatPortBadgeLabel(raw?: string): string | undefined {
   return clean.toLowerCase();
 }
 
-export function isNonNetworkElementRole(role: DeviceRole): boolean {
+export function isNonNetworkElementRole(role: DeviceRole | string): boolean {
   return role === 'meter' || role === 'weather_station' || role === 'ups' || role === 'tracker';
 }

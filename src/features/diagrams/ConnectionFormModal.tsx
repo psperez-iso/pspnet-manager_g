@@ -6,13 +6,13 @@ import {
   CONNECTION_MEDIUM_LABELS,
   CONNECTION_STATES,
   CONNECTION_STATE_LABELS,
-  DEVICE_ROLE_LABELS,
   type ConnectionMediumType,
   type ConnectionValidationState,
 } from '../../domain/models/catalogs';
 import type { Connection, Device } from '../../domain/models/entities';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { getRoleDisplayLabel } from '../../components/ui/DeviceIconBadge';
 import { useAppContext } from '../../app/AppContext';
 import { connectionRepository } from '../../storage/repositories/connectionRepository';
 
@@ -265,7 +265,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({DEVICE_ROLE_LABELS[d.role]}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
+                      {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels, settings?.customDeviceTypes)}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
                     </option>
                   ))}
                 </select>
@@ -339,7 +339,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({DEVICE_ROLE_LABELS[d.role]}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
+                      {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels, settings?.customDeviceTypes)}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
                     </option>
                   ))}
                 </select>

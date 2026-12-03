@@ -110,7 +110,7 @@ export class IpAddressRepository {
         ipAddress: ip.address,
         deviceId: dev.id,
         deviceName: dev.name,
-        roleLabel: DEVICE_ROLE_LABELS[dev.role],
+        roleLabel: (DEVICE_ROLE_LABELS as Record<string, string>)[dev.role] ?? dev.role,
         isPreferredGatewayRole: isPreferred,
       });
     }

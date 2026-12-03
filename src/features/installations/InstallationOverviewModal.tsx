@@ -15,7 +15,13 @@ import {
   INSTALLATION_TYPE_LABELS,
   IP_CATEGORY_LABELS,
 } from '../../domain/models/catalogs';
-import type { Device, Installation } from '../../domain/models/entities';
+import type {
+  Device,
+  Group,
+  Installation,
+  IpAddress,
+  WindTurbine,
+} from '../../domain/models/entities';
 import { db } from '../../storage/db';
 import {
   DeviceIconBadge,
@@ -57,39 +63,39 @@ export const InstallationOverviewModal: React.FC<
   const instId = installation?.id ?? '';
 
   const devices = useLiveQuery(
-    () =>
+    async (): Promise<Device[]> =>
       instId
         ? db.devices.where('installationId').equals(instId).toArray()
-        : Promise.resolve([]),
+        : [],
     [instId],
-    []
+    [] as Device[]
   );
 
   const groups = useLiveQuery(
-    () =>
+    async (): Promise<Group[]> =>
       instId
         ? db.groups.where('installationId').equals(instId).toArray()
-        : Promise.resolve([]),
+        : [],
     [instId],
-    []
+    [] as Group[]
   );
 
   const ips = useLiveQuery(
-    () =>
+    async (): Promise<IpAddress[]> =>
       instId
         ? db.ipAddresses.where('installationId').equals(instId).toArray()
-        : Promise.resolve([]),
+        : [],
     [instId],
-    []
+    [] as IpAddress[]
   );
 
   const turbines = useLiveQuery(
-    () =>
+    async (): Promise<WindTurbine[]> =>
       instId
         ? db.windTurbines.where('installationId').equals(instId).toArray()
-        : Promise.resolve([]),
+        : [],
     [instId],
-    []
+    [] as WindTurbine[]
   );
 
   if (!open || !installation) return null;

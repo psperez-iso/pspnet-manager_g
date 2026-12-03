@@ -1371,8 +1371,8 @@ const TopologyCanvasInner: React.FC<{
 
       const isNonNetworkElementLink =
         conn.mediumType === 'serial' ||
-        (srcDev ? isNonNetworkElementRole(srcDev.role as never) : false) ||
-        (tgtDev ? isNonNetworkElementRole(tgtDev.role as never) : false);
+        (srcDev ? isNonNetworkElementRole(srcDev.role) : false) ||
+        (tgtDev ? isNonNetworkElementRole(tgtDev.role) : false);
 
       const srcIface = conn.sourceInterfaceId
         ? ifaceMap.get(conn.sourceInterfaceId)

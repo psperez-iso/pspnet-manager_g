@@ -324,7 +324,7 @@ export class DeviceRepository {
         const searchable = normalizeForSearch(
           [
             dev.name,
-            DEVICE_ROLE_LABELS[dev.role],
+            ((DEVICE_ROLE_LABELS as Record<string, string>)[dev.role] ?? dev.role),
             dev.vendor,
             dev.model ?? '',
             dev.serialNumber ?? '',
@@ -502,7 +502,7 @@ export class DeviceRepository {
           operation: 'create',
           entityType: 'device',
           entityId: created.id,
-          summary: `Alta de dispositivo «${created.name}» (${DEVICE_ROLE_LABELS[created.role]}, ID ${created.id.slice(0, 8)}).`,
+          summary: `Alta de dispositivo «${created.name}» (${((DEVICE_ROLE_LABELS as Record<string, string>)[created.role] ?? created.role)}, ID ${created.id.slice(0, 8)}).`,
         });
       }
     );
