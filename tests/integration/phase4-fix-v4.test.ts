@@ -157,6 +157,6 @@ describe('Fase 4 Fix v4 — UCS/RTU/PLC independientes, duplicado masivo, cuadro
       sampleJson
     );
     expect(cmp.status).toBe('file_is_newer');
-    expect(cmp.fileCounts).toEqual({ installations: 1, devices: 2, ips: 1 });
+    expect(cmp.fileCounts).toEqual({ installations: 1, devices: 2, ips: 1, turbines: 0 });
   });
 });
