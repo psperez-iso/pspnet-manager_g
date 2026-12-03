@@ -27,6 +27,8 @@ export class SettingsRepository {
     if (existing) {
       return {
         ...existing,
+        autoSyncCheckEnabled: existing.autoSyncCheckEnabled ?? true,
+        autoSyncIntervalMinutes: existing.autoSyncIntervalMinutes ?? 5,
         showTechnicalIds: existing.showTechnicalIds ?? false,
         showInventoryIcons: existing.showInventoryIcons ?? true,
         inventoryColumns:
@@ -52,6 +54,8 @@ export class SettingsRepository {
   async updatePreferences(input: {
     theme?: ThemeMode;
     hoverDelayMs?: number;
+    autoSyncCheckEnabled?: boolean;
+    autoSyncIntervalMinutes?: number;
     showTechnicalIds?: boolean;
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
@@ -73,6 +77,12 @@ export class SettingsRepository {
           ...current,
           ...(parsed.theme !== undefined ? { theme: parsed.theme } : {}),
           ...(parsed.hoverDelayMs !== undefined ? { hoverDelayMs: parsed.hoverDelayMs } : {}),
+          ...(parsed.autoSyncCheckEnabled !== undefined
+            ? { autoSyncCheckEnabled: parsed.autoSyncCheckEnabled }
+            : {}),
+          ...(parsed.autoSyncIntervalMinutes !== undefined
+            ? { autoSyncIntervalMinutes: parsed.autoSyncIntervalMinutes }
+            : {}),
           ...(parsed.showTechnicalIds !== undefined
             ? { showTechnicalIds: parsed.showTechnicalIds }
             : {}),

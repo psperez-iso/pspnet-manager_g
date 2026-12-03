@@ -74,6 +74,7 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
   );
 
   const dateStr = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid',
     dateStyle: 'short',
     timeStyle: 'short',
   }).format(new Date());

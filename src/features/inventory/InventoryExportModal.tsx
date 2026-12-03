@@ -9,6 +9,7 @@ import {
   type DeviceListItem,
 } from '../../storage/repositories/deviceRepository';
 import { db } from '../../storage/db';
+import { getSpainFileTimestamp } from '../../utils/sanitize';
 
 type ExportScope = 'current_filtered' | 'single_installation' | 'all_inventory';
 
@@ -195,7 +196,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
       const ws = XLSX.utils.json_to_sheet(sheetData);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Inventario_PSPnet');
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = getSpainFileTimestamp(false);
       XLSX.writeFile(wb, `PSPnet_Inventario_${stamp}.xlsx`);
     } finally {
       setBusy(false);
@@ -307,7 +308,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
         cursorY += 6.8;
       });
 
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = getSpainFileTimestamp(false);
       pdf.save(`PSPnet_Informe_Inventario_${stamp}.pdf`);
     } finally {
       setBusy(false);

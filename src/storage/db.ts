@@ -126,6 +126,8 @@ export async function initializeDatabase(
           appVersion: APP_VERSION,
           theme: 'dark',
           hoverDelayMs: 350,
+          autoSyncCheckEnabled: true,
+          autoSyncIntervalMinutes: 5,
           showTechnicalIds: false,
           showInventoryIcons: true,
           inventoryColumns: [...DEFAULT_INVENTORY_COLUMNS],

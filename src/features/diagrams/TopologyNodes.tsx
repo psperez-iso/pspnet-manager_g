@@ -129,7 +129,7 @@ export interface VlanBusNodeData extends Record<string, unknown> {
   ) => void;
 }
 
-const SLOT_PERCENTAGES = ['16%', '33%', '50%', '67%', '84%'];
+const SLOT_PERCENTAGES = ['12%', '25%', '38%', '50%', '62%', '75%', '88%'];
 
 function renderPerimeterHandles(editMode: boolean) {
   const visibilityCls = editMode

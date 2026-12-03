@@ -2,11 +2,10 @@
 
 Aplicación web **local-first**, individual y estática en español para gestionar el inventario de instalaciones renovables, su direccionamiento IPv4/VLAN, sus esquemas de comunicaciones y el apoyo al diagnóstico técnico local.
 
-## Estado actual: Fase 4 Fix v4 completada (v0.4.4)
+## Estado actual: Fase 4 Fix v5 completada (v0.4.5)
 
-Incluye todas las funcionalidades acumuladas hasta **Fase 4 Fix v4**:
-- **Comprobación en Inicio de copia JSON más actual en tu PC:** Vincula una carpeta local en Chrome/Edge o compara cualquier `.json` para saber si hay cambios más recientes y actualizar la web en un clic.
-- **Modo Visualización limpio vs Modo Edición en Esquemas:** En Visualización desaparecen todos los puntos/círculos de unión y los botones que alteran el plano (igual que al exportar el PDF).
-- **Disposición horizontal apaisada (`bien.pdf`), botón «Ajustar» e `iRMC` profundo:** Auto-ordenación horizontal con Switch Barra central, satélites próximos, equipos sin conexión abajo (con check mostrar/ocultar), botón **Ajustar** que endereza líneas respetando tu estructura, auto-expansión de armarios al mover equipos dentro y trazo directo hasta la sub-caja de `iRMC` sin cruzar por detrás de `Hyper-V`.
-- **Duplicación masiva (`1–200`) y Cuadros contraídos para series (`Trackers`):** Al duplicar pregunta cuántas copias crear de una sola vez y permite combinar series (o agrupa automáticamente ≥4 hojas iguales) en un cuadro contraído con una sola línea y ventana emergente de detalle.
-- **36 iconos renovables/redes, separación `UCS` / `RTU` / `PLC` y Colores en uso:** Galería visual clicable en Administración (Aerogenerador, Solar FV, Hidro, SET, BESS, UCS, RTU, PLC…), edición del nombre y color de texto del tipo y selector rápido de todos los colores en uso en la app.
+Incluye todas las mejoras acumuladas hasta **Fase 4 Fix v5**:
+- **Sincronización automática en barra superior (Verde / Rojo) y Hora oficial de España:** Botón superior **Sincronización** en todas las pantallas (verde al día, rojo pendiente con importación directa del JSON más actual), revisión automática al abrir la app y cada X minutos configurables en *Administración*, y sellos `Europe/Madrid` (CET/CEST).
+- **Armarios ceñidos y respeto al tamaño manual + Cero puntos de unión solapados:** Recuadros de armarios ajustados sin espacio sobrante gigante, respeto estricto al tamaño redimensionado manualmente (`manualSize`), reserva única de puntos de unión (7 ranuras por cara, bloqueando reutilización al arrastrar extremos), ajuste fino al píxel en enlaces laterales (`NPort`), auto-ordenación automática al crear equipos nuevos, minimapa compacto expandible al pasar el ratón o pinchar, deshabilitado oscuro de *Con armarios* si no existen armarios y estado vacío claro si la planta aún no tiene dispositivos.
+- **Inventario ordenable, desplegable de agrupaciones y selección bajo demanda:** Cuadros de selección ocultos por defecto (activables con *Seleccionar varios* para combinar o borrar en bloque), flechita desplegable `▸ / ▾` en dispositivos contenedores (`Trackers`), pregunta de alcance al borrar una agrupación y ordenación por columnas/desplegable.
+- **44 iconos renovables/informáticos diferenciados + Cola acotada de Deshacer:** SVGs propios de Aerogenerador (mástil 3 palas), Placa solar inclinada, Muro Firewall, Switch industrial vs compacto, Router mini, Rack IT, Patch Panel, restauración individual de un solo icono, tarjetas compactas y aviso de *Deshacer* de 5 s con historial recuperable en *Administración* (máx. 15 acciones).

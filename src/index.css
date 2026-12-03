@@ -23,3 +23,32 @@
     color: #f1f5f9;
   }
 }
+
+/* Minimapa compacto abajo a la derecha que se agranda suavemente al pasar el ratón o al pincharlo */
+.pspnet-minimap-compact.react-flow__minimap {
+  width: 78px !important;
+  height: 54px !important;
+  opacity: 0.65;
+  transition: width 200ms ease, height 200ms ease, opacity 200ms ease, box-shadow 200ms ease;
+  cursor: pointer;
+}
+
+.pspnet-minimap-compact.react-flow__minimap svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.pspnet-minimap-compact.react-flow__minimap:hover,
+.pspnet-minimap-expanded.react-flow__minimap {
+  width: 200px !important;
+  height: 145px !important;
+  opacity: 0.98;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  transition: width 200ms ease, height 200ms ease, opacity 200ms ease, box-shadow 200ms ease;
+  cursor: pointer;
+}
+
+.pspnet-minimap-expanded.react-flow__minimap svg {
+  width: 100% !important;
+  height: 100% !important;
+}

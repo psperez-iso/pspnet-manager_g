@@ -223,7 +223,25 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
             </p>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={async () => {
+                await onSave({
+                  iconSpec: DEFAULT_ROLE_ICON_MAP[role],
+                  customLabel: DEVICE_ROLE_LABELS[role],
+                  textColor: undefined,
+                });
+                onClose();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Restaurar sólo este icono/elemento</span>
+            </button>
+
+            <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -238,6 +256,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
             >
               Aplicar ajuste
             </button>
+            </div>
           </div>
         </form>
       </div>

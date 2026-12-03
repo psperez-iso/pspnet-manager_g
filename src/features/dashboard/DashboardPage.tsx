@@ -1,19 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertCircle,
   CheckCircle2,
-  Download,
-  FileSearch,
-  FolderSync,
   HardDrive,
   Network,
   Plus,
-  RefreshCw,
   Server,
   ShieldCheck,
-  Upload,
   Wind,
 } from 'lucide-react';
 import {
@@ -25,144 +20,12 @@ import {
 } from '../../domain/models/catalogs';
 import { getRoleDisplayLabel } from '../../components/ui/DeviceIconBadge';
 import { dashboardRepository } from '../../storage/repositories/dashboardRepository';
-import { storageMaintenanceRepository } from '../../storage/repositories/storageMaintenanceRepository';
-import {
-  checkLinkedFolderForNewestBackup,
-  compareSnapshotJsonWithLocalDb,
-  exportSnapshotDirectlyToLinkedFolder,
-  getLinkedDirectoryHandle,
-  isDirectoryPickerSupported,
-  pickAndLinkLocalBackupFolder,
-  type BackupFreshnessComparison,
-} from '../../storage/localFolderSync';
 import { formatDateTimeEs } from '../../utils/sanitize';
 import { useAppContext } from '../../app/AppContext';
 
 export const DashboardPage: React.FC = () => {
-  const { settings, refreshSettings, readOnly } = useAppContext();
+  const { settings } = useAppContext();
   const metrics = useLiveQuery(() => dashboardRepository.getMetrics(), [], null);
-
-  const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
-  const [comparisonResult, setComparisonResult] =
-    useState<BackupFreshnessComparison | null>(null);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [checkingSync, setCheckingSync] = useState(false);
-
-  useEffect(() => {
-    void getLinkedDirectoryHandle().then((h) => {
-      if (h) setLinkedFolderName(h.name);
-    });
-  }, []);
-
-  const handleLinkFolder = async () => {
-    setSyncError(null);
-    setSyncMessage(null);
-    try {
-      const handle = await pickAndLinkLocalBackupFolder();
-      setLinkedFolderName(handle.name);
-      setCheckingSync(true);
-      const res = await checkLinkedFolderForNewestBackup();
-      if (res.status === 'no_json_found') {
-        setComparisonResult(null);
-        setSyncMessage(
-          `Carpeta «${res.folderName}» vinculada. Todavía no contiene archivos JSON de PSPnet Manager.`
-        );
-      } else {
-        setComparisonResult(res);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name !== 'AbortError') {
-        setSyncError(err.message);
-      }
-    } finally {
-      setCheckingSync(false);
-    }
-  };
-
-  const handleCheckLinkedFolderNow = async () => {
-    setSyncError(null);
-    setSyncMessage(null);
-    setCheckingSync(true);
-    try {
-      const res = await checkLinkedFolderForNewestBackup();
-      if (res.status === 'no_json_found') {
-        setComparisonResult(null);
-        setSyncMessage(
-          `No se encontraron archivos JSON de PSPnet Manager dentro de la carpeta «${res.folderName}».`
-        );
-      } else {
-        setComparisonResult(res);
-      }
-    } catch (err) {
-      setSyncError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo comprobar la carpeta local.'
-      );
-    } finally {
-      setCheckingSync(false);
-    }
-  };
-
-  const handleManualCompareFile = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setSyncError(null);
-    setSyncMessage(null);
-    try {
-      const text = await file.text();
-      const res = await compareSnapshotJsonWithLocalDb(file.name, text);
-      setComparisonResult(res);
-    } catch (err) {
-      setSyncError(
-        err instanceof Error
-          ? err.message
-          : 'El archivo seleccionado no es una copia JSON válida.'
-      );
-    } finally {
-      e.target.value = '';
-    }
-  };
-
-  const handleApplyNewerJson = async () => {
-    if (!comparisonResult) return;
-    setSyncError(null);
-    try {
-      await storageMaintenanceRepository.importFullSnapshot(
-        comparisonResult.rawJsonText
-      );
-      await refreshSettings();
-      setSyncMessage(
-        `Aplicación actualizada correctamente con «${comparisonResult.fileName}».`
-      );
-      setComparisonResult(null);
-    } catch (err) {
-      setSyncError(
-        err instanceof Error ? err.message : 'Error al importar el JSON.'
-      );
-    }
-  };
-
-  const handleExportToLinkedFolder = async () => {
-    setSyncError(null);
-    try {
-      const savedName = await exportSnapshotDirectlyToLinkedFolder();
-      await refreshSettings();
-      setComparisonResult(null);
-      setSyncMessage(
-        `Copia actualizada «${savedName}» guardada directamente en tu carpeta vinculada.`
-      );
-    } catch (err) {
-      setSyncError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo guardar en la carpeta vinculada.'
-      );
-    }
-  };
 
   const installationTypeEntries = metrics
     ? (Object.entries(metrics.installationsByType) as Array<[InstallationType, number]>)
@@ -184,7 +47,7 @@ export const DashboardPage: React.FC = () => {
             Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Resumen general local, comprobación de copia JSON más reciente en tu PC y estado de consistencia
+            Resumen general de instalaciones renovables, inventario y estado de consistencia
           </p>
         </div>
 
@@ -205,148 +68,6 @@ export const DashboardPage: React.FC = () => {
           </Link>
         </div>
       </div>
-
-      {/* PANEL DE COMPROBACIÓN DE ARCHIVO JSON MÁS ACTUAL EN EL PC (Propuestas A + B) */}
-      <section className="rounded-2xl border border-emerald-500/30 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <div className="flex items-start gap-3">
-            <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-600 dark:text-emerald-400">
-              <FolderSync className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Sincronización y comprobación de copia JSON en tu PC
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                {linkedFolderName ? (
-                  <>
-                    Carpeta vinculada en este PC:{' '}
-                    <strong className="font-mono text-emerald-700 dark:text-emerald-300">
-                      {linkedFolderName}
-                    </strong>
-                    . Comprueba en un clic si existe una exportación más actual.
-                  </>
-                ) : (
-                  'Vincula una carpeta de tu PC (Chrome/Edge) o selecciona un archivo .json para verificar si tu aplicación web tiene los últimos cambios.'
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {isDirectoryPickerSupported() && (
-              <button
-                type="button"
-                disabled={checkingSync}
-                onClick={() => void handleLinkFolder()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <FolderSync className="h-3.5 w-3.5 text-emerald-500" />
-                <span>
-                  {linkedFolderName ? 'Cambiar carpeta' : 'Vincular carpeta del PC'}
-                </span>
-              </button>
-            )}
-
-            {linkedFolderName && (
-              <>
-                <button
-                  type="button"
-                  disabled={checkingSync}
-                  onClick={() => void handleCheckLinkedFolderNow()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${checkingSync ? 'animate-spin' : ''}`}
-                  />
-                  <span>Comprobar carpeta ahora</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => void handleExportToLinkedFolder()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Guardar copia en carpeta</span>
-                </button>
-              </>
-            )}
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300">
-              <FileSearch className="h-3.5 w-3.5" />
-              <span>Comparar archivo JSON…</span>
-              <input
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => void handleManualCompareFile(e)}
-                className="hidden"
-              />
-            </label>
-          </div>
-        </div>
-
-        {syncMessage && (
-          <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
-            {syncMessage}
-          </div>
-        )}
-
-        {syncError && (
-          <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-700 dark:text-red-300">
-            {syncError}
-          </div>
-        )}
-
-        {comparisonResult && (
-          <div
-            className={`mt-3 flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-xs sm:flex-row sm:items-center ${
-              comparisonResult.status === 'file_is_newer'
-                ? 'border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200'
-                : comparisonResult.status === 'app_has_unexported_changes'
-                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-900 dark:text-sky-200'
-                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
-            }`}
-          >
-            <div className="space-y-0.5">
-              <div className="font-bold">
-                {comparisonResult.status === 'file_is_newer' &&
-                  `¡Se encontró un JSON más reciente! («${comparisonResult.fileName}»)`}
-                {comparisonResult.status === 'app_is_up_to_date' &&
-                  `Tu aplicación web está al día respecto a «${comparisonResult.fileName}».`}
-                {comparisonResult.status === 'app_has_unexported_changes' &&
-                  `Tu aplicación web tiene cambios más recientes que «${comparisonResult.fileName}».`}
-              </div>
-              <div className="text-[11px] opacity-90">
-                Fecha del JSON: <strong>{formatDateTimeEs(comparisonResult.fileExportedAt)}</strong> ({comparisonResult.fileCounts.installations} plantas, {comparisonResult.fileCounts.devices} equipos, {comparisonResult.fileCounts.ips} IPs) · Último cambio local:{' '}
-                <strong>{formatDateTimeEs(comparisonResult.localLatestChangeAt)}</strong>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2">
-              {comparisonResult.status === 'file_is_newer' && (
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => void handleApplyNewerJson()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 font-bold text-slate-950 hover:bg-amber-400"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Actualizar app e importar JSON</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setComparisonResult(null)}
-                className="underline opacity-80 hover:opacity-100"
-              >
-                Ocultar
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
 
       {/* Tarjetas KPI principales */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -568,22 +289,21 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <HardDrive className="h-5 w-5 text-emerald-500" />
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Persistencia local y privacidad
+                Persistencia local y sincronización
               </h2>
             </div>
             <Link
               to="/administracion"
               className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
             >
-              Ver detalles
+              Configurar en Administración
             </Link>
           </div>
           <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            Todos los datos residen exclusivamente en <strong>IndexedDB</strong> de este navegador.
-            Ninguna información se envía a servidores ni servicios externos.
+            Usa el botón superior <strong>Sincronización</strong> (verde = al día, rojo = cambios o JSON más actual pendiente) desde cualquier pantalla.
           </p>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            Última copia de seguridad externa registrada:{' '}
+            Última copia JSON registrada (hora España):{' '}
             <strong>
               {metrics?.lastBackupAt
                 ? formatDateTimeEs(metrics.lastBackupAt)

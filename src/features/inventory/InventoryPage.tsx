@@ -1,16 +1,23 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
+  ArrowDownAZ,
   ArrowLeft,
   ArrowRight,
+  ArrowUpDown,
   ArrowUpRight,
   Cable,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FolderTree,
+  Layers,
   Network as NetworkIcon,
   Pencil,
   Plus,
@@ -23,14 +30,15 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_INVENTORY_COLUMNS,
-  SELECTABLE_DEVICE_ROLES,
   INVENTORY_COLUMN_KEYS,
   INVENTORY_COLUMN_LABELS,
   IP_CATEGORY_LABELS,
+  SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
   type InventoryColumnKey,
 } from '../../domain/models/catalogs';
 import type { Device } from '../../domain/models/entities';
+import { parseIpv4ToInt } from '../../domain/ipv4/ipv4Engine';
 import { installationRepository } from '../../storage/repositories/installationRepository';
 import { groupRepository } from '../../storage/repositories/groupRepository';
 import { networkRepository } from '../../storage/repositories/networkRepository';
@@ -46,15 +54,16 @@ import {
   getDeviceEffectiveTextColor,
   getRoleDisplayLabel,
 } from '../../components/ui/DeviceIconBadge';
-import { ClusterMembersModal } from './ClusterMembersModal';
-import { Layers } from 'lucide-react';
 import { GroupsManagerPanel } from './GroupsManagerPanel';
 import { NetworksManagerPanel } from './NetworksManagerPanel';
 import { DeviceFormModal } from './DeviceFormModal';
 import { DeviceAddressingModal } from './DeviceAddressingModal';
 import { InventoryExportModal } from './InventoryExportModal';
-import { Download } from 'lucide-react';
+import { ClusterMembersModal } from './ClusterMembersModal';
 import { useAppContext } from '../../app/AppContext';
+
+type InventorySortField = 'name' | 'role' | 'location' | 'ip' | 'updatedAt';
+type SortDirection = 'asc' | 'desc';
 
 export const InventoryPage: React.FC = () => {
   const { readOnly, settings, updateVisualPreferences } = useAppContext();
@@ -77,6 +86,19 @@ export const InventoryPage: React.FC = () => {
   const [visibility, setVisibility] =
     useState<NonNullable<DeviceSearchFilters['visibility']>>('visible_only');
 
+  // Ordenación en Inventario
+  const [sortField, setSortField] = useState<InventorySortField>('name');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+
+  // Modo selección múltiple OCULTO por defecto (sin cuadraditos blancos salvo cuando se habilita)
+  const [selectionModeEnabled, setSelectionModeEnabled] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Desplegado inline con flechita para contenedores de equipos combinados (ej. Trackers)
+  const [expandedClusters, setExpandedClusters] = useState<Set<string>>(
+    new Set()
+  );
+
   const [showGroupsPanel, setShowGroupsPanel] = useState(false);
   const [showNetworksPanel, setShowNetworksPanel] = useState(false);
   const [showColumnConfigurator, setShowColumnConfigurator] = useState(false);
@@ -85,15 +107,24 @@ export const InventoryPage: React.FC = () => {
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [addressingDevice, setAddressingDevice] = useState<Device | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
+
+  // Borrado individual, borrado de contenedor combinado y borrado múltiple
+  const [deleteTarget, setDeleteTarget] = useState<DeviceListItem | null>(null);
+  const [clusterDeleteChoice, setClusterDeleteChoice] =
+    useState<DeviceListItem | null>(null);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
+
   const [duplicateTarget, setDuplicateTarget] = useState<Device | null>(null);
   const [duplicateCount, setDuplicateCount] = useState<number>(1);
   const [duplicateAutoNum, setDuplicateAutoNum] = useState<boolean>(true);
-  const [selectedForCombine, setSelectedForCombine] = useState<Set<string>>(new Set());
+
   const [combineModalOpen, setCombineModalOpen] = useState(false);
   const [combineClusterName, setCombineClusterName] = useState('Trackers');
   const [combineHubDeviceId, setCombineHubDeviceId] = useState('');
-  const [inspectingCluster, setInspectingCluster] = useState<Device | null>(null);
+  const [inspectingCluster, setInspectingCluster] = useState<Device | null>(
+    null
+  );
+
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -135,7 +166,7 @@ export const InventoryPage: React.FC = () => {
     []
   );
 
-  const items = useLiveQuery(
+  const rawItems = useLiveQuery(
     () =>
       deviceRepository.search({
         installationId: selectedInstallationId,
@@ -157,6 +188,97 @@ export const InventoryPage: React.FC = () => {
     ],
     []
   );
+
+  // Ordenar registros y agrupar miembros combinados debajo de su dispositivo contenedor (con flecha desplegable)
+  const { visibleTopRows, membersByClusterId } = useMemo(() => {
+    const compareItems = (a: DeviceListItem, b: DeviceListItem): number => {
+      let res = 0;
+      if (sortField === 'name') {
+        res = a.device.name.localeCompare(b.device.name, 'es', {
+          numeric: true,
+        });
+      } else if (sortField === 'role') {
+        const ra = getRoleDisplayLabel(
+          a.device.role,
+          settings?.roleCustomLabels
+        );
+        const rb = getRoleDisplayLabel(
+          b.device.role,
+          settings?.roleCustomLabels
+        );
+        res =
+          ra.localeCompare(rb, 'es') ||
+          a.device.name.localeCompare(b.device.name, 'es', { numeric: true });
+      } else if (sortField === 'location') {
+        const la = `${a.installationName} ${a.groupName ?? ''}`;
+        const lb = `${b.installationName} ${b.groupName ?? ''}`;
+        res =
+          la.localeCompare(lb, 'es') ||
+          a.device.name.localeCompare(b.device.name, 'es', { numeric: true });
+      } else if (sortField === 'ip') {
+        const ipA = a.ipBadges[0]
+          ? (parseIpv4ToInt(a.ipBadges[0].address) ?? Number.MAX_SAFE_INTEGER)
+          : Number.MAX_SAFE_INTEGER;
+        const ipB = b.ipBadges[0]
+          ? (parseIpv4ToInt(b.ipBadges[0].address) ?? Number.MAX_SAFE_INTEGER)
+          : Number.MAX_SAFE_INTEGER;
+        res =
+          ipA - ipB ||
+          a.device.name.localeCompare(b.device.name, 'es', { numeric: true });
+      } else {
+        res = a.device.updatedAt.localeCompare(b.device.updatedAt);
+      }
+      return sortDir === 'asc' ? res : -res;
+    };
+
+    const sortedAll = [...rawItems].sort(compareItems);
+    const presentIds = new Set(sortedAll.map((i) => i.device.id));
+    const mapMembers = new Map<string, DeviceListItem[]>();
+    const topRows: DeviceListItem[] = [];
+
+    for (const item of sortedAll) {
+      const cParent = item.device.clusterParentId;
+      // Si pertenece a un contenedor presente en la vista, se oculta en nivel raíz y cuelga de la flechita del contenedor
+      if (cParent && presentIds.has(cParent)) {
+        const list = mapMembers.get(cParent) ?? [];
+        list.push(item);
+        mapMembers.set(cParent, list);
+      } else {
+        topRows.push(item);
+      }
+    }
+
+    return { visibleTopRows: topRows, membersByClusterId: mapMembers };
+  }, [rawItems, settings?.roleCustomLabels, sortDir, sortField]);
+
+  const toggleHeaderSort = (col: InventoryColumnKey) => {
+    const mappedField: InventorySortField | null =
+      col === 'device'
+        ? 'name'
+        : col === 'roleVendor'
+          ? 'role'
+          : col === 'location'
+            ? 'location'
+            : col === 'addressing'
+              ? 'ip'
+              : null;
+    if (!mappedField) return;
+    if (sortField === mappedField) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(mappedField);
+      setSortDir('asc');
+    }
+  };
+
+  const toggleExpandClusterRow = (clusterId: string) => {
+    setExpandedClusters((prev) => {
+      const next = new Set(prev);
+      if (next.has(clusterId)) next.delete(clusterId);
+      else next.add(clusterId);
+      return next;
+    });
+  };
 
   const handleSelectInstallation = (nextId: string) => {
     setGroupFilter('all');
@@ -231,8 +353,8 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  const toggleSelectForCombine = (devId: string) => {
-    setSelectedForCombine((prev) => {
+  const toggleDeviceCheckbox = (devId: string) => {
+    setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(devId)) next.delete(devId);
       else next.add(devId);
@@ -244,11 +366,13 @@ export const InventoryPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      const selectedDevs = items
+      const selectedDevs = rawItems
         .map((i) => i.device)
-        .filter((d) => selectedForCombine.has(d.id));
+        .filter((d) => selectedIds.has(d.id) && d.role !== 'device_cluster');
       if (selectedDevs.length < 2) {
-        throw new Error('Selecciona al menos 2 equipos de la misma planta para combinarlos.');
+        throw new Error(
+          'Selecciona al menos 2 dispositivos individuales de la misma planta para combinarlos.'
+        );
       }
       const instId = selectedDevs[0].installationId;
       const cluster = await deviceRepository.combineDevicesIntoCluster({
@@ -258,13 +382,79 @@ export const InventoryPage: React.FC = () => {
         connectToPeerDeviceId: combineHubDeviceId || undefined,
       });
       setCombineModalOpen(false);
-      setSelectedForCombine(new Set());
+      setSelectedIds(new Set());
+      setSelectionModeEnabled(false);
       setFeedback(
-        `Combinados ${selectedDevs.length} dispositivos dentro del cuadro contraído «${cluster.name}».`
+        `Combinados ${selectedDevs.length} dispositivos dentro de «${cluster.name}» (pulsa su flecha ▸ para desplegarlos).`
       );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'No se pudieron combinar los equipos.'
+      );
+    }
+  };
+
+  const handleRequestDeleteItem = (item: DeviceListItem) => {
+    if (
+      item.device.role === 'device_cluster' ||
+      item.clusteredMembersCount > 0
+    ) {
+      setClusterDeleteChoice(item);
+    } else {
+      setDeleteTarget(item);
+    }
+  };
+
+  const handleExecuteClusterDelete = async (deleteMembersToo: boolean) => {
+    if (!clusterDeleteChoice) return;
+    const target = clusterDeleteChoice;
+    setClusterDeleteChoice(null);
+    setErrorMsg(null);
+    try {
+      await deviceRepository.deleteCascade(target.device.id, {
+        deleteClusterMembers: deleteMembersToo,
+      });
+      setFeedback(
+        deleteMembersToo
+          ? `Eliminado «${target.device.name}» junto con sus ${target.clusteredMembersCount} dispositivos combinados.`
+          : `Eliminada solo la agrupación «${target.device.name}»; sus ${target.clusteredMembersCount} dispositivos vuelven a estar sueltos.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error al eliminar la agrupación.'
+      );
+    }
+  };
+
+  const handleConfirmSingleDelete = async () => {
+    if (!deleteTarget) return;
+    setErrorMsg(null);
+    try {
+      const targetName = deleteTarget.device.name;
+      await deviceRepository.deleteCascade(deleteTarget.device.id);
+      setDeleteTarget(null);
+      setFeedback(`Dispositivo «${targetName}» eliminado.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error al eliminar el dispositivo.'
+      );
+      setDeleteTarget(null);
+    }
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    setConfirmBulkDeleteOpen(false);
+    setErrorMsg(null);
+    try {
+      const removed = await deviceRepository.deleteManyCascade(
+        Array.from(selectedIds)
+      );
+      setSelectedIds(new Set());
+      setSelectionModeEnabled(false);
+      setFeedback(`Eliminados ${removed} dispositivos seleccionados.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error en el borrado múltiple.'
       );
     }
   };
@@ -285,24 +475,6 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setErrorMsg(null);
-    try {
-      const targetName = deleteTarget.name;
-      await deviceRepository.deleteCascade(deleteTarget.id);
-      setDeleteTarget(null);
-      setFeedback(
-        `Dispositivo «${targetName}» eliminado (puedes revertirlo con «Deshacer borrado»).`
-      );
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Error al eliminar el dispositivo.'
-      );
-      setDeleteTarget(null);
-    }
-  };
-
   const handleOpenPeerAddressing = async (peerDeviceId: string) => {
     const peer = await deviceRepository.getById(peerDeviceId);
     if (peer) {
@@ -310,10 +482,17 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  const renderCellContent = (col: InventoryColumnKey, item: DeviceListItem) => {
+  const renderCellContent = (
+    col: InventoryColumnKey,
+    item: DeviceListItem,
+    isChildRow = false
+  ) => {
     const { device: dev } = item;
     const customEntries = Object.entries(dev.customFields);
     const primaryAccent = item.ipBadges[0]?.colorHex ?? '#10b981';
+    const isContainer =
+      dev.role === 'device_cluster' || item.clusteredMembersCount > 0;
+    const isExpanded = expandedClusters.has(dev.id);
 
     switch (col) {
       case 'device': {
@@ -323,27 +502,53 @@ export const InventoryPage: React.FC = () => {
           settings?.roleTextColors
         );
         return (
-          <div className="flex items-start gap-2.5">
-            {dev.role !== 'device_cluster' && (
+          <div
+            className={`flex items-start gap-2 ${
+              isChildRow ? 'pl-6 border-l-2 border-emerald-500/40' : ''
+            }`}
+          >
+            {selectionModeEnabled && (
               <input
                 type="checkbox"
                 disabled={readOnly}
-                checked={selectedForCombine.has(dev.id)}
-                onChange={() => toggleSelectForCombine(dev.id)}
-                title="Marcar para combinar varios dispositivos en un cuadro contraído (ej. Trackers)"
-                className="mt-1.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
+                checked={selectedIds.has(dev.id)}
+                onChange={() => toggleDeviceCheckbox(dev.id)}
+                className="mt-1.5 h-3.5 w-3.5 rounded border-slate-400 text-emerald-500"
               />
             )}
+
+            {/* Flechita desplegable para mostrar u ocultar los dispositivos albergados en una combinación */}
+            {isContainer && (
+              <button
+                type="button"
+                onClick={() => toggleExpandClusterRow(dev.id)}
+                title={
+                  isExpanded
+                    ? 'Ocultar dispositivos combinados'
+                    : `Desplegar los ${item.clusteredMembersCount} dispositivos combinados`
+                }
+                className="mt-0.5 rounded-md p-1 text-amber-600 hover:bg-amber-500/15 dark:text-amber-400"
+              >
+                {isExpanded ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+              </button>
+            )}
+
             {showIcons && (
               <div className="mt-0.5">
                 <DeviceIconBadge
                   role={dev.role}
                   iconOverride={dev.iconOverride}
                   roleDefaultIcons={settings?.roleDefaultIcons}
-                  accentColor={primaryAccent}
+                  accentColor={customTextCol || primaryAccent}
+                  size={isChildRow ? 'sm' : 'md'}
                 />
               </div>
             )}
+
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
@@ -352,21 +557,22 @@ export const InventoryPage: React.FC = () => {
                 >
                   {dev.name}
                 </span>
-                {item.clusteredMembersCount > 0 && (
+
+                {isContainer && (
                   <button
                     type="button"
-                    onClick={() => setInspectingCluster(dev)}
-                    className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300"
+                    onClick={() => toggleExpandClusterRow(dev.id)}
+                    className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
                   >
                     <Layers className="h-3 w-3" />
-                    <span>Ver {item.clusteredMembersCount} equipos</span>
+                    <span>
+                      {isExpanded ? 'Ocultar' : 'Mostrar'} ({item.clusteredMembersCount})
+                    </span>
                   </button>
                 )}
+
                 {item.duplicateNameCount > 1 && (
-                  <span
-                    title="Existen varios dispositivos con este mismo nombre"
-                    className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300"
-                  >
+                  <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
                     Homónimo (×{item.duplicateNameCount})
                   </span>
                 )}
@@ -383,16 +589,11 @@ export const InventoryPage: React.FC = () => {
               </div>
 
               {showIds && (
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500">
                   ID: {dev.id.slice(0, 8)}…
                 </div>
               )}
 
-              {item.clusterParentName && (
-                <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
-                  Agrupado en cuadro: <strong>{item.clusterParentName}</strong>
-                </div>
-              )}
               {item.parentDeviceName && (
                 <div className="mt-1 text-[11px] text-purple-700 dark:text-purple-300">
                   Unificado en: <strong>{item.parentDeviceName}</strong>
@@ -404,11 +605,6 @@ export const InventoryPage: React.FC = () => {
                   <span>
                     NAT vía: <strong>{item.natFirewallName}</strong>
                   </span>
-                </div>
-              )}
-              {item.childDevicesCount > 0 && (
-                <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
-                  Integra {item.childDevicesCount} módulo(s) hijos
                 </div>
               )}
             </div>
@@ -478,6 +674,17 @@ export const InventoryPage: React.FC = () => {
 
       case 'addressing':
       default:
+        if (isContainer) {
+          return (
+            <button
+              type="button"
+              onClick={() => setInspectingCluster(dev)}
+              className="text-[11px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
+            >
+              Ver resumen de IPs de los {item.clusteredMembersCount} equipos ↗
+            </button>
+          );
+        }
         return (
           <div className="space-y-1.5">
             {item.ipBadges.length > 0 ? (
@@ -518,7 +725,6 @@ export const InventoryPage: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Si hay IP duplicada, mostrar enlace directo al otro dispositivo que tiene esa misma IP */}
                 {item.ipBadges
                   .filter((b) => b.duplicatePeers.length > 0)
                   .map((b) => (
@@ -554,15 +760,89 @@ export const InventoryPage: React.FC = () => {
                 + Asignar IP / puertos ({item.interfacesCount} int.)
               </button>
             )}
-
-            {item.interfacesCount > 0 && item.ipBadges.length > 0 && (
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                {item.interfacesCount} puerto(s)/interfaz configurada(s)
-              </span>
-            )}
           </div>
         );
     }
+  };
+
+  const renderRowActions = (item: DeviceListItem) => {
+    const { device: dev } = item;
+    const isContainer =
+      dev.role === 'device_cluster' || item.clusteredMembersCount > 0;
+
+    return (
+      <div className="inline-flex items-center justify-end gap-1">
+        {isContainer ? (
+          <button
+            type="button"
+            onClick={() => setInspectingCluster(dev)}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>Equipos</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAddressingDevice(dev)}
+            title="Gestionar interfaces y direcciones IPv4"
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+          >
+            <Cable className="h-3.5 w-3.5" />
+            <span>IPs</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={readOnly}
+          onClick={() => {
+            setEditingDevice(dev);
+            setDeviceModalOpen(true);
+          }}
+          title="Editar ficha"
+          className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <Pencil className="h-4 w-4" />
+        </button>
+
+        {!isContainer && (
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => handleOpenDuplicateModal(dev)}
+            title="Duplicar uno o varios dispositivos"
+            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <Copy className="h-4 w-4" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={readOnly}
+          onClick={() => void handleToggleHidden(dev)}
+          title={dev.isHidden ? 'Mostrar' : 'Ocultar'}
+          className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          {dev.isHidden ? (
+            <Eye className="h-4 w-4 text-amber-500" />
+          ) : (
+            <EyeOff className="h-4 w-4" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          disabled={readOnly}
+          onClick={() => handleRequestDeleteItem(item)}
+          title="Eliminar"
+          className="rounded-lg p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+    );
   };
 
   const hasActiveFilters =
@@ -586,13 +866,35 @@ export const InventoryPage: React.FC = () => {
             )}
           </div>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Dispositivos, iconos personalizables, interfaces Ethernet/virtuales, redes CIDR y direccionamiento IPv4/NAT.
+            Dispositivos ordenables, contenedores desplegables, selección múltiple bajo demanda y exportación Excel/PDF.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {installations.length > 0 && (
             <>
+              {/* Botón para habilitar o deshabilitar los cuadros de selección (ocultos por defecto!) */}
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  setSelectionModeEnabled((prev) => {
+                    if (prev) setSelectedIds(new Set());
+                    return !prev;
+                  });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  selectionModeEnabled
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200'
+                }`}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>
+                  {selectionModeEnabled ? 'Salir de selección' : 'Seleccionar varios'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setExportModalOpen(true)}
@@ -605,7 +907,7 @@ export const InventoryPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowColumnConfigurator((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
               >
                 <Settings2 className="h-3.5 w-3.5" />
                 <span>Columnas e iconos</span>
@@ -618,10 +920,10 @@ export const InventoryPage: React.FC = () => {
                     setShowNetworksPanel((prev) => !prev);
                   }
                 }}
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
               >
                 <NetworkIcon className="h-4 w-4" />
-                <span>Redes CIDR / VLANs</span>
+                <span>Redes CIDR</span>
               </button>
 
               <button
@@ -631,24 +933,12 @@ export const InventoryPage: React.FC = () => {
                     setShowGroupsPanel((prev) => !prev);
                   }
                 }}
-                className="inline-flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3.5 py-2 text-xs font-semibold text-purple-800 transition hover:bg-purple-500/20 dark:text-purple-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3 py-2 text-xs font-semibold text-purple-800 hover:bg-purple-500/20 dark:text-purple-300"
               >
                 <FolderTree className="h-4 w-4" />
-                <span>Ubicaciones / Armarios</span>
+                <span>Armarios</span>
               </button>
             </>
-          )}
-
-          {selectedForCombine.size >= 2 && (
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() => setCombineModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-400"
-            >
-              <Layers className="h-4 w-4" />
-              <span>Combinar ({selectedForCombine.size}) en cuadro</span>
-            </button>
           )}
 
           <button
@@ -658,7 +948,7 @@ export const InventoryPage: React.FC = () => {
               setEditingDevice(null);
               setDeviceModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm hover:bg-emerald-400 disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
             <span>Nuevo dispositivo</span>
@@ -666,7 +956,57 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Configurador de visibilidad de iconos y selección/orden de columnas */}
+      {/* Barra contextual cuando el modo de selección múltiple está activado */}
+      {selectionModeEnabled && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="font-bold text-slate-900 dark:text-white">
+              Seleccionados: {selectedIds.size} dispositivo(s)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds(new Set(visibleTopRows.map((r) => r.device.id)))
+              }
+              className="font-semibold text-emerald-700 underline dark:text-emerald-300"
+            >
+              Marcar visibles
+            </button>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-slate-600 underline dark:text-slate-300"
+              >
+                Desmarcar todos
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={selectedIds.size < 2 || readOnly}
+              onClick={() => setCombineModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Combinar seleccionados en cuadro</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={selectedIds.size === 0 || readOnly}
+              onClick={() => setConfirmBulkDeleteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 font-bold text-white hover:bg-red-500 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Eliminar seleccionados ({selectedIds.size})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {showColumnConfigurator && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-slate-800 dark:bg-[#111921]">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3 dark:border-slate-800">
@@ -698,63 +1038,56 @@ export const InventoryPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="mt-3 space-y-2">
-            <span className="block font-semibold text-slate-600 dark:text-slate-400">
-              Elige qué columnas mostrar y ordénalas con las flechas:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {activeColumns.map((col, idx) => (
-                <div
-                  key={col}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
+          <div className="mt-3 flex flex-wrap gap-2">
+            {activeColumns.map((col, idx) => (
+              <div
+                key={col}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
+              >
+                <input
+                  type="checkbox"
+                  checked
+                  disabled={readOnly || activeColumns.length <= 1}
+                  onChange={() => handleToggleColumn(col)}
+                  className="h-3.5 w-3.5 rounded text-emerald-500"
+                />
+                <span>{INVENTORY_COLUMN_LABELS[col]}</span>
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => handleMoveColumn(col, -1)}
+                  className="rounded p-0.5 hover:bg-emerald-500/20 disabled:opacity-30"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === activeColumns.length - 1}
+                  onClick={() => handleMoveColumn(col, 1)}
+                  className="rounded p-0.5 hover:bg-emerald-500/20 disabled:opacity-30"
+                >
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+
+            {INVENTORY_COLUMN_KEYS.filter((k) => !activeColumns.includes(k)).map(
+              (hiddenCol) => (
+                <label
+                  key={hiddenCol}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                 >
                   <input
                     type="checkbox"
-                    checked
-                    disabled={readOnly || activeColumns.length <= 1}
-                    onChange={() => handleToggleColumn(col)}
-                    className="h-3.5 w-3.5 rounded text-emerald-500"
+                    checked={false}
+                    disabled={readOnly}
+                    onChange={() => handleToggleColumn(hiddenCol)}
+                    className="h-3.5 w-3.5 rounded"
                   />
-                  <span>{INVENTORY_COLUMN_LABELS[col]}</span>
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => handleMoveColumn(col, -1)}
-                    title="Mover columna a la izquierda"
-                    className="rounded p-0.5 hover:bg-emerald-500/20 disabled:opacity-30"
-                  >
-                    <ArrowLeft className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === activeColumns.length - 1}
-                    onClick={() => handleMoveColumn(col, 1)}
-                    title="Mover columna a la derecha"
-                    className="rounded p-0.5 hover:bg-emerald-500/20 disabled:opacity-30"
-                  >
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
-
-              {INVENTORY_COLUMN_KEYS.filter((k) => !activeColumns.includes(k)).map(
-                (hiddenCol) => (
-                  <label
-                    key={hiddenCol}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={false}
-                      disabled={readOnly}
-                      onChange={() => handleToggleColumn(hiddenCol)}
-                      className="h-3.5 w-3.5 rounded"
-                    />
-                    <span>{INVENTORY_COLUMN_LABELS[hiddenCol]}</span>
-                  </label>
-                )
-              )}
-            </div>
+                  <span>{INVENTORY_COLUMN_LABELS[hiddenCol]}</span>
+                </label>
+              )
+            )}
           </div>
         </section>
       )}
@@ -907,7 +1240,7 @@ export const InventoryPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <select
               aria-label="Filtrar por ubicación o armario"
               value={groupFilter}
@@ -953,8 +1286,32 @@ export const InventoryPage: React.FC = () => {
               ))}
             </select>
 
-            {hasActiveFilters && (
-              <div className="flex items-center justify-end">
+            {/* Control directo de ORDENACIÓN en pantalla de Inventario */}
+            <div className="flex items-center gap-1.5 lg:col-span-2">
+              <ArrowDownAZ className="h-4 w-4 shrink-0 text-emerald-500" />
+              <select
+                aria-label="Ordenar inventario por"
+                value={`${sortField}:${sortDir}`}
+                onChange={(e) => {
+                  const [f, d] = e.target.value.split(':') as [
+                    InventorySortField,
+                    SortDirection,
+                  ];
+                  setSortField(f);
+                  setSortDir(d);
+                }}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="name:asc">Ordenar: Nombre (A → Z)</option>
+                <option value="name:desc">Ordenar: Nombre (Z → A)</option>
+                <option value="ip:asc">Ordenar: Dirección IP (Menor → Mayor)</option>
+                <option value="ip:desc">Ordenar: Dirección IP (Mayor → Menor)</option>
+                <option value="role:asc">Ordenar: Tipo / Rol (A → Z)</option>
+                <option value="location:asc">Ordenar: Ubicación / Armario (A → Z)</option>
+                <option value="updatedAt:desc">Ordenar: Editados más recientes</option>
+              </select>
+
+              {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={() => {
@@ -965,12 +1322,12 @@ export const InventoryPage: React.FC = () => {
                     setVendorFilter('all');
                     setVisibility('visible_only');
                   }}
-                  className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                  className="shrink-0 text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
                 >
-                  Restablecer filtros
+                  Limpiar
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -979,14 +1336,14 @@ export const InventoryPage: React.FC = () => {
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Dispositivos encontrados ({items.length})
+              Dispositivos en vista ({visibleTopRows.length} filas principales · {rawItems.length} equipos totales)
             </h2>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              Usa «Columnas e iconos» arriba para personalizar la tabla
+              Haz clic en las cabeceras de columna o en el desplegable para cambiar el orden
             </span>
           </div>
 
-          {items.length === 0 ? (
+          {visibleTopRows.length === 0 ? (
             <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-800">
               <Server className="mx-auto h-8 w-8 text-slate-400" />
               <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -999,96 +1356,68 @@ export const InventoryPage: React.FC = () => {
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
                     {activeColumns.map((col) => (
-                      <th key={col} className="px-3 py-2.5 font-semibold first:pl-0">
-                        {INVENTORY_COLUMN_LABELS[col]}
+                      <th
+                        key={col}
+                        onClick={() => toggleHeaderSort(col)}
+                        className="cursor-pointer select-none px-3 py-2.5 font-semibold first:pl-0 hover:text-emerald-500"
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          {INVENTORY_COLUMN_LABELS[col]}
+                          {(col === 'device' ||
+                            col === 'roleVendor' ||
+                            col === 'location' ||
+                            col === 'addressing') && (
+                            <ArrowUpDown className="h-3 w-3 opacity-60" />
+                          )}
+                        </span>
                       </th>
                     ))}
                     <th className="py-2.5 pl-3 text-right font-semibold">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
-                  {items.map((item) => {
+                  {visibleTopRows.map((item) => {
                     const { device: dev } = item;
+                    const childRows = membersByClusterId.get(dev.id) ?? [];
+                    const isExpanded = expandedClusters.has(dev.id);
+
                     return (
-                      <tr
-                        key={dev.id}
-                        className={`align-top transition ${
-                          dev.isHidden
-                            ? 'bg-slate-100/60 opacity-75 dark:bg-slate-900/40'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-slate-900/40'
-                        }`}
-                      >
-                        {activeColumns.map((col) => (
-                          <td key={col} className="px-3 py-3 first:pl-0">
-                            {renderCellContent(col, item)}
+                      <React.Fragment key={dev.id}>
+                        <tr
+                          className={`align-top transition ${
+                            dev.isHidden
+                              ? 'bg-slate-100/60 opacity-75 dark:bg-slate-900/40'
+                              : 'hover:bg-slate-50/80 dark:hover:bg-slate-900/40'
+                          }`}
+                        >
+                          {activeColumns.map((col) => (
+                            <td key={col} className="px-3 py-3 first:pl-0">
+                              {renderCellContent(col, item, false)}
+                            </td>
+                          ))}
+                          <td className="py-3 pl-3 text-right">
+                            {renderRowActions(item)}
                           </td>
-                        ))}
+                        </tr>
 
-                        <td className="py-3 pl-3 text-right">
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setAddressingDevice(dev)}
-                              title="Gestionar interfaces y direcciones IPv4"
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
-                              aria-label={`Interfaces e IPs de ${dev.name}`}
+                        {/* Filas hijas desplegadas cuando el usuario pulsa la flechita del dispositivo contenedor */}
+                        {isExpanded &&
+                          childRows.map((cItem) => (
+                            <tr
+                              key={cItem.device.id}
+                              className="bg-emerald-500/[0.03] align-top dark:bg-emerald-500/[0.05]"
                             >
-                              <Cable className="h-3.5 w-3.5" />
-                              <span>IPs</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={readOnly}
-                              onClick={() => {
-                                setEditingDevice(dev);
-                                setDeviceModalOpen(true);
-                              }}
-                              title="Editar ficha de dispositivo"
-                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-                              aria-label={`Editar ${dev.name}`}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={readOnly}
-                              onClick={() => handleOpenDuplicateModal(dev)}
-                              title="Duplicar dispositivo"
-                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-                              aria-label={`Duplicar ${dev.name}`}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={readOnly}
-                              onClick={() => void handleToggleHidden(dev)}
-                              title={dev.isHidden ? 'Mostrar' : 'Ocultar'}
-                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-                            >
-                              {dev.isHidden ? (
-                                <Eye className="h-4 w-4 text-amber-500" />
-                              ) : (
-                                <EyeOff className="h-4 w-4" />
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={readOnly}
-                              onClick={() => setDeleteTarget(dev)}
-                              title="Eliminar dispositivo"
-                              className="rounded-lg p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                              aria-label={`Eliminar ${dev.name}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
+                              {activeColumns.map((col) => (
+                                <td key={col} className="px-3 py-2.5 first:pl-0">
+                                  {renderCellContent(col, cItem, true)}
+                                </td>
+                              ))}
+                              <td className="py-2.5 pl-3 text-right">
+                                {renderRowActions(cItem)}
+                              </td>
+                            </tr>
+                          ))}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -1112,8 +1441,8 @@ export const InventoryPage: React.FC = () => {
           setFeedback(
             summary ??
               (editingDevice
-                ? 'Cambios del dispositivo guardados en IndexedDB.'
-                : 'Nuevo dispositivo registrado en IndexedDB.')
+                ? 'Cambios del dispositivo guardados.'
+                : 'Nuevo dispositivo registrado.')
           );
         }}
       />
@@ -1121,7 +1450,7 @@ export const InventoryPage: React.FC = () => {
       <InventoryExportModal
         open={exportModalOpen}
         installations={installations}
-        currentFilteredItems={items}
+        currentFilteredItems={rawItems}
         defaultInstallationId={selectedInstallationId}
         onClose={() => setExportModalOpen(false)}
       />
@@ -1134,8 +1463,7 @@ export const InventoryPage: React.FC = () => {
         onSwitchDevice={(peerDev) => setAddressingDevice(peerDev)}
       />
 
-
-      {/* Modal ¿Cuántas copias deseas crear al duplicar? */}
+      {/* Modal duplicación múltiple */}
       {duplicateTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -1149,10 +1477,6 @@ export const InventoryPage: React.FC = () => {
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Duplicar «{duplicateTarget.name}»
             </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Elige cuántos dispositivos quieres crear de una sola vez (ideal para series como Tracker 1…20 o Inversores).
-            </p>
-
             <div className="mt-4 space-y-3">
               <div>
                 <label
@@ -1181,7 +1505,7 @@ export const InventoryPage: React.FC = () => {
                     onChange={(e) => setDuplicateAutoNum(e.target.checked)}
                     className="h-4 w-4 rounded text-emerald-500"
                   />
-                  <span>Numerar correlativamente los nombres (ej. Tracker 2, Tracker 3…)</span>
+                  <span>Numerar correlativamente (ej. Tracker 2, Tracker 3…)</span>
                 </label>
               )}
             </div>
@@ -1205,7 +1529,7 @@ export const InventoryPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Combinar múltiples equipos en un cuadro contraído (ej. Trackers) */}
+      {/* Modal combinar varios seleccionados */}
       {combineModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -1217,19 +1541,15 @@ export const InventoryPage: React.FC = () => {
             className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]"
           >
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Combinar {selectedForCombine.size} equipos en un cuadro contraído
+              Combinar {selectedIds.size} equipos en un contenedor
             </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              En el esquema se representarán como un único cuadro con una sola línea hacia su Switch, y al pincharlo se abrirá la ventana con el detalle de los {selectedForCombine.size} equipos.
-            </p>
-
             <div className="mt-4 space-y-3">
               <div>
                 <label
                   htmlFor="cluster-name-input"
                   className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Nombre del cuadro agrupado *
+                  Nombre del dispositivo contenedor *
                 </label>
                 <input
                   id="cluster-name-input"
@@ -1237,7 +1557,7 @@ export const InventoryPage: React.FC = () => {
                   required
                   value={combineClusterName}
                   onChange={(e) => setCombineClusterName(e.target.value)}
-                  placeholder="Ej. Trackers o Inversores Campo Norte"
+                  placeholder="Ej. Trackers"
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
@@ -1247,7 +1567,7 @@ export const InventoryPage: React.FC = () => {
                   htmlFor="cluster-hub-select"
                   className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Unir mediante una única línea con el Switch / Equipo (opcional)
+                  Unir mediante 1 línea con el Switch / Equipo (opcional)
                 </label>
                 <select
                   id="cluster-hub-select"
@@ -1255,10 +1575,10 @@ export const InventoryPage: React.FC = () => {
                   onChange={(e) => setCombineHubDeviceId(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  <option value="">Auto-detectar por sus enlaces o dejar sin línea</option>
-                  {items
+                  <option value="">Auto-detectar o dejar sin línea</option>
+                  {rawItems
                     .map((i) => i.device)
-                    .filter((d) => !selectedForCombine.has(d.id) && !d.clusterParentId)
+                    .filter((d) => !selectedIds.has(d.id) && !d.clusterParentId)
                     .map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels)})
@@ -1280,10 +1600,54 @@ export const InventoryPage: React.FC = () => {
                 type="submit"
                 className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
               >
-                Combinar en cuadro
+                Combinar dispositivos
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Diálogo específico al borrar un dispositivo que combina a otros: elegir si borrar TODOS o SÓLO la agrupación */}
+      {clusterDeleteChoice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Eliminar agrupación «{clusterDeleteChoice.device.name}»
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Este elemento alberga <strong>{clusterDeleteChoice.clusteredMembersCount} dispositivos combinados</strong> en su interior. ¿Qué deseas eliminar?
+            </p>
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setClusterDeleteChoice(null)}
+                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExecuteClusterDelete(false)}
+                className="rounded-xl border border-amber-500/50 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
+              >
+                Sólo la agrupación (conservar los {clusterDeleteChoice.clusteredMembersCount} equipos)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExecuteClusterDelete(true)}
+                className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-500"
+              >
+                Eliminar agrupación y todos sus dispositivos
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1312,12 +1676,22 @@ export const InventoryPage: React.FC = () => {
         title="Eliminar dispositivo del inventario"
         description={
           deleteTarget
-            ? `¿Seguro que deseas eliminar «${deleteTarget.name}» junto con sus interfaces, IPs y enlaces directos? Podrás revertirlo desde el aviso «Deshacer borrado».`
+            ? `¿Seguro que deseas eliminar «${deleteTarget.device.name}» junto con sus interfaces, IPs y enlaces directos?`
             : ''
         }
         confirmLabel="Sí, eliminar dispositivo"
-        onConfirm={() => void handleConfirmDelete()}
+        onConfirm={() => void handleConfirmSingleDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDeleteOpen}
+        requireChallengeCode
+        title={`Eliminar ${selectedIds.size} dispositivos seleccionados`}
+        description={`Se eliminarán en bloque los ${selectedIds.size} dispositivos marcados junto con sus IPs e interfaces. Podrás revertirlo desde Deshacer o desde Administración.`}
+        confirmLabel="Sí, eliminar seleccionados"
+        onConfirm={() => void handleConfirmBulkDelete()}
+        onCancel={() => setConfirmBulkDeleteOpen(false)}
       />
     </div>
   );

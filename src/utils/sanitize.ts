@@ -1,7 +1,3 @@
-/**
- * Limpia espacios no separables (NBSP \u00A0 detectados en plantillas reales como Aljarafe),
- * caracteres de ancho cero y espacios redundantes en los extremos.
- */
 export function sanitizeText(input: string | null | undefined): string {
   if (input == null) {
     return '';
@@ -13,9 +9,6 @@ export function sanitizeText(input: string | null | undefined): string {
     .trim();
 }
 
-/**
- * Limpia texto multilínea conservando saltos de línea legítimos para observaciones/notas.
- */
 export function sanitizeMultilineText(input: string | null | undefined): string {
   if (input == null) {
     return '';
@@ -27,17 +20,11 @@ export function sanitizeMultilineText(input: string | null | undefined): string 
     .trim();
 }
 
-/**
- * Normaliza cadenas para búsquedas rápidas en español (insensible a mayúsculas, tildes y NBSP).
- */
 export function normalizeForSearch(input: string | null | undefined): string {
   const clean = sanitizeText(input).toLowerCase();
   return clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-/**
- * Limpia un diccionario de campos ampliables descartando claves vacías y sanitizando textos.
- */
 export function sanitizeCustomFields(
   raw: Record<string, string> | undefined | null
 ): Record<string, string> {
@@ -52,12 +39,38 @@ export function sanitizeCustomFields(
   return result;
 }
 
+/**
+ * Formatea fecha y hora usando explícitamente el huso horario de España peninsular (`Europe/Madrid`),
+ * respetando de forma automática los cambios de horario de invierno (CET, UTC+1) y verano (CEST, UTC+2).
+ */
 export function formatDateTimeEs(isoString: string | undefined): string {
   if (!isoString) return 'Sin registro';
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return isoString;
   return new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid',
     dateStyle: 'short',
     timeStyle: 'medium',
   }).format(d);
+}
+
+/**
+ * Genera el sello `YYYY-MM-DD_HH-mm` o `YYYY-MM-DD` en hora local oficial de España (`Europe/Madrid`)
+ * para nombrar archivos JSON, Excel y PDF sin el desfase de 1 o 2 horas de UTC.
+ */
+export function getSpainFileTimestamp(includeTime = true, date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  const datePart = `${get('year')}-${get('month')}-${get('day')}`;
+  if (!includeTime) return datePart;
+  return `${datePart}_${get('hour')}-${get('minute')}`;
 }

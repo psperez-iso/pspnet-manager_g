@@ -266,6 +266,13 @@ export const updatePreferencesSchema = z.object({
     .min(0, 'El retardo no puede ser negativo.')
     .max(3000, 'El retardo máximo es de 3000 ms.')
     .optional(),
+  autoSyncCheckEnabled: z.boolean().optional(),
+  autoSyncIntervalMinutes: z
+    .number()
+    .int()
+    .min(1, 'El intervalo mínimo es 1 minuto.')
+    .max(240, 'El intervalo máximo es 240 minutos.')
+    .optional(),
   showTechnicalIds: z.boolean().optional(),
   showInventoryIcons: z.boolean().optional(),
   inventoryColumns: z.array(z.enum(INVENTORY_COLUMN_KEYS)).min(1).optional(),

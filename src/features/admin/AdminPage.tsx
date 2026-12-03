@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Database,
   Download,
+  FileSearch,
+  FolderSync,
   HardDrive,
   History,
   ImagePlus,
@@ -12,6 +14,7 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { useAppContext } from '../../app/AppContext';
@@ -29,6 +32,19 @@ import {
 import { settingsRepository } from '../../storage/repositories/settingsRepository';
 import { changeLogRepository } from '../../storage/repositories/changeLogRepository';
 import { storageMaintenanceRepository } from '../../storage/repositories/storageMaintenanceRepository';
+import {
+  deletionUndoManager,
+  MAX_UNDO_HISTORY_ITEMS,
+  type ReversibleDeletionEntry,
+} from '../../storage/repositories/deletionUndoService';
+import {
+  compareSnapshotJsonWithLocalDb,
+  exportSnapshotDirectlyToLinkedFolder,
+  getLinkedDirectoryHandle,
+  isDirectoryPickerSupported,
+  pickAndLinkLocalBackupFolder,
+  type BackupFreshnessComparison,
+} from '../../storage/localFolderSync';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import {
   DeviceIconBadge,
@@ -40,7 +56,10 @@ import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
 import { useAppUsedColors } from '../../components/ui/AppColorPalettePicker';
 import { DEFAULT_DB_NAME } from '../../storage/version';
 import { generateId } from '../../utils/id';
-import { formatDateTimeEs } from '../../utils/sanitize';
+import {
+  formatDateTimeEs,
+  getSpainFileTimestamp,
+} from '../../utils/sanitize';
 
 export const AdminPage: React.FC = () => {
   const {
@@ -59,6 +78,16 @@ export const AdminPage: React.FC = () => {
   const [hoverInput, setHoverInput] = useState<number>(
     settings?.hoverDelayMs ?? 350
   );
+  const [syncIntervalInput, setSyncIntervalInput] = useState<number>(
+    settings?.autoSyncIntervalMinutes ?? 5
+  );
+  const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
+  const [comparisonResult, setComparisonResult] =
+    useState<BackupFreshnessComparison | null>(null);
+  const [undoEntries, setUndoEntries] = useState<ReversibleDeletionEntry[]>(
+    deletionUndoManager.getAll()
+  );
+
   const [editableRules, setEditableRules] = useState<SubnetColorRule[]>([]);
   const [editingRoleModal, setEditingRoleModal] = useState<DeviceRole | null>(
     null
@@ -86,12 +115,19 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     if (settings) {
       setHoverInput(settings.hoverDelayMs);
+      setSyncIntervalInput(settings.autoSyncIntervalMinutes ?? 5);
       setEditableRules(settings.subnetColorRules.map((r) => ({ ...r })));
     }
   }, [settings]);
 
   useEffect(() => {
     void getBrowserStorageStatus().then(setStorageStatus);
+    void getLinkedDirectoryHandle().then((h) => {
+      if (h) setLinkedFolderName(h.name);
+    });
+    return deletionUndoManager.subscribe(() => {
+      setUndoEntries(deletionUndoManager.getAll());
+    });
   }, []);
 
   const refreshStorageQuota = async () => {
@@ -117,18 +153,16 @@ export const AdminPage: React.FC = () => {
       const jsonStr = JSON.stringify(snapshot, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
-      const stamp = new Date()
-        .toISOString()
-        .slice(0, 16)
-        .replace('T', '_')
-        .replace(':', '-');
+      const stamp = getSpainFileTimestamp(true);
       const a = document.createElement('a');
       a.href = url;
       a.download = `PSPnet_Backup_${stamp}.json`;
       a.click();
       URL.revokeObjectURL(url);
       await refreshSettings();
-      setFeedback('Copia JSON completa exportada y descargada correctamente.');
+      setFeedback(
+        `Copia «PSPnet_Backup_${stamp}.json» exportada con hora oficial de España.`
+      );
     } catch (err) {
       setRuleError(
         err instanceof Error ? err.message : 'Error al exportar copia JSON.'
@@ -158,15 +192,70 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const handleLinkFolderInAdmin = async () => {
+    setRuleError(null);
+    try {
+      const handle = await pickAndLinkLocalBackupFolder();
+      setLinkedFolderName(handle.name);
+      setFeedback(
+        `Carpeta «${handle.name}» vinculada para sincronización automática.`
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name !== 'AbortError') {
+        setRuleError(err.message);
+      }
+    }
+  };
+
+  const handleSaveDirectlyToFolder = async () => {
+    setRuleError(null);
+    try {
+      const saved = await exportSnapshotDirectlyToLinkedFolder();
+      await refreshSettings();
+      setFeedback(
+        `Copia «${saved}» guardada directamente en la carpeta vinculada.`
+      );
+    } catch (err) {
+      setRuleError(
+        err instanceof Error ? err.message : 'No se pudo escribir en carpeta.'
+      );
+    }
+  };
+
+  const handleCompareManualFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const cmp = await compareSnapshotJsonWithLocalDb(file.name, text);
+      setComparisonResult(cmp);
+    } catch (err) {
+      setRuleError(
+        err instanceof Error ? err.message : 'JSON no válido para comparar.'
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveSyncInterval = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const safeMin = Math.max(1, Math.min(240, Math.round(syncIntervalInput)));
+    await updateVisualPreferences({ autoSyncIntervalMinutes: safeMin });
+    setFeedback(
+      `Intervalo de revisión automática de sincronización fijado en ${safeMin} min.`
+    );
+  };
+
   const handleConfirmFactoryReset = async () => {
     setConfirmResetOpen(false);
     try {
       await storageMaintenanceRepository.resetAllApplicationData();
       await refreshSettings();
       await refreshStorageQuota();
-      setFeedback(
-        'Reset completado: se ha eliminado toda la información de instalaciones, dispositivos, IPs y esquemas.'
-      );
+      setFeedback('Reset completado: aplicación limpia desde cero.');
     } catch (err) {
       setRuleError(
         err instanceof Error ? err.message : 'Error al resetear la base de datos.'
@@ -208,7 +297,7 @@ export const AdminPage: React.FC = () => {
       };
       await updateVisualPreferences({ roleDefaultIcons: nextIcons });
       setFeedback(
-        `Foto subida como icono por defecto para «${getRoleDisplayLabel(role, settings?.roleCustomLabels)}».`
+        `Foto actualizada para «${getRoleDisplayLabel(role, settings?.roleCustomLabels)}».`
       );
     } catch (err) {
       setRuleError(
@@ -243,7 +332,7 @@ export const AdminPage: React.FC = () => {
       roleCustomLabels: nextLabels,
       roleTextColors: nextColors,
     });
-    setFeedback('Icono, nombre y color de texto actualizados.');
+    setFeedback('Icono, nombre y color actualizados.');
   };
 
   const handleSaveHover = async (e: React.FormEvent) => {
@@ -276,10 +365,10 @@ export const AdminPage: React.FC = () => {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Administración y Mantenimiento
+          Administración y Sincronización
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Copias de seguridad / Reset total, liberación de espacio, galería visual de iconos por tipo y colores en uso.
+          Sincronización automática con carpeta JSON, copias/reset, papelera reversible de cambios eliminados e iconos compactos.
         </p>
       </div>
 
@@ -301,31 +390,68 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* SECCIÓN 1: COPIAS DE SEGURIDAD Y RESET TOTAL */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Copia completa de datos y Reset de la aplicación
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Exporta o importa toda la información, o vacía por completo la aplicación con código aleatorio de confirmación.
+      {/* SECCIÓN 1: CONFIGURACIÓN DE SINCRONIZACIÓN AUTOMÁTICA CON CARPETA DEL PC Y COPIAS JSON */}
+      <section className="rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <FolderSync className="h-5 w-5 text-emerald-500" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Sincronización con JSON local, Copias y Reset Total
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {linkedFolderName ? (
+                <>
+                  Carpeta vinculada:{' '}
+                  <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                    {linkedFolderName}
+                  </strong>
+                  . El botón superior <strong>Sincronización</strong> se pondrá en verde si estás al día o en rojo si detecta cambios o un JSON más actual.
+                </>
+              ) : (
+                'Vincula una carpeta de tu PC para revisar automáticamente al abrir la app y cada X minutos si tus datos coinciden con el último JSON.'
+              )}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {isDirectoryPickerSupported() && (
+              <button
+                type="button"
+                onClick={() => void handleLinkFolderInAdmin()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <FolderSync className="h-3.5 w-3.5 text-emerald-500" />
+                <span>
+                  {linkedFolderName ? 'Cambiar carpeta PC' : 'Vincular carpeta PC'}
+                </span>
+              </button>
+            )}
+
+            {linkedFolderName && !readOnly && (
+              <button
+                type="button"
+                onClick={() => void handleSaveDirectlyToFolder()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Guardar en carpeta</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => void handleExportAllJson()}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
-              <Download className="h-4 w-4" />
-              <span>Exportar todo (JSON)</span>
+              <Download className="h-3.5 w-3.5" />
+              <span>Exportar JSON</span>
             </button>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-bold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300">
-              <Upload className="h-4 w-4" />
-              <span>Importar copia (JSON)</span>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-bold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300">
+              <Upload className="h-3.5 w-3.5" />
+              <span>Importar JSON</span>
               <input
                 type="file"
                 accept=".json,application/json"
@@ -335,20 +461,252 @@ export const AdminPage: React.FC = () => {
               />
             </label>
 
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300">
+              <FileSearch className="h-3.5 w-3.5" />
+              <span>Comparar JSON…</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleCompareManualFile(e)}
+                className="hidden"
+              />
+            </label>
+
             <button
               type="button"
               disabled={readOnly}
               onClick={() => setConfirmResetOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-500/20 dark:text-red-300"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-bold text-red-700 hover:bg-red-500/20 dark:text-red-300"
             >
-              <Trash2 className="h-4 w-4" />
-              <span>Resetear todo a cero</span>
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Resetear a cero</span>
             </button>
           </div>
         </div>
+
+        {/* Opciones de revisión automática al inicio y cada X minutos */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={settings?.autoSyncCheckEnabled ?? true}
+              onChange={(e) =>
+                void updateVisualPreferences({
+                  autoSyncCheckEnabled: e.target.checked,
+                })
+              }
+              className="h-4 w-4 rounded border-slate-300 text-emerald-500"
+            />
+            <span>
+              Revisar automáticamente la sincronización al abrir la app y periódicamente
+            </span>
+          </label>
+
+          <form onSubmit={handleSaveSyncInterval} className="flex items-center gap-2">
+            <label
+              htmlFor="sync-interval-min"
+              className="text-slate-600 dark:text-slate-400"
+            >
+              Comprobar cada (minutos):
+            </label>
+            <input
+              id="sync-interval-min"
+              type="number"
+              min={1}
+              max={240}
+              disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
+              value={syncIntervalInput}
+              onChange={(e) => setSyncIntervalInput(Number(e.target.value))}
+              className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
+              className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              Aplicar
+            </button>
+          </form>
+        </div>
+
+        {comparisonResult && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 text-xs">
+            <span>
+              Resultado comparación con <strong>{comparisonResult.fileName}</strong> ({formatDateTimeEs(comparisonResult.fileExportedAt)}):{' '}
+              <strong>
+                {comparisonResult.status === 'file_is_newer'
+                  ? 'El archivo JSON es MÁS ACTUAL que la web.'
+                  : comparisonResult.status === 'app_has_unexported_changes'
+                    ? 'La app web tiene cambios más recientes que ese archivo.'
+                    : 'Ambos están sincronizados al día.'}
+              </strong>
+            </span>
+            {comparisonResult.status === 'file_is_newer' && !readOnly && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await storageMaintenanceRepository.importFullSnapshot(
+                    comparisonResult.rawJsonText
+                  );
+                  await refreshSettings();
+                  setComparisonResult(null);
+                  setFeedback('Importado el JSON más reciente.');
+                }}
+                className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
+              >
+                Importar este JSON
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
-      {/* SECCIÓN 2: ESTADO DE INDEXEDDB Y PREFERENCIAS */}
+      {/* SECCIÓN 2: HISTORIAL ACOTADO DE ELEMENTOS ELIMINADOS / DESHACER CAMBIOS */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Elementos eliminados pendientes de deshacer ({undoEntries.length} / máx. {MAX_UNDO_HISTORY_ITEMS})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Cuando el aviso inferior desaparece tras 5 segundos, puedes seguir recuperando aquí los últimos {MAX_UNDO_HISTORY_ITEMS} borrados sin saturar el espacio del navegador.
+            </p>
+          </div>
+          {undoEntries.length > 0 && !readOnly && (
+            <button
+              type="button"
+              onClick={() => deletionUndoManager.clear()}
+              className="self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+            >
+              Vaciar historial de deshacer
+            </button>
+          )}
+        </div>
+
+        {undoEntries.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+            No hay elementos eliminados recientes en la cola de recuperación.
+          </p>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {undoEntries.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {entry.label}
+                  </span>
+                  <span className="ml-2 font-mono text-[11px] text-slate-500">
+                    {formatDateTimeEs(entry.deletedAt)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={async () => {
+                      await deletionUndoManager.undoById(entry.id);
+                      setFeedback(`Restaurado correctamente: «${entry.label}».`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                    <span>Deshacer y restaurar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deletionUndoManager.removeEntryById(entry.id)}
+                    title="Descartar de la cola"
+                    className="rounded p-1 text-slate-400 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* SECCIÓN 3: ICONOS POR DEFECTO EN RECUADROS COMPACTOS (SOLO ICONO + NOMBRE + FOTO) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Iconos por defecto según tipo de dispositivo
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={async () => {
+              await settingsRepository.resetRoleDefaultIcons();
+              await refreshSettings();
+              setFeedback('Todos los iconos restaurados a sus valores originales.');
+            }}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Restaurar todos</span>
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+          {SELECTABLE_DEVICE_ROLES.map((r) => {
+            const roleLabel = getRoleDisplayLabel(r, settings?.roleCustomLabels);
+            const roleTextColor = settings?.roleTextColors?.[r];
+
+            return (
+              <div
+                key={r}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50"
+              >
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setEditingRoleModal(r)}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <span className="rounded-lg ring-1 ring-slate-300/60 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
+                    <DeviceIconBadge
+                      role={r}
+                      roleDefaultIcons={settings?.roleDefaultIcons}
+                      accentColor={roleTextColor || '#10b981'}
+                      size="sm"
+                    />
+                  </span>
+                  <span
+                    style={roleTextColor ? { color: roleTextColor } : undefined}
+                    className="truncate font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    {roleLabel}
+                  </span>
+                </button>
+
+                <label
+                  title="Subir foto"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <ImagePlus className="h-3 w-3 text-emerald-500" />
+                  <span>Foto</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={readOnly}
+                    onChange={(e) => void handleUploadRoleIconDirect(r, e)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* SECCIÓN 4: ESTADO DE INDEXEDDB Y PREFERENCIAS */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex items-center gap-2">
@@ -458,9 +816,6 @@ export const AdminPage: React.FC = () => {
                 <span className="block font-semibold text-slate-800 dark:text-slate-200">
                   Mostrar IDs técnicos internos (UUID)
                 </span>
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                  Ocultos por defecto. Actívalo solo si necesitas consultar referencias internas.
-                </span>
               </div>
               <input
                 type="checkbox"
@@ -507,90 +862,7 @@ export const AdminPage: React.FC = () => {
         </section>
       </div>
 
-      {/* SECCIÓN 3: ICONOS POR DEFECTO (PINCHAR EN EL ICONO ABRE VENTANA VISUAL CON LOS 36 ICONOS, NOMBRE Y COLOR DE TEXTO) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Iconos, nombres y colores por defecto según tipo de dispositivo
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Pincha directamente sobre cualquier <strong>icono</strong> para abrir la galería visual completa (energías renovables, SET, BESS, redes, UCS, RTU, PLC…), cambiar su nombre o su color de texto.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={async () => {
-              await settingsRepository.resetRoleDefaultIcons();
-              await refreshSettings();
-              setFeedback('Iconos, nombres y colores restaurados.');
-            }}
-            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Restaurar originales</span>
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {SELECTABLE_DEVICE_ROLES.map((r) => {
-            const roleLabel = getRoleDisplayLabel(r, settings?.roleCustomLabels);
-            const roleTextColor = settings?.roleTextColors?.[r];
-
-            return (
-              <div
-                key={r}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs transition hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50"
-              >
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => setEditingRoleModal(r)}
-                  title="Haz clic para elegir icono visual, editar nombre o cambiar color del texto"
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                >
-                  <span className="rounded-xl ring-1 ring-slate-300/60 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
-                    <DeviceIconBadge
-                      role={r}
-                      roleDefaultIcons={settings?.roleDefaultIcons}
-                      accentColor={roleTextColor || '#10b981'}
-                    />
-                  </span>
-                  <div className="min-w-0">
-                    <span
-                      style={roleTextColor ? { color: roleTextColor } : undefined}
-                      className="block truncate font-semibold text-slate-900 dark:text-slate-100"
-                    >
-                      {roleLabel}
-                    </span>
-                    <span className="block text-[10px] text-slate-400">
-                      Clic para ajustar icono / nombre / color
-                    </span>
-                  </div>
-                </button>
-
-                <label
-                  title="Subir tu propia imagen/foto para este tipo"
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>Foto</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={readOnly}
-                    onChange={(e) => void handleUploadRoleIconDirect(r, e)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* SECCIÓN 4: REGLAS GLOBALES DE COLOR CIDR + COLORES EN USO */}
+      {/* SECCIÓN 5: REGLAS GLOBALES DE COLOR CIDR */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
@@ -598,7 +870,7 @@ export const AdminPage: React.FC = () => {
               Reglas globales de color por rango CIDR
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-              <span>Colores actualmente en uso en toda la app:</span>
+              <span>Colores actualmente en uso en la app:</span>
               {usedColors.map((c) => (
                 <span
                   key={c.hex}
@@ -739,12 +1011,12 @@ export const AdminPage: React.FC = () => {
         </form>
       </section>
 
-      {/* Historial */}
+      {/* Historial de operaciones */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-amber-500" />
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Migraciones aplicadas ({migrations.length}) y últimas operaciones
+            Migraciones ({migrations.length}) y últimas operaciones (hora España)
           </h2>
         </div>
         <div className="mt-3 space-y-1.5">
@@ -762,7 +1034,6 @@ export const AdminPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Modal visual al pinchar en un icono de rol */}
       <RoleIconPickerModal
         open={editingRoleModal !== null}
         role={editingRoleModal}
@@ -797,7 +1068,7 @@ export const AdminPage: React.FC = () => {
         open={confirmResetOpen}
         requireChallengeCode
         title="Resetear toda la aplicación a cero"
-        description="Se eliminarán TODAS las instalaciones, armarios, dispositivos, interfaces, direcciones IP, esquemas y preferencias personalizadas de este navegador para comenzar limpio desde cero."
+        description="Se eliminarán TODAS las instalaciones, armarios, dispositivos, interfaces, direcciones IP, esquemas y preferencias personalizadas de este navegador."
         confirmLabel="Sí, borrar toda la información"
         onConfirm={() => void handleConfirmFactoryReset()}
         onCancel={() => setConfirmResetOpen(false)}

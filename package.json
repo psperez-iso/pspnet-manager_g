@@ -1,7 +1,7 @@
 {
   "name": "pspnet-manager",
   "private": true,
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Aplicación web local-first en español para inventario de instalaciones renovables, direccionamiento IP y esquemas de red.",
   "type": "module",
   "scripts": {

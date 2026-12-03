@@ -150,6 +150,8 @@ export interface NodeLayoutEntry {
   y: number;
   width?: number;
   height?: number;
+  /** Marca que el usuario ha ajustado manualmente el tamaño para que no se sobreescriba al mover nodos. */
+  manualSize?: boolean;
   hidden?: boolean;
 }
 
@@ -293,6 +295,8 @@ export interface AppSettings {
   appVersion: string;
   theme: ThemeMode;
   hoverDelayMs: number;
+  autoSyncCheckEnabled?: boolean;
+  autoSyncIntervalMinutes?: number;
   showTechnicalIds?: boolean;
   showInventoryIcons?: boolean;
   inventoryColumns?: InventoryColumnKey[];

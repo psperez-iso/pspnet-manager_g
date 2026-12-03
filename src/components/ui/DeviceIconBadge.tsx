@@ -9,13 +9,14 @@ import {
   Compass,
   Cpu,
   Database,
-  Fan,
   Gauge,
   HardDrive,
   Laptop,
   Layers,
+  Lock,
   Monitor,
   Network,
+  Printer,
   Radio,
   RadioTower,
   Router,
@@ -23,10 +24,11 @@ import {
   Shield,
   Sliders,
   Spline,
-  Sun,
   SunMedium,
+  Terminal,
   Unplug,
   Waves,
+  Wifi,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -79,7 +81,10 @@ export function resolveEffectiveDeviceIconSpec(
   return DEFAULT_ROLE_ICON_MAP[role] ?? 'hard_drive';
 }
 
-export function renderIconBySpec(spec: string, sizeClass = 'h-4 w-4'): React.ReactNode {
+export function renderIconBySpec(
+  spec: string,
+  sizeClass = 'h-4 w-4'
+): React.ReactNode {
   if (spec.startsWith('data:image/')) {
     return (
       <img
@@ -94,10 +99,189 @@ export function renderIconBySpec(spec: string, sizeClass = 'h-4 w-4'): React.Rea
   const cls = `${sizeClass} shrink-0`;
 
   switch (key) {
+    // Aerogenerador real: mástil vertical, base y buje con 3 palas a 120°
     case 'wind_turbine':
-      return <Fan className={cls} />;
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <path d="M12 10v11" />
+          <path d="M8 21h8" />
+          <circle cx="12" cy="9.5" r="1.4" fill="currentColor" />
+          <path d="M12 8.1L12 2" />
+          <path d="M13.2 10.3L18.8 13.8" />
+          <path d="M10.8 10.3L5.2 13.8" />
+        </svg>
+      );
+
+    // Placa solar fotovoltaica inclinada con rejilla de celdas y soporte inferior
     case 'solar_panel':
-      return <Sun className={cls} />;
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <polygon points="4,15 8,5 20,5 16,15" />
+          <line x1="6" y1="10" x2="18" y2="10" />
+          <line x1="12" y1="5" x2="8" y2="15" />
+          <line x1="16" y1="5" x2="12" y2="15" />
+          <path d="M11 15v5" />
+          <path d="M7 20h8" />
+        </svg>
+      );
+
+    // Muro de ladrillos para Firewall (cortafuegos clásico informático)
+    case 'firewall_wall':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <line x1="3" y1="9.3" x2="21" y2="9.3" />
+          <line x1="3" y1="14.7" x2="21" y2="14.7" />
+          <line x1="9" y1="4" x2="9" y2="9.3" />
+          <line x1="15" y1="4" x2="15" y2="9.3" />
+          <line x1="12" y1="9.3" x2="12" y2="14.7" />
+          <line x1="9" y1="14.7" x2="9" y2="20" />
+          <line x1="15" y1="14.7" x2="15" y2="20" />
+        </svg>
+      );
+
+    // Switch industrial multipuerto (distinto de Nodo/Malla: chasis horizontal con bocas RJ45 y flechas conmutación)
+    case 'switch_net':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="2" y="7" width="20" height="10" rx="2" />
+          <path d="M6 10h4l-1.5-1.5" />
+          <path d="M18 14h-4l1.5 1.5" />
+          <rect x="6" y="13.5" width="1.8" height="1.8" fill="currentColor" />
+          <rect x="10" y="13.5" width="1.8" height="1.8" fill="currentColor" />
+          <rect x="15" y="9.5" width="1.8" height="1.8" fill="currentColor" />
+        </svg>
+      );
+
+    // Pequeño Switch compacto de escritorio / carril DIN con fila de bocas
+    case 'switch_compact':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="3" y="8" width="18" height="8" rx="2" />
+          <line x1="7" y1="12" x2="7.01" y2="12" strokeWidth="2.6" />
+          <line x1="10.5" y1="12" x2="10.51" y2="12" strokeWidth="2.6" />
+          <line x1="14" y1="12" x2="14.01" y2="12" strokeWidth="2.6" />
+          <line x1="17.5" y1="12" x2="17.51" y2="12" strokeWidth="2.6" />
+        </svg>
+      );
+
+    // Pequeño Router circular con 4 flechas de encaminamiento IP
+    case 'router_mini':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 6v4m0 0l-2-2m2 2l2-2" />
+          <path d="M12 18v-4m0 0l-2 2m2-2l2 2" />
+          <path d="M6 12h4m0 0l-2-2m2 2l-2 2" />
+          <path d="M18 12h-4m0 0l2-2m-2 2l2 2" />
+        </svg>
+      );
+
+    // Patch Panel / Repartidor RJ45
+    case 'patch_panel':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="2" y="8" width="20" height="8" rx="1.5" />
+          <rect x="5" y="10.5" width="2.5" height="3" />
+          <rect x="9.2" y="10.5" width="2.5" height="3" />
+          <rect x="13.4" y="10.5" width="2.5" height="3" />
+          <rect x="17.5" y="10.5" width="1.8" height="3" />
+        </svg>
+      );
+
+    // Armario Rack IT vertical
+    case 'rack_cabinet':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="5" y="3" width="14" height="18" rx="2" />
+          <line x1="8" y1="7" x2="16" y2="7" />
+          <line x1="8" y1="11" x2="16" y2="11" />
+          <line x1="8" y1="15" x2="16" y2="15" />
+        </svg>
+      );
+
+    // PC Torre de sobremesa
+    case 'desktop_tower':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          <rect x="7" y="3" width="10" height="18" rx="2" />
+          <line x1="10" y1="7" x2="14" y2="7" />
+          <circle cx="12" cy="16" r="1" fill="currentColor" />
+        </svg>
+      );
+
     case 'solar_tracker':
       return <Compass className={cls} />;
     case 'hydro_dam':
@@ -105,63 +289,68 @@ export function renderIconBySpec(spec: string, sizeClass = 'h-4 w-4'): React.Rea
     case 'substation_set':
       return <Unplug className={cls} />;
     case 'bess_battery':
+    case 'ups_power':
       return <BatteryCharging className={cls} />;
     case 'thermosolar_sun':
       return <SunMedium className={cls} />;
     case 'power_inverter':
+    case 'zap':
       return <Zap className={cls} />;
     case 'meteo_station':
+    case 'cloud_sun':
       return <CloudSun className={cls} />;
     case 'router':
       return <Router className={cls} />;
-    case 'switch_net':
     case 'network':
       return <Network className={cls} />;
     case 'shield':
       return <Shield className={cls} />;
+    case 'wifi_ap':
+      return <Wifi className={cls} />;
     case 'fiber_optic':
       return <Spline className={cls} />;
     case 'radio':
+    case 'rtu_remote':
       return <Radio className={cls} />;
     case 'radio_tower':
       return <RadioTower className={cls} />;
     case 'cloud_wan':
       return <Cloud className={cls} />;
+    case 'vpn_lock':
+      return <Lock className={cls} />;
     case 'activity':
       return <Activity className={cls} />;
     case 'server':
       return <Server className={cls} />;
+    case 'nas_storage':
+      return <HardDrive className={cls} />;
+    case 'db_server':
+    case 'bmc_chip':
+      return <Database className={cls} />;
     case 'layers':
+    case 'cluster_stack':
       return <Layers className={cls} />;
     case 'vm_box':
       return <Box className={cls} />;
-    case 'bmc_chip':
-      return <Database className={cls} />;
     case 'monitor':
       return <Monitor className={cls} />;
     case 'laptop_pc':
       return <Laptop className={cls} />;
+    case 'terminal_cli':
+      return <Terminal className={cls} />;
     case 'ucs_bay':
       return <Sliders className={cls} />;
-    case 'rtu_remote':
-      return <Radio className={cls} />;
     case 'plc_cpu':
     case 'cpu':
       return <Cpu className={cls} />;
     case 'gauge':
       return <Gauge className={cls} />;
-    case 'ups_power':
-      return <BatteryCharging className={cls} />;
     case 'cctv_cam':
       return <Camera className={cls} />;
+    case 'printer_dev':
+      return <Printer className={cls} />;
     case 'wrench':
       return <Wrench className={cls} />;
-    case 'cluster_stack':
-      return <Layers className={cls} />;
-    case 'zap':
-      return <Zap className={cls} />;
-    case 'cloud_sun':
-      return <CloudSun className={cls} />;
     case 'hard_drive':
     default:
       return <HardDrive className={cls} />;

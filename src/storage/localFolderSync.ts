@@ -1,4 +1,5 @@
 import { db } from './db';
+import { getSpainFileTimestamp } from '../utils/sanitize';
 import {
   storageMaintenanceRepository,
   type QuickFullSnapshotFile,
@@ -238,11 +239,7 @@ export async function exportSnapshotDirectlyToLinkedFolder(): Promise<string> {
   }
 
   const snapshot = await storageMaintenanceRepository.exportFullSnapshot();
-  const stamp = new Date()
-    .toISOString()
-    .slice(0, 16)
-    .replace('T', '_')
-    .replace(':', '-');
+  const stamp = getSpainFileTimestamp(true);
   const fileName = `PSPnet_Backup_${stamp}.json`;
 
   const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
@@ -250,4 +247,136 @@ export async function exportSnapshotDirectlyToLinkedFolder(): Promise<string> {
   await writable.write(JSON.stringify(snapshot, null, 2));
   await writable.close();
   return fileName;
+}
+
+export interface GlobalSyncHealthResult {
+  synced: boolean;
+  reason:
+    | 'synced_with_folder'
+    | 'synced_with_last_export'
+    | 'newer_json_in_folder'
+    | 'unexported_local_changes'
+    | 'folder_permission_needed'
+    | 'never_exported';
+  message: string;
+  folderName?: string;
+  newerFileComparison?: BackupFreshnessComparison;
+}
+
+/**
+ * Revisa el estado de sincronización (automático al abrir / cada X minutos sin pedir popup intrusivo,
+ * o interactivo al pulsar el botón «Sincronización» pidiendo permiso si el navegador se reinició).
+ */
+export async function evaluateGlobalSyncHealth(
+  interactiveClick = false
+): Promise<GlobalSyncHealthResult> {
+  const [dirHandle, settings, latestLog, instCount] = await Promise.all([
+    getLinkedDirectoryHandle(),
+    db.appSettings.get('global'),
+    db.changeLogs
+      .filter((l) => l.operation !== 'system')
+      .reverse()
+      .sortBy('timestamp')
+      .then((arr) => arr[0]),
+    db.installations.count(),
+  ]);
+
+  const localChangeMs = latestLog ? new Date(latestLog.timestamp).getTime() : 0;
+  const lastBackupMs = settings?.lastBackupAt
+    ? new Date(settings.lastBackupAt).getTime()
+    : 0;
+
+  if (dirHandle) {
+    let perm: PermissionState = 'granted';
+    if (dirHandle.queryPermission) {
+      perm = await dirHandle.queryPermission({ mode: 'read' });
+    }
+    if (perm !== 'granted' && interactiveClick && dirHandle.requestPermission) {
+      perm = await dirHandle.requestPermission({ mode: 'read' });
+    }
+
+    if (perm !== 'granted') {
+      return {
+        synced: false,
+        reason: 'folder_permission_needed',
+        folderName: dirHandle.name,
+        message: `Pulsa «Sincronización» para autorizar la lectura de la carpeta «${dirHandle.name}» tras abrir el navegador.`,
+      };
+    }
+
+    const folderRes = await checkLinkedFolderForNewestBackup();
+    if (folderRes.status === 'no_json_found') {
+      if (instCount === 0 && localChangeMs === 0) {
+        return {
+          synced: true,
+          reason: 'synced_with_folder',
+          folderName: folderRes.folderName,
+          message: `Carpeta «${folderRes.folderName}» vinculada (app limpia sin cambios pendientes).`,
+        };
+      }
+      return {
+        synced: false,
+        reason: 'never_exported',
+        folderName: folderRes.folderName,
+        message: `La carpeta «${folderRes.folderName}» aún no tiene ninguna copia JSON guardada.`,
+      };
+    }
+
+    if (folderRes.status === 'file_is_newer') {
+      return {
+        synced: false,
+        reason: 'newer_json_in_folder',
+        folderName: dirHandle.name,
+        newerFileComparison: folderRes,
+        message: `Existe un fichero más actual en tu carpeta («${folderRes.fileName}»).`,
+      };
+    }
+
+    if (folderRes.status === 'app_has_unexported_changes') {
+      return {
+        synced: false,
+        reason: 'unexported_local_changes',
+        folderName: dirHandle.name,
+        message: `Tienes cambios locales en la app posteriores al fichero «${folderRes.fileName}».`,
+      };
+    }
+
+    return {
+      synced: true,
+      reason: 'synced_with_folder',
+      folderName: dirHandle.name,
+      message: `Sincronizado al día con «${folderRes.fileName}».`,
+    };
+  }
+
+  // Sin carpeta vinculada: evaluar frente a la última exportación JSON realizada
+  if (instCount === 0 && localChangeMs === 0) {
+    return {
+      synced: true,
+      reason: 'synced_with_last_export',
+      message: 'Sin cambios pendientes de exportar.',
+    };
+  }
+
+  if (!lastBackupMs) {
+    return {
+      synced: false,
+      reason: 'never_exported',
+      message: 'No sincronizado: aún no has exportado copia JSON ni vinculado carpeta en Administración.',
+    };
+  }
+
+  if (localChangeMs > lastBackupMs + 1500) {
+    return {
+      synced: false,
+      reason: 'unexported_local_changes',
+      message: 'No sincronizado: hay cambios locales sin exportar a JSON.',
+    };
+  }
+
+  return {
+    synced: true,
+    reason: 'synced_with_last_export',
+    message: 'Sincronizado con tu última copia JSON exportada.',
+  };
 }

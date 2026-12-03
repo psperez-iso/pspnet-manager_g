@@ -195,6 +195,7 @@ export class DiagramRepository {
       y?: number;
       width?: number;
       height?: number;
+      manualSize?: boolean;
     }>,
     targetViewMode?: DiagramCabinetViewMode
   ): Promise<Diagram> {
@@ -239,6 +240,13 @@ export class DiagramRepository {
             }
           }
 
+          const nextManualSize =
+            item.manualSize !== undefined
+              ? item.manualSize
+              : item.width !== undefined || item.height !== undefined
+                ? true
+                : prev?.manualSize ?? false;
+
           baseMap[item.entityId] = {
             entityId: item.entityId,
             entityKind: item.entityKind,
@@ -246,6 +254,7 @@ export class DiagramRepository {
             y: ry,
             width: rw,
             height: rh,
+            manualSize: nextManualSize,
             hidden: prev?.hidden ?? false,
           };
         }
@@ -266,6 +275,25 @@ export class DiagramRepository {
               if (dv?.groupId) touchedGroupIds.add(dv.groupId);
             }
           }
+          const allConns = await this.database.connections
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray();
+          const degMap = new Map<string, number>();
+          for (const c of allConns) {
+            degMap.set(c.sourceDeviceId, (degMap.get(c.sourceDeviceId) ?? 0) + 1);
+            degMap.set(c.targetDeviceId, (degMap.get(c.targetDeviceId) ?? 0) + 1);
+          }
+          const childCountMap = new Map<string, number>();
+          for (const d of allDevs) {
+            if (d.parentDeviceId) {
+              childCountMap.set(
+                d.parentDeviceId,
+                (childCountMap.get(d.parentDeviceId) ?? 0) + 1
+              );
+            }
+          }
+
           for (const gId of touchedGroupIds) {
             const grp = await this.database.groups.get(gId);
             if (grp && !grp.collapsed && !grp.hidden) {
@@ -273,6 +301,8 @@ export class DiagramRepository {
                 groupId: gId,
                 devices: allDevs,
                 layouts: baseMap,
+                degMap,
+                childCountMap,
               });
               if (env) {
                 baseMap[gId] = env;
@@ -553,13 +583,21 @@ export class DiagramRepository {
             ? existing.nodeLayoutsNoCabinets ?? {}
             : existing.nodeLayouts;
 
-        const computed = computeDeterministicAutoLayout({
+        const rawComputed = computeDeterministicAutoLayout({
           devices,
           groups,
           connections,
           existingLayouts: currentMap,
           options: { viewMode: mode },
         });
+        const fineAligned = computeSnapAlignAdjustment({
+          devices,
+          groups,
+          connections,
+          currentLayouts: rawComputed.nodeLayouts,
+          viewMode: mode,
+        });
+        const computed = { nodeLayouts: fineAligned };
 
         let nextEdgeLayouts = { ...existing.edgeLayouts };
         if (!preserveHandles) {

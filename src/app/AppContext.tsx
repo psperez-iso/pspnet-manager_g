@@ -13,6 +13,8 @@ interface AppContextValue {
   setTheme: (theme: ThemeMode) => Promise<void>;
   updateHoverDelay: (hoverDelayMs: number) => Promise<void>;
   updateVisualPreferences: (patch: {
+    autoSyncCheckEnabled?: boolean;
+    autoSyncIntervalMinutes?: number;
     showTechnicalIds?: boolean;
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
@@ -96,6 +98,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateVisualPreferences = useCallback(
     async (patch: {
+      autoSyncCheckEnabled?: boolean;
+      autoSyncIntervalMinutes?: number;
       showTechnicalIds?: boolean;
       showInventoryIcons?: boolean;
       inventoryColumns?: InventoryColumnKey[];

@@ -720,8 +720,12 @@ export class DeviceRepository {
    * Elimina de forma transaccional un dispositivo junto con sus interfaces, IPs y enlaces directos,
    * desvinculando sin borrar cualquier dispositivo hijo (`parentDeviceId`).
    */
-  async deleteCascade(id: string): Promise<void> {
+  async deleteCascade(
+    id: string,
+    options?: { deleteClusterMembers?: boolean }
+  ): Promise<void> {
     this.database.assertWritable();
+    const deleteMembers = Boolean(options?.deleteClusterMembers);
 
     await this.database.transaction(
       'rw',
@@ -742,23 +746,58 @@ export class DeviceRepository {
         const existing = await this.database.devices.get(id);
         if (!existing) return;
 
-        const [devIfaces, devIps, srcConns, tgtConns, childrenSnap] = await Promise.all([
-          this.database.interfaces.where('deviceId').equals(id).toArray(),
-          this.database.ipAddresses.where('deviceId').equals(id).toArray(),
-          this.database.connections.where('sourceDeviceId').equals(id).toArray(),
-          this.database.connections.where('targetDeviceId').equals(id).toArray(),
+        const allInstDevs = await this.database.devices
+          .where('installationId')
+          .equals(existing.installationId)
+          .toArray();
+        const clusterMembers = allInstDevs.filter(
+          (d) => d.clusterParentId === id
+        );
+
+        const targetIdsToDelete =
+          deleteMembers && clusterMembers.length > 0
+            ? [id, ...clusterMembers.map((m) => m.id)]
+            : [id];
+        const targetIdSet = new Set(targetIdsToDelete);
+
+        const [allIfaces, allIps, allConns, childrenSnap] = await Promise.all([
+          this.database.interfaces
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray(),
+          this.database.ipAddresses
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray(),
+          this.database.connections
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray(),
           this.database.devices.where('parentDeviceId').equals(id).toArray(),
         ]);
-        const uniqConns = Array.from(
-          new Map([...srcConns, ...tgtConns].map((c) => [c.id, c])).values()
+
+        const affectedIfaces = allIfaces.filter((i) =>
+          targetIdSet.has(i.deviceId)
         );
+        const affectedIps = allIps.filter((ip) => targetIdSet.has(ip.deviceId));
+        const affectedConns = allConns.filter(
+          (c) =>
+            targetIdSet.has(c.sourceDeviceId) ||
+            targetIdSet.has(c.targetDeviceId)
+        );
+
         deletionUndoManager.push({
-          label: `Dispositivo «${existing.name}» (${devIps.length} IPs, ${devIfaces.length} puertos)`,
+          label:
+            deleteMembers && clusterMembers.length > 0
+              ? `Conjunto «${existing.name}» y sus ${clusterMembers.length} dispositivos`
+              : clusterMembers.length > 0
+                ? `Agrupación «${existing.name}» (conservando sus ${clusterMembers.length} equipos)`
+                : `Dispositivo «${existing.name}» (${affectedIps.length} IPs, ${affectedIfaces.length} puertos)`,
           payload: {
-            devices: [existing, ...childrenSnap],
-            interfaces: devIfaces,
-            ipAddresses: devIps,
-            connections: uniqConns,
+            devices: [existing, ...clusterMembers, ...childrenSnap],
+            interfaces: affectedIfaces,
+            ipAddresses: affectedIps,
+            connections: affectedConns,
           },
         });
 
@@ -770,59 +809,90 @@ export class DeviceRepository {
 
         const now = nowIso();
 
-        // Desvincular dispositivos hijos sin borrarlos
-        const children = await this.database.devices
-          .where('parentDeviceId')
-          .equals(id)
-          .toArray();
-        for (const child of children) {
-          await this.database.devices.put({
-            ...child,
-            parentDeviceId: undefined,
-            updatedAt: now,
-          });
-        }
-
-        // Borrar interfaces e IPs del dispositivo
-        await this.database.interfaces.where('deviceId').equals(id).delete();
-        await this.database.ipAddresses.where('deviceId').equals(id).delete();
-
-        // Borrar conexiones donde participe como origen o destino
-        await this.database.connections.where('sourceDeviceId').equals(id).delete();
-        await this.database.connections.where('targetDeviceId').equals(id).delete();
-
-        // Limpiar posición en esquemas de la instalación
-        const diagrams = await this.database.diagrams
-          .where('installationId')
-          .equals(existing.installationId)
-          .toArray();
-        for (const diag of diagrams) {
-          if (diag.nodeLayouts[id]) {
-            const nextLayouts = { ...diag.nodeLayouts };
-            delete nextLayouts[id];
-            await this.database.diagrams.put({
-              ...diag,
-              nodeLayouts: nextLayouts,
+        // Si NO se borran los miembros combinados, liberarlos como dispositivos sueltos
+        if (!deleteMembers && clusterMembers.length > 0) {
+          for (const member of clusterMembers) {
+            await this.database.devices.put({
+              ...member,
+              clusterParentId: undefined,
               updatedAt: now,
             });
           }
         }
 
-        // Desvincular sesiones de diagnóstico históricas sin borrarlas
-        const sessions = await this.database.diagnosticSessions
-          .where('deviceId')
-          .equals(id)
-          .toArray();
-        for (const sess of sessions) {
-          await this.database.diagnosticSessions.put({
-            ...sess,
-            deviceId: undefined,
-            updatedAt: now,
-          });
+        // Desvincular dispositivos hijos alojados (parentDeviceId) sin borrarlos si no están en targetIdSet
+        for (const child of childrenSnap) {
+          if (!targetIdSet.has(child.id)) {
+            await this.database.devices.put({
+              ...child,
+              parentDeviceId: undefined,
+              updatedAt: now,
+            });
+          }
         }
 
-        await this.database.devices.delete(id);
+        // Borrar interfaces, IPs y conexiones de todos los dispositivos en targetIdSet
+        if (affectedIfaces.length > 0) {
+          await this.database.interfaces.bulkDelete(
+            affectedIfaces.map((i) => i.id)
+          );
+        }
+        if (affectedIps.length > 0) {
+          await this.database.ipAddresses.bulkDelete(
+            affectedIps.map((ip) => ip.id)
+          );
+        }
+        if (affectedConns.length > 0) {
+          await this.database.connections.bulkDelete(
+            affectedConns.map((c) => c.id)
+          );
+        }
 
+        // Limpiar posiciones en ambos modos de esquemas
+        const diagrams = await this.database.diagrams
+          .where('installationId')
+          .equals(existing.installationId)
+          .toArray();
+        for (const diag of diagrams) {
+          const nextLayouts = { ...diag.nodeLayouts };
+          const nextNoCab = { ...(diag.nodeLayoutsNoCabinets ?? {}) };
+          let touched = false;
+          for (const delId of targetIdsToDelete) {
+            if (nextLayouts[delId]) {
+              delete nextLayouts[delId];
+              touched = true;
+            }
+            if (nextNoCab[delId]) {
+              delete nextNoCab[delId];
+              touched = true;
+            }
+          }
+          if (touched) {
+            await this.database.diagrams.put({
+              ...diag,
+              nodeLayouts: nextLayouts,
+              nodeLayoutsNoCabinets: nextNoCab,
+              updatedAt: now,
+            });
+          }
+        }
+
+        // Desvincular sesiones de diagnóstico
+        for (const delId of targetIdsToDelete) {
+          const sessions = await this.database.diagnosticSessions
+            .where('deviceId')
+            .equals(delId)
+            .toArray();
+          for (const sess of sessions) {
+            await this.database.diagnosticSessions.put({
+              ...sess,
+              deviceId: undefined,
+              updatedAt: now,
+            });
+          }
+        }
+
+        await this.database.devices.bulkDelete(targetIdsToDelete);
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -830,13 +900,174 @@ export class DeviceRepository {
           operation: 'delete',
           entityType: 'device',
           entityId: id,
-          summary: `Eliminación de dispositivo «${existing.name}» (ID ${id.slice(0, 8)}).`,
+          summary:
+            targetIdsToDelete.length > 1
+              ? `Eliminado conjunto «${existing.name}» junto con ${clusterMembers.length} equipos combinados.`
+              : `Eliminación de «${existing.name}».`,
         });
       }
     );
   }
 
   /**
+   * Eliminación múltiple en bloque de varios dispositivos seleccionados desde Inventario,
+   * generando un único registro atómico en la cola de Deshacer.
+   */
+  async deleteManyCascade(ids: string[]): Promise<number> {
+    this.database.assertWritable();
+    const uniqueIds = Array.from(new Set(ids));
+    if (uniqueIds.length === 0) return 0;
+
+    let deletedCount = 0;
+
+    await this.database.transaction(
+      'rw',
+      [
+        this.database.installations,
+        this.database.groups,
+        this.database.devices,
+        this.database.interfaces,
+        this.database.networks,
+        this.database.ipAddresses,
+        this.database.connections,
+        this.database.diagrams,
+        this.database.validationVersions,
+        this.database.diagnosticSessions,
+        this.database.changeLogs,
+      ],
+      async () => {
+        const targetDevices = (
+          await Promise.all(uniqueIds.map((id) => this.database.devices.get(id)))
+        ).filter((d): d is Device => Boolean(d));
+
+        if (targetDevices.length === 0) return;
+
+        const targetIdSet = new Set(targetDevices.map((d) => d.id));
+        const instIds = Array.from(
+          new Set(targetDevices.map((d) => d.installationId))
+        );
+
+        const [allDevs, allIfaces, allIps, allConns] = await Promise.all([
+          this.database.devices.where('installationId').anyOf(instIds).toArray(),
+          this.database.interfaces.where('installationId').anyOf(instIds).toArray(),
+          this.database.ipAddresses.where('installationId').anyOf(instIds).toArray(),
+          this.database.connections.where('installationId').anyOf(instIds).toArray(),
+        ]);
+
+        const affectedDependents = allDevs.filter(
+          (d) =>
+            !targetIdSet.has(d.id) &&
+            ((d.parentDeviceId && targetIdSet.has(d.parentDeviceId)) ||
+              (d.clusterParentId && targetIdSet.has(d.clusterParentId)))
+        );
+
+        const affectedIfaces = allIfaces.filter((i) =>
+          targetIdSet.has(i.deviceId)
+        );
+        const affectedIps = allIps.filter((ip) => targetIdSet.has(ip.deviceId));
+        const affectedConns = allConns.filter(
+          (c) =>
+            targetIdSet.has(c.sourceDeviceId) ||
+            targetIdSet.has(c.targetDeviceId)
+        );
+
+        deletionUndoManager.push({
+          label: `Borrado múltiple de ${targetDevices.length} dispositivos (${targetDevices[0].name}…)`,
+          payload: {
+            devices: [...targetDevices, ...affectedDependents],
+            interfaces: affectedIfaces,
+            ipAddresses: affectedIps,
+            connections: affectedConns,
+          },
+        });
+
+        for (const instId of instIds) {
+          await markPendingReviewIfValidated(
+            this.database,
+            instId,
+            `Borrado múltiple de dispositivos`
+          );
+        }
+
+        const now = nowIso();
+        for (const dep of affectedDependents) {
+          await this.database.devices.put({
+            ...dep,
+            parentDeviceId:
+              dep.parentDeviceId && targetIdSet.has(dep.parentDeviceId)
+                ? undefined
+                : dep.parentDeviceId,
+            clusterParentId:
+              dep.clusterParentId && targetIdSet.has(dep.clusterParentId)
+                ? undefined
+                : dep.clusterParentId,
+            updatedAt: now,
+          });
+        }
+
+        if (affectedIfaces.length > 0) {
+          await this.database.interfaces.bulkDelete(
+            affectedIfaces.map((i) => i.id)
+          );
+        }
+        if (affectedIps.length > 0) {
+          await this.database.ipAddresses.bulkDelete(
+            affectedIps.map((ip) => ip.id)
+          );
+        }
+        if (affectedConns.length > 0) {
+          await this.database.connections.bulkDelete(
+            affectedConns.map((c) => c.id)
+          );
+        }
+
+        const diagrams = await this.database.diagrams
+          .where('installationId')
+          .anyOf(instIds)
+          .toArray();
+        for (const diag of diagrams) {
+          const nextLayouts = { ...diag.nodeLayouts };
+          const nextNoCab = { ...(diag.nodeLayoutsNoCabinets ?? {}) };
+          let touched = false;
+          for (const delId of targetIdSet) {
+            if (nextLayouts[delId]) {
+              delete nextLayouts[delId];
+              touched = true;
+            }
+            if (nextNoCab[delId]) {
+              delete nextNoCab[delId];
+              touched = true;
+            }
+          }
+          if (touched) {
+            await this.database.diagrams.put({
+              ...diag,
+              nodeLayouts: nextLayouts,
+              nodeLayoutsNoCabinets: nextNoCab,
+              updatedAt: now,
+            });
+          }
+        }
+
+        await this.database.devices.bulkDelete(Array.from(targetIdSet));
+        deletedCount = targetDevices.length;
+
+        await this.database.changeLogs.add({
+          id: generateId(),
+          timestamp: now,
+          installationId: instIds[0],
+          operation: 'delete',
+          entityType: 'device',
+          entityId: instIds[0],
+          summary: `Eliminados en bloque ${deletedCount} dispositivos seleccionados.`,
+        });
+      }
+    );
+
+    return deletedCount;
+  }
+
+    /**
    * Crea de una sola vez `count` copias de un dispositivo (`1` a `200`).
    * Si el nombre termina en número (ej. «Tracker 1»), incrementa correlativamente («Tracker 2», «Tracker 3»…);
    * si no termina en número y `count > 1`, añade sufijo «1..N» opcional.
