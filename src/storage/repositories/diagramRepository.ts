@@ -262,9 +262,10 @@ export class DiagramRepository {
     const existing = await this.database.diagrams.get(diagramId);
     if (!existing) return;
     const norm = this.normalizeDiagram(existing);
-    // Conservamos la posición inferior del equipo pero limpiamos la cola de aviso si ya fue visto o mantenemos flag
+    const nextUnconf = { ...(norm.unconfiguredInLockedModes ?? {}), [mode]: [] };
     const updated: Diagram = {
       ...norm,
+      unconfiguredInLockedModes: nextUnconf,
       updatedAt: nowIso(),
     };
     await this.database.diagrams.put(updated);
@@ -797,7 +798,13 @@ export class DiagramRepository {
 
   async addBusSegment(
     diagramId: string,
-    input: { networkId?: string; customLabel?: string; x?: number; y?: number }
+    input: {
+      networkId?: string;
+      customLabel?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+    }
   ): Promise<Diagram> {
     this.database.assertWritable();
     const rawExisting = await this.database.diagrams.get(diagramId);
@@ -825,7 +832,7 @@ export class DiagramRepository {
       color,
       x: input.x ?? 260,
       y: input.y ?? 260 + existing.busSegments.length * 140,
-      width: 560,
+      width: input.width ?? 560,
     };
 
     const updated: Diagram = {

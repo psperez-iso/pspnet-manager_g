@@ -34,8 +34,8 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
     style: {
       backgroundColor: canvasBackdropHex,
     },
-    filter: (node) => {
-      if (!(node instanceof HTMLElement || node instanceof SVGElement)) {
+    filter: (node: unknown) => {
+      if (!(node instanceof Element)) {
         return true;
       }
       const cls = node.classList;

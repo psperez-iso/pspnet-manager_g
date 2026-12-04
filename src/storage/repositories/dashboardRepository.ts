@@ -139,17 +139,12 @@ export class DashboardRepository {
 
       const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
       const issues = evaluateIpCoherence({
-        ipAddress: ip.address,
+        address: ip.address,
         prefixLength: ip.prefixLength,
         gateway: ip.gateway,
-        vlanId: ip.vlanId,
-        associatedNetwork: assocNet
-          ? {
-              cidr: assocNet.cidr,
-              vlanId: assocNet.vlanId,
-              defaultGateway: assocNet.defaultGateway,
-            }
-          : undefined,
+        ipVlanId: ip.vlanId,
+        associatedNetworkCidr: assocNet?.cidr,
+        associatedNetworkVlan: assocNet?.vlanId,
       });
       if (issues.length > 0) {
         incoherentIpsDetected += 1;

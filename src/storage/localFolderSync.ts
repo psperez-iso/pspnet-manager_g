@@ -129,7 +129,7 @@ function getHumanItemLabel(
     const t = devNameMap.get(String(item.targetDeviceId)) ?? 'Equipo B';
     return `Enlace ${s} ↔ ${t}`;
   }
-  return `ID ${String(item.id ?? '').slice(0, 8)}`;
+  return `${category} #${String(item.id ?? '').slice(0, 8)}`;
 }
 
 function diffEntityCollectionDetailed(
