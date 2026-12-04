@@ -8,8 +8,14 @@ import type {
   ThemeMode,
 } from '../../domain/models/entities';
 import {
+  DEFAULT_DASHBOARD_WIDGETS,
+  DEFAULT_INSTALLATION_COLUMNS,
+  DEFAULT_INSTALLATION_TYPE_COLORS,
   DEFAULT_INVENTORY_COLUMNS,
   DEFAULT_ROLE_ICON_MAP,
+  type DashboardWidgetId,
+  type InstallationColumnKey,
+  type InstallationType,
   type InventoryColumnKey,
 } from '../../domain/models/catalogs';
 import { DEFAULT_SUBNET_COLOR_RULES } from '../../domain/models/defaults';
@@ -43,6 +49,20 @@ export class SettingsRepository {
         roleCustomLabels: existing.roleCustomLabels ?? {},
         roleTextColors: existing.roleTextColors ?? {},
         customDeviceTypes: existing.customDeviceTypes ?? [],
+        installationTypeColors: {
+          ...DEFAULT_INSTALLATION_TYPE_COLORS,
+          ...(existing.installationTypeColors ?? {}),
+        },
+        customWindTechnologists: existing.customWindTechnologists ?? [],
+        customFaunaTechnologists: existing.customFaunaTechnologists ?? [],
+        removedDefaultFaunaTechnologists:
+          existing.removedDefaultFaunaTechnologists ?? [],
+        installationColumns:
+          existing.installationColumns && existing.installationColumns.length > 0
+            ? existing.installationColumns
+            : [...DEFAULT_INSTALLATION_COLUMNS],
+        dashboardWidgets:
+          existing.dashboardWidgets ?? [...DEFAULT_DASHBOARD_WIDGETS],
         clusterBoxColorHex: existing.clusterBoxColorHex ?? '#f59e0b',
         pdfDefaultTheme: existing.pdfDefaultTheme ?? 'light',
       };
@@ -67,6 +87,12 @@ export class SettingsRepository {
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
     customDeviceTypes?: CustomDeviceTypeDefinition[];
+    installationTypeColors?: Partial<Record<InstallationType, string>>;
+    customWindTechnologists?: string[];
+    customFaunaTechnologists?: string[];
+    removedDefaultFaunaTechnologists?: string[];
+    installationColumns?: InstallationColumnKey[];
+    dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
     pdfDefaultTheme?: ThemeMode;
   }): Promise<AppSettings> {
@@ -115,6 +141,32 @@ export class SettingsRepository {
             : {}),
           ...(parsed.customDeviceTypes !== undefined
             ? { customDeviceTypes: parsed.customDeviceTypes }
+            : {}),
+          ...(parsed.installationTypeColors !== undefined
+            ? {
+                installationTypeColors: {
+                  ...DEFAULT_INSTALLATION_TYPE_COLORS,
+                  ...parsed.installationTypeColors,
+                },
+              }
+            : {}),
+          ...(parsed.customWindTechnologists !== undefined
+            ? { customWindTechnologists: parsed.customWindTechnologists }
+            : {}),
+          ...(parsed.customFaunaTechnologists !== undefined
+            ? { customFaunaTechnologists: parsed.customFaunaTechnologists }
+            : {}),
+          ...(parsed.removedDefaultFaunaTechnologists !== undefined
+            ? {
+                removedDefaultFaunaTechnologists:
+                  parsed.removedDefaultFaunaTechnologists,
+              }
+            : {}),
+          ...(parsed.installationColumns !== undefined
+            ? { installationColumns: parsed.installationColumns }
+            : {}),
+          ...(parsed.dashboardWidgets !== undefined
+            ? { dashboardWidgets: parsed.dashboardWidgets }
             : {}),
           ...(parsed.clusterBoxColorHex !== undefined
             ? { clusterBoxColorHex: parsed.clusterBoxColorHex }

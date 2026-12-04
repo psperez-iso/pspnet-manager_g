@@ -17,7 +17,13 @@ import type {
   WindTurbine,
 } from '../domain/models/entities';
 import { DEFAULT_SUBNET_COLOR_RULES } from '../domain/models/defaults';
-import { DEFAULT_INVENTORY_COLUMNS, DEFAULT_ROLE_ICON_MAP } from '../domain/models/catalogs';
+import {
+  DEFAULT_DASHBOARD_WIDGETS,
+  DEFAULT_INSTALLATION_COLUMNS,
+  DEFAULT_INSTALLATION_TYPE_COLORS,
+  DEFAULT_INVENTORY_COLUMNS,
+  DEFAULT_ROLE_ICON_MAP,
+} from '../domain/models/catalogs';
 import { generateId, nowIso } from '../utils/id';
 import { registerDexieMigrations, SCHEMA_MIGRATIONS } from './migrations';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION, DEFAULT_DB_NAME } from './version';
@@ -135,6 +141,12 @@ export async function initializeDatabase(
           inventoryColumns: [...DEFAULT_INVENTORY_COLUMNS],
           roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
           customDeviceTypes: [],
+          installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
+          customWindTechnologists: [],
+          customFaunaTechnologists: [],
+          removedDefaultFaunaTechnologists: [],
+          installationColumns: [...DEFAULT_INSTALLATION_COLUMNS],
+          dashboardWidgets: [...DEFAULT_DASHBOARD_WIDGETS],
           clusterBoxColorHex: '#f59e0b',
           pdfDefaultTheme: 'light',
           subnetColorRules: DEFAULT_SUBNET_COLOR_RULES.map((rule) => ({ ...rule })),

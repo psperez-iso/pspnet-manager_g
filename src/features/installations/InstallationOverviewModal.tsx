@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Cable,
-  Fan,
   FolderTree,
+  GripVertical,
   Network as NetworkIcon,
   Pencil,
   Server,
@@ -23,10 +23,12 @@ import type {
   WindTurbine,
 } from '../../domain/models/entities';
 import { db } from '../../storage/db';
+import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import {
   DeviceIconBadge,
   getRoleDisplayLabel,
   InstallationTypeBadge,
+  renderIconBySpec,
 } from '../../components/ui/DeviceIconBadge';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { DeviceFormModal } from '../inventory/DeviceFormModal';
@@ -59,6 +61,13 @@ export const InstallationOverviewModal: React.FC<
 
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [addressingDevice, setAddressingDevice] = useState<Device | null>(null);
+
+  // Drag & Drop de dispositivos entre armarios
+  const [draggedDeviceId, setDraggedDeviceId] = useState<string | null>(null);
+  const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(
+    null
+  );
+  const [moveFeedback, setMoveFeedback] = useState<string | null>(null);
 
   const instId = installation?.id ?? '';
 
@@ -109,6 +118,29 @@ export const InstallationOverviewModal: React.FC<
     ipsByDev.set(ip.deviceId, l);
   }
 
+  const evacuationName = installation.evacuationSubstationId
+    ? allInstallations.find((i) => i.id === installation.evacuationSubstationId)
+        ?.name ?? installation.evacuationSubstationName
+    : installation.evacuationSubstationName;
+
+  const handleDropDeviceIntoGroup = async (
+    targetGroupId: string | undefined
+  ) => {
+    if (!draggedDeviceId || readOnly) return;
+    const dev = devMap.get(draggedDeviceId);
+    setDraggedDeviceId(null);
+    setDropTargetGroupId(null);
+    if (!dev || dev.groupId === targetGroupId) return;
+
+    await deviceRepository.update(dev.id, { groupId: targetGroupId });
+    const targetName = targetGroupId
+      ? grpMap.get(targetGroupId) ?? 'Armario'
+      : 'Sin armario asignado';
+    setMoveFeedback(`«${dev.name}» movido a «${targetName}».`);
+  };
+
+  const unassignedDevices = devices.filter((d) => !d.groupId);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -119,7 +151,10 @@ export const InstallationOverviewModal: React.FC<
         {/* Cabecera resumen de la instalación */}
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
           <div className="flex items-start gap-3">
-            <InstallationTypeBadge type={installation.type} />
+            <InstallationTypeBadge
+              type={installation.type}
+              typeColors={settings?.installationTypeColors}
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -128,6 +163,11 @@ export const InstallationOverviewModal: React.FC<
                 {installation.code && (
                   <span className="rounded bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold dark:bg-slate-800">
                     {installation.code}
+                  </span>
+                )}
+                {installation.isHeaderSubstation && (
+                  <span className="rounded bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                    SET de Cabecera
                   </span>
                 )}
                 <StatusBadge status={installation.status} />
@@ -141,6 +181,7 @@ export const InstallationOverviewModal: React.FC<
                 {installation.releasedPowerMw !== undefined
                   ? ` · P. Liberada: ${installation.releasedPowerMw} MW`
                   : ''}
+                {evacuationName ? ` · Evacúa en SET: ${evacuationName}` : ''}
               </p>
             </div>
           </div>
@@ -174,10 +215,8 @@ export const InstallationOverviewModal: React.FC<
           </div>
         </div>
 
-        {/* Bloque técnico eólico si aplica */}
-        {(installation.type === 'wind' ||
-          installation.turbineCount !== undefined ||
-          (installation.turbineTechnologists?.length ?? 0) > 0) && (
+        {/* Bloque técnico eólico con etiquetas limpias: "Avifauna" y "Quirópteros" */}
+        {installation.type === 'wind' && (
           <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3.5 text-xs sm:grid-cols-3">
             <div>
               <span className="font-semibold text-slate-500 dark:text-slate-400">
@@ -193,7 +232,7 @@ export const InstallationOverviewModal: React.FC<
 
             <div>
               <span className="font-semibold text-slate-500 dark:text-slate-400">
-                Sistema Avifauna:
+                Avifauna:
               </span>
               <div className="mt-0.5 text-slate-800 dark:text-slate-200">
                 {installation.avifaunaConfig?.enabled ? (
@@ -213,12 +252,18 @@ export const InstallationOverviewModal: React.FC<
                         <>
                           {installation.avifaunaConfig.autoTurbinesList && (
                             <span className="block">
-                              Auto: <strong>{installation.avifaunaConfig.autoTurbinesList}</strong>
+                              Auto:{' '}
+                              <strong>
+                                {installation.avifaunaConfig.autoTurbinesList}
+                              </strong>
                             </span>
                           )}
                           {installation.avifaunaConfig.manualTurbinesList && (
                             <span className="block">
-                              Manual: <strong>{installation.avifaunaConfig.manualTurbinesList}</strong>
+                              Manual:{' '}
+                              <strong>
+                                {installation.avifaunaConfig.manualTurbinesList}
+                              </strong>
                             </span>
                           )}
                         </>
@@ -232,20 +277,41 @@ export const InstallationOverviewModal: React.FC<
 
             <div>
               <span className="font-semibold text-slate-500 dark:text-slate-400">
-                Sistema Quirópteros (Auto):
+                Quirópteros:
               </span>
               <div className="mt-0.5 text-slate-800 dark:text-slate-200">
                 {installation.chiropteraConfig?.enabled
                   ? installation.chiropteraConfig.allTurbinesAuto
-                    ? 'Sí — Todos los aeros (Automático)'
-                    : `Sí — Aeros: ${installation.chiropteraConfig.autoTurbinesList || 'Especificados'}`
+                    ? 'Todos los aeros (Automático)'
+                    : `Automático en: ${installation.chiropteraConfig.autoTurbinesList || 'Especificados'}`
                   : 'No dispone'}
               </div>
             </div>
           </div>
         )}
 
-        {/* Pestañas interactivas de contenido del parque */}
+        {/* Bloque técnico Fotovoltaico si es PFV */}
+        {installation.type === 'pv' && installation.pvConfig && (
+          <div className="mt-4 flex flex-wrap gap-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3.5 text-xs">
+            <span>
+              CTs: <strong>{installation.pvConfig.ctCount ?? '—'}</strong>
+            </span>
+            <span>
+              Inversores: <strong>{installation.pvConfig.invertersCount ?? '—'}</strong>
+            </span>
+            <span>
+              StringBox: <strong>{installation.pvConfig.stringBoxesCount ?? '—'}</strong>
+            </span>
+            <span>
+              Trackers: <strong>{installation.pvConfig.trackersCount ?? '—'}</strong>
+            </span>
+            <span>
+              Paneles solares: <strong>{installation.pvConfig.solarPanelsCount ?? '—'}</strong>
+            </span>
+          </div>
+        )}
+
+        {/* Pestañas interactivas */}
         <div className="mt-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
           <button
             type="button"
@@ -296,13 +362,18 @@ export const InstallationOverviewModal: React.FC<
                   : 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
               }`}
             >
-              <Fan className="h-3.5 w-3.5" />
+              {renderIconBySpec('wind_turbine', 'h-3.5 w-3.5')}
               <span>Aerogeneradores ({turbines.length})</span>
             </button>
           )}
         </div>
 
-        {/* Contenido interactivo: al pinchar en un dispositivo o IP se abre su modal de edición */}
+        {moveFeedback && (
+          <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+            {moveFeedback}
+          </div>
+        )}
+
         <div className="mt-4 text-xs">
           {activeTab === 'devices' && (
             <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
@@ -371,8 +442,15 @@ export const InstallationOverviewModal: React.FC<
             </div>
           )}
 
+          {/* Pestaña Armarios con Drag & Drop de los cuadritos de dispositivos entre armarios! */}
           {activeTab === 'groups' && (
             <div className="space-y-3">
+              {!readOnly && groups.length > 0 && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Puedes pinchar para editar un dispositivo o <strong>arrastrar y soltar</strong> su recuadro de un armario a otro.
+                </p>
+              )}
+
               {groups.length === 0 ? (
                 <p className="py-6 text-center text-slate-500">
                   No hay armarios ni ubicaciones registradas en esta planta.
@@ -380,10 +458,30 @@ export const InstallationOverviewModal: React.FC<
               ) : (
                 groups.map((grp) => {
                   const grpMembers = devices.filter((d) => d.groupId === grp.id);
+                  const isDropHovered = dropTargetGroupId === grp.id;
+
                   return (
                     <div
                       key={grp.id}
-                      className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"
+                      onDragOver={(e) => {
+                        if (readOnly) return;
+                        e.preventDefault();
+                        setDropTargetGroupId(grp.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dropTargetGroupId === grp.id) {
+                          setDropTargetGroupId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        void handleDropDeviceIntoGroup(grp.id);
+                      }}
+                      className={`rounded-xl border p-3 transition ${
+                        isDropHovered
+                          ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/30'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
                     >
                       <div className="flex items-center justify-between">
                         <div>
@@ -395,16 +493,28 @@ export const InstallationOverviewModal: React.FC<
                           </span>
                         </div>
                       </div>
-                      {grpMembers.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
+
+                      {grpMembers.length === 0 ? (
+                        <p className="mt-2 text-[11px] text-slate-400">
+                          Arrastra aquí dispositivos para meterlos en este armario.
+                        </p>
+                      ) : (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {grpMembers.map((m) => (
                             <button
                               key={m.id}
                               type="button"
+                              draggable={!readOnly}
+                              onDragStart={() => setDraggedDeviceId(m.id)}
+                              onDragEnd={() => {
+                                setDraggedDeviceId(null);
+                                setDropTargetGroupId(null);
+                              }}
                               onClick={() => setEditingDevice(m)}
-                              className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 active:cursor-grabbing dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                             >
-                              {m.name}
+                              <GripVertical className="h-3 w-3 text-slate-400" />
+                              <span>{m.name}</span>
                             </button>
                           ))}
                         </div>
@@ -412,6 +522,54 @@ export const InstallationOverviewModal: React.FC<
                     </div>
                   );
                 })
+              )}
+
+              {/* Zona para dejar dispositivos fuera de armario o arrastrarlos hacia un armario */}
+              {(unassignedDevices.length > 0 || draggedDeviceId) && (
+                <div
+                  onDragOver={(e) => {
+                    if (readOnly) return;
+                    e.preventDefault();
+                    setDropTargetGroupId('__unassigned__');
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetGroupId === '__unassigned__') {
+                      setDropTargetGroupId(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void handleDropDeviceIntoGroup(undefined);
+                  }}
+                  className={`rounded-xl border border-dashed p-3 transition ${
+                    dropTargetGroupId === '__unassigned__'
+                      ? 'border-amber-500 bg-amber-500/10'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                >
+                  <span className="font-bold text-slate-700 dark:text-slate-300">
+                    Sin armario asignado ({unassignedDevices.length})
+                  </span>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {unassignedDevices.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        draggable={!readOnly}
+                        onDragStart={() => setDraggedDeviceId(m.id)}
+                        onDragEnd={() => {
+                          setDraggedDeviceId(null);
+                          setDropTargetGroupId(null);
+                        }}
+                        onClick={() => setEditingDevice(m)}
+                        className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <GripVertical className="h-3 w-3 text-slate-400" />
+                        <span>{m.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -508,6 +666,11 @@ export const InstallationOverviewModal: React.FC<
                       <span className="block text-[11px] text-slate-600 dark:text-slate-300">
                         {tb.technologist} {tb.model}
                       </span>
+                      {tb.faunaTechnologist && (
+                        <span className="block text-[10px] text-sky-600 dark:text-sky-400">
+                          Fauna: {tb.faunaTechnologist}
+                        </span>
+                      )}
                       {tb.swVersion && (
                         <span className="block font-mono text-[10px] text-slate-500">
                           SW: {tb.swVersion}

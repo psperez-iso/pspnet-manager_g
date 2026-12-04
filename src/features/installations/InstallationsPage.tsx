@@ -1,41 +1,52 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
 import {
+  ArrowDownAZ,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
+  CheckSquare,
   Download,
-  Fan,
   FileSpreadsheet,
   FileText,
+  ListChecks,
   MapPin,
   Network,
   Pencil,
   Plus,
   Search,
   Server,
+  Settings2,
   Trash2,
   Wind,
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_INSTALLATION_COLUMNS,
+  INSTALLATION_COLUMN_KEYS,
+  INSTALLATION_COLUMN_LABELS,
   INSTALLATION_TYPES,
-  INSTALLATION_TYPE_CODES,
   INSTALLATION_TYPE_LABELS,
   VALIDATION_STATUSES,
   VALIDATION_STATUS_LABELS,
   WIND_TECHNOLOGISTS,
+  type InstallationColumnKey,
   type InstallationType,
   type ValidationStatus,
 } from '../../domain/models/catalogs';
 import type { Installation } from '../../domain/models/entities';
+import { db } from '../../storage/db';
 import {
   installationRepository,
   type InstallationSummaryItem,
 } from '../../storage/repositories/installationRepository';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { InstallationTypeBadge } from '../../components/ui/DeviceIconBadge';
+import {
+  InstallationTypeBadge,
+  renderIconBySpec,
+} from '../../components/ui/DeviceIconBadge';
 import {
   CustomFieldsEditor,
   customFieldRowsToRecord,
@@ -43,7 +54,11 @@ import {
   type CustomFieldRow,
 } from '../../components/ui/CustomFieldsEditor';
 import { InstallationOverviewModal } from './InstallationOverviewModal';
-import { getSpainFileTimestamp } from '../../utils/sanitize';
+import { TurbineChecklistPickerModal } from './TurbineChecklistPickerModal';
+import {
+  exportTableToExcelWithContext,
+  exportTableToPdfWithContext,
+} from '../../utils/contextualReportExport';
 import { useAppContext } from '../../app/AppContext';
 
 const INST_EXPORT_COLUMNS = [
@@ -51,23 +66,42 @@ const INST_EXPORT_COLUMNS = [
   { id: 'name', label: 'Instalación / Parque' },
   { id: 'type', label: 'Tipología' },
   { id: 'location', label: 'Ubicación' },
+  { id: 'evacuation', label: 'SET Evacuación / Cabecera' },
   { id: 'status', label: 'Estado' },
   { id: 'power', label: 'P. Nominal / Liberada (MW)' },
-  { id: 'turbines', label: 'Nº Aeros / Tecnólogos' },
+  { id: 'techDetails', label: 'Aeros / FV (CTs, Inv, Trackers)' },
   { id: 'avifauna', label: 'Avifauna y Quirópteros' },
   { id: 'counts', label: 'Equipos / Armarios / IPs' },
   { id: 'notes', label: 'Observaciones' },
 ];
 
+type InstSortField = 'name' | 'type' | 'power' | 'devices' | 'updatedAt';
+type SortDir = 'asc' | 'desc';
+
 export const InstallationsPage: React.FC = () => {
-  const { readOnly, settings } = useAppContext();
+  const { readOnly, settings, updateVisualPreferences } = useAppContext();
   const showIds = Boolean(settings?.showTechnicalIds);
+
+  const activeColumns: InstallationColumnKey[] =
+    settings?.installationColumns && settings.installationColumns.length > 0
+      ? settings.installationColumns
+      : DEFAULT_INSTALLATION_COLUMNS;
+
+  const customWindTechs = settings?.customWindTechnologists ?? [];
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<InstallationType | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<ValidationStatus | 'all'>(
     'all'
   );
+  const [sortField, setSortField] = useState<InstSortField>('name');
+  const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [showColumnConfig, setShowColumnConfig] = useState(false);
+
+  // Selección múltiple opcional también en Instalaciones
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   // Modal formulario alta / edición
   const [modalOpen, setModalOpen] = useState(false);
@@ -79,16 +113,22 @@ export const InstallationsPage: React.FC = () => {
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState<ValidationStatus>('in_preparation');
 
-  // Nuevos campos técnicos de parques eólicos / plantas
+  // Subestación de cabecera y SET de evacuación asociada
+  const [isHeaderSubstation, setIsHeaderSubstation] = useState(false);
+  const [evacuationSubstationId, setEvacuationSubstationId] = useState('');
+  const [evacuationSubstationName, setEvacuationSubstationName] = useState('');
+
+  // Potencias
   const [nominalPowerMw, setNominalPowerMw] = useState('');
   const [releasedPowerMw, setReleasedPowerMw] = useState('');
+
+  // Eólica: Nº Aeros (sólo números en el desplegable), Tecnólogos + manuales con papelera, Avifauna y Quirópteros
   const [turbineCount, setTurbineCount] = useState('');
   const [selectedTechnologists, setSelectedTechnologists] = useState<string[]>(
     []
   );
   const [customTechInput, setCustomTechInput] = useState('');
 
-  // Avifauna (Auto y/o Manual por aeros o todos) + Quirópteros (siempre Auto)
   const [avifaunaEnabled, setAvifaunaEnabled] = useState(false);
   const [avifaunaScope, setAvifaunaScope] = useState<
     'specific' | 'all_auto' | 'all_manual'
@@ -100,24 +140,34 @@ export const InstallationsPage: React.FC = () => {
   const [chiropteraAll, setChiropteraAll] = useState(true);
   const [chiropteraAutoList, setChiropteraAutoList] = useState('');
 
+  // Ventana emergente de checks para elegir aeros de Avifauna Auto / Manual / Quirópteros
+  const [checklistTarget, setChecklistTarget] = useState<
+    'avifauna_auto' | 'avifauna_manual' | 'chiroptera' | null
+  >(null);
+
+  // Solar Fotovoltaica: CTs -> Inversores -> StringBox -> Trackers -> Paneles solares
+  const [pvCtCount, setPvCtCount] = useState('');
+  const [pvInvertersCount, setPvInvertersCount] = useState('');
+  const [pvStringBoxesCount, setPvStringBoxesCount] = useState('');
+  const [pvTrackersCount, setPvTrackersCount] = useState('');
+  const [pvSolarPanelsCount, setPvSolarPanelsCount] = useState('');
+
   const [notes, setNotes] = useState('');
   const [customRows, setCustomRows] = useState<CustomFieldRow[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Popup resumen al pulsar sobre el nombre del parque
   const [overviewInstallation, setOverviewInstallation] =
     useState<Installation | null>(null);
 
-  // Exportación Excel / PDF de instalaciones
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [selectedExportCols, setSelectedExportCols] = useState<string[]>(
-    INST_EXPORT_COLUMNS.slice(0, 9).map((c) => c.id)
+    INST_EXPORT_COLUMNS.slice(0, 10).map((c) => c.id)
   );
 
   const [deleteTarget, setDeleteTarget] = useState<Installation | null>(null);
 
-  const summaries = useLiveQuery(
+  const rawSummaries = useLiveQuery(
     () =>
       installationRepository.listSummaries({
         query,
@@ -134,7 +184,81 @@ export const InstallationsPage: React.FC = () => {
     []
   );
 
-  const turbineCountOptions = Array.from({ length: 150 }, (_, i) => i + 1);
+  const editingParkTurbines = useLiveQuery(
+    async (): Promise<string[]> => {
+      if (!editingInstallation) return [];
+      const list = await db.windTurbines
+        .where('installationId')
+        .equals(editingInstallation.id)
+        .toArray();
+      return list.map((t) => t.turbineNumber);
+    },
+    [editingInstallation?.id],
+    [] as string[]
+  );
+
+  // Subestaciones disponibles para asociar evacuación
+  const substationCandidates = useMemo(
+    () =>
+      allInstallations.filter(
+        (i) =>
+          i.type === 'substation' &&
+          (!editingInstallation || i.id !== editingInstallation.id)
+      ),
+    [allInstallations, editingInstallation]
+  );
+
+  const summaries = useMemo(() => {
+    const arr = [...rawSummaries];
+    arr.sort((a, b) => {
+      let cmp = 0;
+      if (sortField === 'name') {
+        cmp = a.installation.name.localeCompare(b.installation.name, 'es', {
+          numeric: true,
+        });
+      } else if (sortField === 'type') {
+        cmp = INSTALLATION_TYPE_LABELS[a.installation.type].localeCompare(
+          INSTALLATION_TYPE_LABELS[b.installation.type],
+          'es'
+        );
+      } else if (sortField === 'power') {
+        cmp =
+          (a.installation.nominalPowerMw ?? -1) -
+          (b.installation.nominalPowerMw ?? -1);
+      } else if (sortField === 'devices') {
+        cmp = a.visibleDevicesCount - b.visibleDevicesCount;
+      } else {
+        cmp = a.installation.updatedAt.localeCompare(b.installation.updatedAt);
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+    return arr;
+  }, [rawSummaries, sortDir, sortField]);
+
+  const turbineCountOptions = Array.from({ length: 200 }, (_, i) => i + 1);
+
+  const handleToggleColumn = (col: InstallationColumnKey) => {
+    if (activeColumns.includes(col)) {
+      if (activeColumns.length <= 1) return;
+      void updateVisualPreferences({
+        installationColumns: activeColumns.filter((c) => c !== col),
+      });
+    } else {
+      void updateVisualPreferences({
+        installationColumns: [...activeColumns, col],
+      });
+    }
+  };
+
+  const handleMoveColumn = (col: InstallationColumnKey, dir: -1 | 1) => {
+    const idx = activeColumns.indexOf(col);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= activeColumns.length) return;
+    const copy = [...activeColumns];
+    const [rem] = copy.splice(idx, 1);
+    copy.splice(target, 0, rem);
+    void updateVisualPreferences({ installationColumns: copy });
+  };
 
   const openCreateModal = () => {
     setEditingInstallation(null);
@@ -143,6 +267,9 @@ export const InstallationsPage: React.FC = () => {
     setType('wind');
     setLocation('');
     setStatus('in_preparation');
+    setIsHeaderSubstation(false);
+    setEvacuationSubstationId('');
+    setEvacuationSubstationName('');
     setNominalPowerMw('');
     setReleasedPowerMw('');
     setTurbineCount('');
@@ -155,6 +282,11 @@ export const InstallationsPage: React.FC = () => {
     setChiropteraEnabled(false);
     setChiropteraAll(true);
     setChiropteraAutoList('');
+    setPvCtCount('');
+    setPvInvertersCount('');
+    setPvStringBoxesCount('');
+    setPvTrackersCount('');
+    setPvSolarPanelsCount('');
     setNotes('');
     setCustomRows([]);
     setFormError(null);
@@ -168,6 +300,9 @@ export const InstallationsPage: React.FC = () => {
     setType(inst.type);
     setLocation(inst.location);
     setStatus(inst.status);
+    setIsHeaderSubstation(Boolean(inst.isHeaderSubstation));
+    setEvacuationSubstationId(inst.evacuationSubstationId ?? '');
+    setEvacuationSubstationName(inst.evacuationSubstationName ?? '');
     setNominalPowerMw(
       inst.nominalPowerMw !== undefined ? String(inst.nominalPowerMw) : ''
     );
@@ -177,7 +312,11 @@ export const InstallationsPage: React.FC = () => {
     setTurbineCount(
       inst.turbineCount !== undefined ? String(inst.turbineCount) : ''
     );
-    setSelectedTechnologists(inst.turbineTechnologists ?? []);
+
+    const normalizedTechs = (inst.turbineTechnologists ?? []).map((t) =>
+      t === 'Siemens Gamesa' ? 'Gamesa' : t
+    );
+    setSelectedTechnologists(Array.from(new Set(normalizedTechs)));
     setCustomTechInput('');
 
     setAvifaunaEnabled(Boolean(inst.avifaunaConfig?.enabled));
@@ -195,6 +334,30 @@ export const InstallationsPage: React.FC = () => {
     setChiropteraAll(inst.chiropteraConfig?.allTurbinesAuto ?? true);
     setChiropteraAutoList(inst.chiropteraConfig?.autoTurbinesList ?? '');
 
+    setPvCtCount(
+      inst.pvConfig?.ctCount !== undefined ? String(inst.pvConfig.ctCount) : ''
+    );
+    setPvInvertersCount(
+      inst.pvConfig?.invertersCount !== undefined
+        ? String(inst.pvConfig.invertersCount)
+        : ''
+    );
+    setPvStringBoxesCount(
+      inst.pvConfig?.stringBoxesCount !== undefined
+        ? String(inst.pvConfig.stringBoxesCount)
+        : ''
+    );
+    setPvTrackersCount(
+      inst.pvConfig?.trackersCount !== undefined
+        ? String(inst.pvConfig.trackersCount)
+        : ''
+    );
+    setPvSolarPanelsCount(
+      inst.pvConfig?.solarPanelsCount !== undefined
+        ? String(inst.pvConfig.solarPanelsCount)
+        : ''
+    );
+
     setNotes(inst.notes);
     setCustomRows(recordToCustomFieldRows(inst.customFields));
     setFormError(null);
@@ -207,14 +370,39 @@ export const InstallationsPage: React.FC = () => {
     );
   };
 
-  const handleAddCustomTech = () => {
+  const handleAddCustomTech = async () => {
     const clean = customTechInput.trim();
     if (!clean) return;
     if (!selectedTechnologists.includes(clean)) {
       setSelectedTechnologists((prev) => [...prev, clean]);
     }
+    const isBuiltIn = (WIND_TECHNOLOGISTS as readonly string[]).includes(clean);
+    if (!isBuiltIn && !customWindTechs.includes(clean)) {
+      await updateVisualPreferences({
+        customWindTechnologists: [...customWindTechs, clean],
+      });
+    }
     setCustomTechInput('');
   };
+
+  const handleDeleteCustomTech = async (techToRemove: string) => {
+    setSelectedTechnologists((prev) => prev.filter((t) => t !== techToRemove));
+    await updateVisualPreferences({
+      customWindTechnologists: customWindTechs.filter(
+        (t) => t !== techToRemove
+      ),
+    });
+  };
+
+  // También mostrar como manuales con papelera cualquier tecnólogo ya guardado en este parque que no esté en WIND_TECHNOLOGISTS
+  const allCustomTechsForModal = useMemo(() => {
+    const builtInSet = new Set<string>(WIND_TECHNOLOGISTS);
+    const merged = new Set<string>(customWindTechs);
+    for (const t of selectedTechnologists) {
+      if (!builtInSet.has(t)) merged.add(t);
+    }
+    return Array.from(merged);
+  }, [customWindTechs, selectedTechnologists]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,60 +415,86 @@ export const InstallationsPage: React.FC = () => {
       const relMw =
         releasedPowerMw.trim() !== '' ? Number(releasedPowerMw) : undefined;
       const tCount =
-        turbineCount.trim() !== '' ? Number(turbineCount) : undefined;
+        type === 'wind' && turbineCount.trim() !== ''
+          ? Number(turbineCount)
+          : undefined;
 
-      const avifaunaConfig = avifaunaEnabled
-        ? {
-            enabled: true,
-            allTurbinesAuto: avifaunaScope === 'all_auto',
-            allTurbinesManual: avifaunaScope === 'all_manual',
-            autoTurbinesList:
-              avifaunaScope === 'specific' ? avifaunaAutoList.trim() : '',
-            manualTurbinesList:
-              avifaunaScope === 'specific' ? avifaunaManualList.trim() : '',
-          }
-        : { enabled: false, autoTurbinesList: '', manualTurbinesList: '' };
+      const pvConfig =
+        type === 'pv'
+          ? {
+              ctCount: pvCtCount.trim() !== '' ? Number(pvCtCount) : undefined,
+              invertersCount:
+                pvInvertersCount.trim() !== ''
+                  ? Number(pvInvertersCount)
+                  : undefined,
+              stringBoxesCount:
+                pvStringBoxesCount.trim() !== ''
+                  ? Number(pvStringBoxesCount)
+                  : undefined,
+              trackersCount:
+                pvTrackersCount.trim() !== ''
+                  ? Number(pvTrackersCount)
+                  : undefined,
+              solarPanelsCount:
+                pvSolarPanelsCount.trim() !== ''
+                  ? Number(pvSolarPanelsCount)
+                  : undefined,
+            }
+          : undefined;
 
-      const chiropteraConfig = chiropteraEnabled
-        ? {
-            enabled: true,
-            allTurbinesAuto: chiropteraAll,
-            autoTurbinesList: chiropteraAll ? '' : chiropteraAutoList.trim(),
-          }
-        : { enabled: false, autoTurbinesList: '' };
+      const avifaunaConfig =
+        type === 'wind' && avifaunaEnabled
+          ? {
+              enabled: true,
+              allTurbinesAuto: avifaunaScope === 'all_auto',
+              allTurbinesManual: avifaunaScope === 'all_manual',
+              autoTurbinesList:
+                avifaunaScope === 'specific' ? avifaunaAutoList.trim() : '',
+              manualTurbinesList:
+                avifaunaScope === 'specific' ? avifaunaManualList.trim() : '',
+            }
+          : { enabled: false, autoTurbinesList: '', manualTurbinesList: '' };
+
+      const chiropteraConfig =
+        type === 'wind' && chiropteraEnabled
+          ? {
+              enabled: true,
+              allTurbinesAuto: chiropteraAll,
+              autoTurbinesList: chiropteraAll ? '' : chiropteraAutoList.trim(),
+            }
+          : { enabled: false, autoTurbinesList: '' };
+
+      const payload = {
+        name,
+        code,
+        type,
+        location,
+        status,
+        isHeaderSubstation:
+          type === 'substation' ? isHeaderSubstation : false,
+        evacuationSubstationId:
+          type === 'substation' && isHeaderSubstation
+            ? undefined
+            : evacuationSubstationId || undefined,
+        evacuationSubstationName:
+          type === 'substation' && isHeaderSubstation
+            ? undefined
+            : evacuationSubstationName.trim() || undefined,
+        nominalPowerMw: nomMw,
+        releasedPowerMw: relMw,
+        turbineCount: tCount,
+        turbineTechnologists: type === 'wind' ? selectedTechnologists : [],
+        pvConfig,
+        avifaunaConfig,
+        chiropteraConfig,
+        notes,
+        customFields,
+      };
 
       if (editingInstallation) {
-        await installationRepository.update(editingInstallation.id, {
-          name,
-          code,
-          type,
-          location,
-          status,
-          nominalPowerMw: nomMw,
-          releasedPowerMw: relMw,
-          turbineCount: tCount,
-          turbineTechnologists: selectedTechnologists,
-          avifaunaConfig,
-          chiropteraConfig,
-          notes,
-          customFields,
-        });
+        await installationRepository.update(editingInstallation.id, payload);
       } else {
-        await installationRepository.create({
-          name,
-          code,
-          type,
-          location,
-          status,
-          nominalPowerMw: nomMw,
-          releasedPowerMw: relMw,
-          turbineCount: tCount,
-          turbineTechnologists: selectedTechnologists,
-          avifaunaConfig,
-          chiropteraConfig,
-          notes,
-          customFields,
-        });
+        await installationRepository.create(payload);
       }
       setModalOpen(false);
     } catch (err) {
@@ -298,6 +512,22 @@ export const InstallationsPage: React.FC = () => {
     if (!deleteTarget) return;
     await installationRepository.deleteCascade(deleteTarget.id);
     setDeleteTarget(null);
+  };
+
+  const buildExportContextDescription = (): string => {
+    const parts: string[] = [];
+    parts.push(
+      typeFilter === 'all'
+        ? 'Todas las instalaciones'
+        : `Tipología: ${INSTALLATION_TYPE_LABELS[typeFilter]}`
+    );
+    if (statusFilter !== 'all') {
+      parts.push(`Estado: ${VALIDATION_STATUS_LABELS[statusFilter]}`);
+    }
+    if (query.trim()) {
+      parts.push(`Filtro búsqueda: «${query.trim()}»`);
+    }
+    return parts.join('  |  ');
   };
 
   const formatInstallationExportRows = (list: InstallationSummaryItem[]) => {
@@ -319,22 +549,29 @@ export const InstallationsPage: React.FC = () => {
       if (inst.chiropteraConfig?.enabled) {
         aviParts.push(
           inst.chiropteraConfig.allTurbinesAuto
-            ? 'Quirópteros: Todos Auto'
-            : `Quirópteros Auto [${inst.chiropteraConfig.autoTurbinesList}]`
+            ? 'Quirópteros: Todos'
+            : `Quirópteros [${inst.chiropteraConfig.autoTurbinesList}]`
         );
+      }
+
+      let techDetails = '—';
+      if (inst.type === 'wind') {
+        techDetails = `${inst.turbineCount ?? item.turbinesCount} aeros · ${(inst.turbineTechnologists ?? []).join(', ')}`;
+      } else if (inst.type === 'pv' && inst.pvConfig) {
+        techDetails = `${inst.pvConfig.ctCount ?? 0} CTs · ${inst.pvConfig.invertersCount ?? 0} Inv. · ${inst.pvConfig.stringBoxesCount ?? 0} SB · ${inst.pvConfig.trackersCount ?? 0} Trackers · ${inst.pvConfig.solarPanelsCount ?? 0} Paneles`;
       }
 
       return {
         code: inst.code ?? '',
         name: inst.name,
-        type: `${INSTALLATION_TYPE_CODES[inst.type]} — ${INSTALLATION_TYPE_LABELS[inst.type]}`,
+        type: INSTALLATION_TYPE_LABELS[inst.type],
         location: inst.location,
+        evacuation: inst.isHeaderSubstation
+          ? 'SET de Cabecera'
+          : item.evacuationResolvedName ?? '—',
         status: VALIDATION_STATUS_LABELS[inst.status],
         power: `${inst.nominalPowerMw ?? '—'} MW / ${inst.releasedPowerMw ?? '—'} MW`,
-        turbines:
-          inst.type === 'wind'
-            ? `${inst.turbineCount ?? item.turbinesCount} aeros · ${(inst.turbineTechnologists ?? []).join(', ')}`
-            : '—',
+        techDetails,
         avifauna: aviParts.join(' | '),
         counts: `${item.visibleDevicesCount} eq. / ${item.groupsCount} arm. / ${item.ipCount} IPs`,
         notes: inst.notes,
@@ -342,141 +579,211 @@ export const InstallationsPage: React.FC = () => {
     });
   };
 
-  const handleExportInstallationsExcel = () => {
-    const rows = formatInstallationExportRows(summaries);
-    const cols = INST_EXPORT_COLUMNS.filter((c) =>
-      selectedExportCols.includes(c.id)
-    );
-    const sheetData = rows.map((r) => {
-      const obj: Record<string, string> = {};
-      for (const c of cols) obj[c.label] = r[c.id] ?? '';
-      return obj;
-    });
-    const ws = XLSX.utils.json_to_sheet(sheetData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Instalaciones');
-    XLSX.writeFile(
-      wb,
-      `PSPnet_Instalaciones_${getSpainFileTimestamp(false)}.xlsx`
-    );
-  };
-
-  const handleExportInstallationsPdf = () => {
-    const rows = formatInstallationExportRows(summaries);
-    const cols = INST_EXPORT_COLUMNS.filter((c) =>
-      selectedExportCols.includes(c.id)
-    );
-    const pdf = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: 'a4',
-    });
-    const pageW = 297;
-    const pageH = 210;
-    const margin = 10;
-    const usableW = pageW - margin * 2;
-    const colW = usableW / Math.max(1, cols.length);
-
-    const drawHeader = (page: number) => {
-      pdf.setFillColor(15, 23, 42);
-      pdf.roundedRect(margin, margin, usableW, 15, 2, 2, 'F');
-      pdf.setTextColor(16, 185, 129);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      pdf.text(
-        'PSPnet Manager — Catálogo Técnico de Instalaciones Renovables',
-        margin + 4,
-        margin + 6.5
-      );
-      pdf.setTextColor(241, 245, 249);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.5);
-      pdf.text(
-        `Total instalaciones: ${rows.length}  |  Fecha: ${new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' }).format(new Date())}`,
-        margin + 4,
-        margin + 12
-      );
-      pdf.setTextColor(148, 163, 184);
-      pdf.text(`Pág. ${page}`, pageW - margin - 4, margin + 6.5, {
-        align: 'right',
-      });
-
-      const thY = margin + 18;
-      pdf.setFillColor(226, 232, 240);
-      pdf.rect(margin, thY, usableW, 7, 'F');
-      pdf.setTextColor(15, 23, 42);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7.2);
-      cols.forEach((c, idx) => {
-        pdf.text(c.label.slice(0, 22), margin + idx * colW + 1.5, thY + 4.7);
-      });
-    };
-
-    let page = 1;
-    drawHeader(page);
-    let y = margin + 25;
-
-    rows.forEach((r, idx) => {
-      if (y + 7 > pageH - margin) {
-        pdf.addPage('a4', 'landscape');
-        page += 1;
-        drawHeader(page);
-        y = margin + 25;
-      }
-      if (idx % 2 === 1) {
-        pdf.setFillColor(248, 250, 252);
-        pdf.rect(margin, y, usableW, 6.8, 'F');
-      }
-      pdf.setDrawColor(226, 232, 240);
-      pdf.line(margin, y + 6.8, margin + usableW, y + 6.8);
-      pdf.setTextColor(30, 41, 59);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(6.8);
-      cols.forEach((c, cIdx) => {
-        const val = r[c.id] ?? '';
-        const maxCh = Math.max(8, Math.floor(colW / 1.65));
-        pdf.text(
-          val.length > maxCh ? `${val.slice(0, maxCh - 1)}…` : val,
-          margin + cIdx * colW + 1.5,
-          y + 4.5
+  const renderDataCell = (
+    col: InstallationColumnKey,
+    item: InstallationSummaryItem
+  ) => {
+    const inst = item.installation;
+    switch (col) {
+      case 'park':
+        return (
+          <div className="flex items-start gap-2.5">
+            {selectionMode && (
+              <input
+                type="checkbox"
+                checked={selectedIds.has(inst.id)}
+                onChange={() => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(inst.id)) next.delete(inst.id);
+                    else next.add(inst.id);
+                    return next;
+                  });
+                }}
+                className="mt-2 h-3.5 w-3.5 rounded text-emerald-500"
+              />
+            )}
+            <InstallationTypeBadge
+              type={inst.type}
+              typeColors={settings?.installationTypeColors}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOverviewInstallation(inst)}
+                  className="truncate text-left text-sm font-bold text-slate-900 hover:text-emerald-600 hover:underline dark:text-white dark:hover:text-emerald-400"
+                >
+                  {inst.name}
+                </button>
+                {inst.code && (
+                  <span className="rounded bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    {inst.code}
+                  </span>
+                )}
+                {inst.isHeaderSubstation && (
+                  <span className="rounded bg-purple-500/15 px-1.5 py-0.2 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                    SET Cabecera
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>{INSTALLATION_TYPE_LABELS[inst.type]}</span>
+                {inst.location && (
+                  <span className="inline-flex items-center gap-0.5">
+                    · <MapPin className="h-3 w-3" /> {inst.location}
+                  </span>
+                )}
+                {showIds && (
+                  <span className="font-mono">· #{inst.id.slice(0, 6)}</span>
+                )}
+              </div>
+            </div>
+          </div>
         );
-      });
-      y += 6.8;
-    });
 
-    pdf.save(`PSPnet_Instalaciones_${getSpainFileTimestamp(false)}.pdf`);
+      case 'powerTech':
+        return (
+          <div className="space-y-1">
+            {(inst.nominalPowerMw !== undefined ||
+              inst.releasedPowerMw !== undefined) && (
+              <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                P.Nom: {inst.nominalPowerMw ?? '—'} MW · P.Lib:{' '}
+                {inst.releasedPowerMw ?? '—'} MW
+              </div>
+            )}
+
+            {inst.type === 'wind' && (
+              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                <strong>
+                  {inst.turbineCount ?? item.turbinesCount} aeros
+                </strong>
+                {inst.turbineTechnologists?.length
+                  ? ` · ${inst.turbineTechnologists.join(', ')}`
+                  : ''}
+              </div>
+            )}
+
+            {inst.type === 'pv' && inst.pvConfig && (
+              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                {inst.pvConfig.ctCount ?? 0} CTs ·{' '}
+                {inst.pvConfig.invertersCount ?? 0} Inv. ·{' '}
+                {inst.pvConfig.trackersCount ?? 0} Trackers
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-1">
+              {inst.avifaunaConfig?.enabled && (
+                <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                  {renderIconBySpec('bird_avifauna', 'h-3 w-3')}
+                  <span>Avifauna</span>
+                </span>
+              )}
+              {inst.chiropteraConfig?.enabled && (
+                <span className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                  {renderIconBySpec('bat_chiroptera', 'h-3 w-3')}
+                  <span>Quirópteros</span>
+                </span>
+              )}
+            </div>
+          </div>
+        );
+
+      case 'evacuationSubstation':
+        return (
+          <div className="text-xs text-slate-700 dark:text-slate-300">
+            {inst.isHeaderSubstation ? (
+              <span className="font-semibold text-purple-600 dark:text-purple-400">
+                Subestación de cabecera
+              </span>
+            ) : item.evacuationResolvedName ? (
+              <span>Evacúa en: <strong>{item.evacuationResolvedName}</strong></span>
+            ) : (
+              <span className="text-slate-400">—</span>
+            )}
+          </div>
+        );
+
+      case 'notes':
+        return (
+          <p className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+            {inst.notes || '—'}
+          </p>
+        );
+
+      case 'statusInventory':
+      default:
+        return (
+          <div>
+            <StatusBadge status={inst.status} />
+            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              {item.visibleDevicesCount} eq. · {item.groupsCount} arm. ·{' '}
+              {item.ipCount} IPs
+            </div>
+          </div>
+        );
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Cabecera */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             Instalaciones
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Pulsa sobre el nombre de cualquier parque para abrir su ficha resumen interactiva de equipos, armarios e IPs.
+            Parques eólicos, plantas fotovoltaicas, SETs de cabecera/evacuación y centros de control.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
           {summaries.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setExportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2.5 text-xs font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
-            >
-              <Download className="h-4 w-4" />
-              <span>Exportar Excel / PDF</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-900/60">
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  setSelectionMode((v) => {
+                    if (v) setSelectedIds(new Set());
+                    return !v;
+                  });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                  selectionMode
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800'
+                }`}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>{selectionMode ? 'Salir selección' : 'Seleccionar'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Exportar Excel / PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowColumnConfig((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                <span>Columnas</span>
+              </button>
+            </div>
           )}
 
           <button
             type="button"
             disabled={readOnly}
             onClick={openCreateModal}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
             <span>Nueva instalación</span>
@@ -484,9 +791,105 @@ export const InstallationsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filtros con etiquetas claras */}
+      {selectionMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="font-bold text-slate-900 dark:text-white">
+              Seleccionadas: {selectedIds.size} instalación(es)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds(new Set(summaries.map((s) => s.installation.id)))
+              }
+              className="font-semibold text-emerald-700 underline dark:text-emerald-300"
+            >
+              Marcar visibles
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={selectedIds.size === 0 || readOnly}
+            onClick={() => setConfirmBulkDelete(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 font-bold text-white hover:bg-red-500 disabled:opacity-40"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Eliminar seleccionadas ({selectedIds.size})</span>
+          </button>
+        </div>
+      )}
+
+      {showColumnConfig && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-slate-800 dark:bg-[#111921]">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 dark:border-slate-800">
+            <span className="font-bold text-slate-800 dark:text-slate-200">
+              Columnas visibles en Instalaciones
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void updateVisualPreferences({
+                  installationColumns: [...DEFAULT_INSTALLATION_COLUMNS],
+                })
+              }
+              className="text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              Restaurar por defecto
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {activeColumns.map((col, idx) => (
+              <div
+                key={col}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
+              >
+                <input
+                  type="checkbox"
+                  checked
+                  disabled={activeColumns.length <= 1}
+                  onChange={() => handleToggleColumn(col)}
+                />
+                <span>{INSTALLATION_COLUMN_LABELS[col]}</span>
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => handleMoveColumn(col, -1)}
+                  className="disabled:opacity-30"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === activeColumns.length - 1}
+                  onClick={() => handleMoveColumn(col, 1)}
+                  className="disabled:opacity-30"
+                >
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+            {INSTALLATION_COLUMN_KEYS.filter(
+              (k) => !activeColumns.includes(k)
+            ).map((hiddenCol) => (
+              <label
+                key={hiddenCol}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+              >
+                <input
+                  type="checkbox"
+                  checked={false}
+                  onChange={() => handleToggleColumn(hiddenCol)}
+                />
+                <span>{INSTALLATION_COLUMN_LABELS[hiddenCol]}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Filtros y Ordenación */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
           <div className="md:col-span-2">
             <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
               Búsqueda rápida
@@ -497,8 +900,8 @@ export const InstallationsPage: React.FC = () => {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Nombre, código, tecnólogo, provincia o atributo…"
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                placeholder="Nombre, código, tecnólogo, SET o provincia…"
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
           </div>
@@ -512,7 +915,7 @@ export const InstallationsPage: React.FC = () => {
               onChange={(e) =>
                 setTypeFilter(e.target.value as InstallationType | 'all')
               }
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               <option value="all">Todas las tecnologías</option>
               {INSTALLATION_TYPES.map((t) => (
@@ -532,7 +935,7 @@ export const InstallationsPage: React.FC = () => {
               onChange={(e) =>
                 setStatusFilter(e.target.value as ValidationStatus | 'all')
               }
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               <option value="all">Todos los estados</option>
               {VALIDATION_STATUSES.map((s) => (
@@ -542,10 +945,38 @@ export const InstallationsPage: React.FC = () => {
               ))}
             </select>
           </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+              Ordenación
+            </label>
+            <div className="mt-1 flex items-center gap-1.5">
+              <ArrowDownAZ className="h-4 w-4 shrink-0 text-emerald-500" />
+              <select
+                value={`${sortField}:${sortDir}`}
+                onChange={(e) => {
+                  const [f, d] = e.target.value.split(':') as [
+                    InstSortField,
+                    SortDir,
+                  ];
+                  setSortField(f);
+                  setSortDir(d);
+                }}
+                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="name:asc">Nombre (A → Z)</option>
+                <option value="name:desc">Nombre (Z → A)</option>
+                <option value="type:asc">Tipología (A → Z)</option>
+                <option value="power:desc">Potencia MW (Mayor → Menor)</option>
+                <option value="devices:desc">Nº Equipos (Mayor → Menor)</option>
+                <option value="updatedAt:desc">Editadas más recientes</option>
+              </select>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Tabla estructurada con columnas de ancho fijo a la derecha para que Esquema, Inventario, Editar y Eliminar estén SIEMPRE en la misma posición vertical */}
+      {/* Tabla principal con iconos alineados sin huecos vacíos */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <h2 className="text-base font-semibold text-slate-900 dark:text-white">
           Instalaciones encontradas ({summaries.length})
@@ -560,19 +991,35 @@ export const InstallationsPage: React.FC = () => {
           </div>
         ) : (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[900px] table-fixed border-collapse text-left text-xs">
+            <table className="w-full min-w-[860px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
-                  <th className="w-[34%] py-2.5 pr-3 font-semibold">
-                    Tipología y Parque (clic para resumen)
-                  </th>
-                  <th className="w-[24%] px-3 py-2.5 font-semibold">
-                    Potencia y Datos Técnicos
-                  </th>
-                  <th className="w-[18%] px-3 py-2.5 font-semibold">
-                    Estado e Inventario
-                  </th>
-                  <th className="w-[240px] py-2.5 pl-3 text-right font-semibold">
+                  {activeColumns.map((col) => (
+                    <th
+                      key={col}
+                      onClick={() => {
+                        const mapped: InstSortField =
+                          col === 'park'
+                            ? 'name'
+                            : col === 'powerTech'
+                              ? 'power'
+                              : 'devices';
+                        if (sortField === mapped) {
+                          setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+                        } else {
+                          setSortField(mapped);
+                          setSortDir('asc');
+                        }
+                      }}
+                      className="cursor-pointer px-3 py-2.5 font-semibold first:pl-0 hover:text-emerald-500"
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {INSTALLATION_COLUMN_LABELS[col]}
+                        <ArrowUpDown className="h-3 w-3 opacity-60" />
+                      </span>
+                    </th>
+                  ))}
+                  <th className="w-[225px] py-2.5 pl-3 text-right font-semibold">
                     Accesos y Acciones
                   </th>
                 </tr>
@@ -585,91 +1032,25 @@ export const InstallationsPage: React.FC = () => {
                       key={inst.id}
                       className="align-middle transition hover:bg-slate-50/80 dark:hover:bg-slate-900/40"
                     >
-                      {/* Columna 1: Icono de tipología (PE, PFV, SET...) + Nombre clicable */}
-                      <td className="py-3.5 pr-3">
-                        <div className="flex items-start gap-2.5">
-                          <InstallationTypeBadge type={inst.type} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setOverviewInstallation(inst)}
-                                className="truncate text-left text-sm font-bold text-slate-900 hover:text-emerald-600 hover:underline dark:text-white dark:hover:text-emerald-400"
-                              >
-                                {inst.name}
-                              </button>
-                              {inst.code && (
-                                <span className="rounded bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                  {inst.code}
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
-                              <span>{INSTALLATION_TYPE_LABELS[inst.type]}</span>
-                              {inst.location && (
-                                <span className="inline-flex items-center gap-0.5">
-                                  · <MapPin className="h-3 w-3" /> {inst.location}
-                                </span>
-                              )}
-                              {showIds && (
-                                <span className="font-mono">
-                                  · #{inst.id.slice(0, 6)}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
+                      {activeColumns.map((col) => (
+                        <td key={col} className="px-3 py-3.5 first:pl-0">
+                          {renderDataCell(col, item)}
+                        </td>
+                      ))}
 
-                      {/* Columna 2: MW, nº aeros, tecnólogos, Avifauna / Quirópteros */}
-                      <td className="px-3 py-3.5">
-                        <div className="space-y-1">
-                          {(inst.nominalPowerMw !== undefined ||
-                            inst.releasedPowerMw !== undefined) && (
-                            <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
-                              P.Nom: {inst.nominalPowerMw ?? '—'} MW · P.Lib:{' '}
-                              {inst.releasedPowerMw ?? '—'} MW
-                            </div>
-                          )}
-
-                          {inst.type === 'wind' && (
-                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
-                              <strong>
-                                {inst.turbineCount ?? item.turbinesCount} aeros
-                              </strong>
-                              {inst.turbineTechnologists?.length
-                                ? ` · ${inst.turbineTechnologists.join(', ')}`
-                                : ''}
-                            </div>
-                          )}
-
-                          <div className="flex flex-wrap gap-1">
-                            {inst.avifaunaConfig?.enabled && (
-                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
-                                Avifauna
-                              </span>
-                            )}
-                            {inst.chiropteraConfig?.enabled && (
-                              <span className="rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
-                                Quirópteros
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Columna 3: Estado y contadores */}
-                      <td className="px-3 py-3.5">
-                        <StatusBadge status={inst.status} />
-                        <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                          {item.visibleDevicesCount} eq. · {item.groupsCount} arm. ·{' '}
-                          {item.ipCount} IPs
-                        </div>
-                      </td>
-
-                      {/* Columna 4 FIJA (240px): Botones SIEMPRE alineados exactamente en la misma columna para todas las plantas */}
-                      <td className="w-[240px] py-3.5 pl-3 text-right">
+                      {/* Columna derecha compacta y alineada SIN huecos en blanco cuando no es parque eólico */}
+                      <td className="w-[225px] py-3.5 pl-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {inst.type === 'wind' && (
+                            <Link
+                              to={`/aerogeneradores?installationId=${inst.id}`}
+                              title="Abrir aerogeneradores de este parque"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                            >
+                              {renderIconBySpec('wind_turbine', 'h-4 w-4')}
+                            </Link>
+                          )}
+
                           <Link
                             to={`/esquemas?installationId=${inst.id}`}
                             title="Abrir esquema de red"
@@ -686,24 +1067,12 @@ export const InstallationsPage: React.FC = () => {
                             <Server className="h-4 w-4" />
                           </Link>
 
-                          {inst.type === 'wind' ? (
-                            <Link
-                              to={`/aerogeneradores?installationId=${inst.id}`}
-                              title="Abrir aerogeneradores de este parque"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
-                            >
-                              <Fan className="h-4 w-4" />
-                            </Link>
-                          ) : (
-                            <span className="inline-block h-8 w-8" />
-                          )}
-
                           <button
                             type="button"
                             disabled={readOnly}
                             onClick={() => openEditModal(inst)}
                             title="Editar ficha de la instalación"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
@@ -728,7 +1097,7 @@ export const InstallationsPage: React.FC = () => {
         )}
       </section>
 
-      {/* Modal Crear / Editar Instalación con Potencia MW, Tecnólogos, Nº Aeros, Avifauna y Quirópteros */}
+      {/* MODAL ALTA / EDICIÓN DE INSTALACIÓN */}
       {modalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -738,7 +1107,10 @@ export const InstallationsPage: React.FC = () => {
           <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
-                <InstallationTypeBadge type={type} />
+                <InstallationTypeBadge
+                  type={type}
+                  typeColors={settings?.installationTypeColors}
+                />
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                   {editingInstallation
                     ? `Editar instalación — ${editingInstallation.name}`
@@ -765,7 +1137,7 @@ export const InstallationsPage: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Ej. PE Saso Plano / PFV Aljarafe"
+                    placeholder="Ej. PE Saso Plano / PFV Aljarafe / SET Promotores"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
@@ -863,7 +1235,140 @@ export const InstallationsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Bloque específico para Parques Eólicos: Nº Aeros, Tecnólogos múltiples, Avifauna y Quirópteros */}
+              {/* Bloque de Subestación de Cabecera / Subestación SET donde evacúa */}
+              <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5">
+                {type === 'substation' ? (
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={isHeaderSubstation}
+                      onChange={(e) => setIsHeaderSubstation(e.target.checked)}
+                      className="h-4 w-4 rounded text-purple-600"
+                    />
+                    <span>
+                      Es una Subestación (SET) de Cabecera independiente (sin parque renovable propio, recibe evacuación de otras plantas)
+                    </span>
+                  </label>
+                ) : null}
+
+                {(type !== 'substation' || !isHeaderSubstation) && (
+                  <div className="mt-1 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                        SET asociada donde evacúa (registrada en la app)
+                      </label>
+                      <select
+                        value={evacuationSubstationId}
+                        onChange={(e) =>
+                          setEvacuationSubstationId(e.target.value)
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      >
+                        <option value="">Ninguna / Indicar nombre manual</option>
+                        {substationCandidates.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.name} {sub.isHeaderSubstation ? '(SET Cabecera)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                        O nombre libre de la SET de evacuación
+                      </label>
+                      <input
+                        type="text"
+                        disabled={Boolean(evacuationSubstationId)}
+                        value={evacuationSubstationName}
+                        onChange={(e) =>
+                          setEvacuationSubstationName(e.target.value)
+                        }
+                        placeholder="Ej. SET Colectora 220kV"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Bloque específico para PLANTA FOTOVOLTAICA (CTs -> Inversores -> StringBox -> Trackers -> Paneles) */}
+              {type === 'pv' && (
+                <div className="space-y-3 rounded-2xl border border-amber-500/35 bg-amber-500/[0.05] p-4">
+                  <span className="block font-bold text-slate-900 dark:text-white">
+                    Arquitectura de campo Fotovoltaica (CTs → Inversores → StringBox / Trackers → Paneles)
+                  </span>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Nº de CTs
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pvCtCount}
+                        onChange={(e) => setPvCtCount(e.target.value)}
+                        placeholder="Ej. 8"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Nº Inversores
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pvInvertersCount}
+                        onChange={(e) => setPvInvertersCount(e.target.value)}
+                        placeholder="Ej. 16"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Nº StringBox
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pvStringBoxesCount}
+                        onChange={(e) => setPvStringBoxesCount(e.target.value)}
+                        placeholder="Ej. 64"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Nº Trackers
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pvTrackersCount}
+                        onChange={(e) => setPvTrackersCount(e.target.value)}
+                        placeholder="Ej. 420"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Paneles solares
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pvSolarPanelsCount}
+                        onChange={(e) => setPvSolarPanelsCount(e.target.value)}
+                        placeholder="Ej. 24000"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Bloque específico para PARQUES EÓLICOS */}
               {type === 'wind' && (
                 <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.04] p-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -871,15 +1376,16 @@ export const InstallationsPage: React.FC = () => {
                       <label className="block font-bold text-slate-800 dark:text-slate-200">
                         Número de aerogeneradores
                       </label>
+                      {/* Desplegable limpio SÓLO con el número (sin repetir la palabra "aerogeneradores") */}
                       <select
                         value={turbineCount}
                         onChange={(e) => setTurbineCount(e.target.value)}
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                       >
-                        <option value="">Sin especificar</option>
+                        <option value="">—</option>
                         {turbineCountOptions.map((n) => (
                           <option key={n} value={String(n)}>
-                            {n} {n === 1 ? 'aerogenerador' : 'aerogeneradores'}
+                            {n}
                           </option>
                         ))}
                       </select>
@@ -900,7 +1406,7 @@ export const InstallationsPage: React.FC = () => {
                               className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                                 active
                                   ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                  : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                               }`}
                             >
                               {wt}
@@ -908,17 +1414,55 @@ export const InstallationsPage: React.FC = () => {
                           );
                         })}
                       </div>
+
+                      {/* Tecnólogos añadidos manualmente por el usuario mostrados debajo con botón para marcar/desmarcar y PAPELERA para eliminar */}
+                      {allCustomTechsForModal.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-800">
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            Añadidos manualmente:
+                          </span>
+                          {allCustomTechsForModal.map((ct) => {
+                            const active = selectedTechnologists.includes(ct);
+                            return (
+                              <span
+                                key={ct}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                                  active
+                                    ? 'border-emerald-500 bg-emerald-500/20 text-emerald-900 dark:text-emerald-200'
+                                    : 'border-slate-300 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTechnologist(ct)}
+                                >
+                                  {ct}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteCustomTech(ct)}
+                                  title={`Eliminar tecnólogo manual «${ct}»`}
+                                  className="ml-0.5 rounded p-0.5 text-red-500 hover:bg-red-500/15"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <div className="mt-2 flex gap-2">
                         <input
                           type="text"
                           value={customTechInput}
                           onChange={(e) => setCustomTechInput(e.target.value)}
-                          placeholder="Añadir otro tecnólogo manual…"
+                          placeholder="Escribir otro tecnólogo manual…"
                           className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                         />
                         <button
                           type="button"
-                          onClick={handleAddCustomTech}
+                          onClick={() => void handleAddCustomTech()}
                           className="rounded-lg bg-slate-200 px-3 py-1 font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200"
                         >
                           Añadir
@@ -927,7 +1471,7 @@ export const InstallationsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Avifauna (Auto y/o Manual) */}
+                  {/* Avifauna con ventana emergente de checks y bloqueo cruzado Auto <-> Manual */}
                   <div className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
                     <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
                       <input
@@ -936,7 +1480,8 @@ export const InstallationsPage: React.FC = () => {
                         onChange={(e) => setAvifaunaEnabled(e.target.checked)}
                         className="h-4 w-4 rounded text-emerald-500"
                       />
-                      <span>El parque dispone de sistema de Avifauna</span>
+                      {renderIconBySpec('bird_avifauna', 'h-4 w-4 text-sky-500')}
+                      <span>Avifauna</span>
                     </label>
 
                     {avifaunaEnabled && (
@@ -948,7 +1493,7 @@ export const InstallationsPage: React.FC = () => {
                               checked={avifaunaScope === 'specific'}
                               onChange={() => setAvifaunaScope('specific')}
                             />
-                            <span>Especificar aeros con modo Automático y/o Manual</span>
+                            <span>Seleccionar aeros específicos (Auto / Manual)</span>
                           </label>
                           <label className="inline-flex items-center gap-1.5">
                             <input
@@ -956,7 +1501,7 @@ export const InstallationsPage: React.FC = () => {
                               checked={avifaunaScope === 'all_auto'}
                               onChange={() => setAvifaunaScope('all_auto')}
                             />
-                            <span>Todos los aeros en Automático</span>
+                            <span>Todos en Automático</span>
                           </label>
                           <label className="inline-flex items-center gap-1.5">
                             <input
@@ -964,39 +1509,52 @@ export const InstallationsPage: React.FC = () => {
                               checked={avifaunaScope === 'all_manual'}
                               onChange={() => setAvifaunaScope('all_manual')}
                             />
-                            <span>Todos los aeros en Manual</span>
+                            <span>Todos en Manual</span>
                           </label>
                         </div>
 
                         {avifaunaScope === 'specific' && (
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div>
-                              <label className="block text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                Aeros con Avifauna AUTOMÁTICA (ej. AE01–AE05)
-                              </label>
-                              <input
-                                type="text"
-                                value={avifaunaAutoList}
-                                onChange={(e) =>
-                                  setAvifaunaAutoList(e.target.value)
-                                }
-                                placeholder="Ej. 5 aeros: AE01, AE02, AE03, AE04, AE05"
-                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                              />
+                            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.05] p-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                                  Avifauna AUTOMÁTICA
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setChecklistTarget('avifauna_auto')
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                                >
+                                  <ListChecks className="h-3.5 w-3.5" />
+                                  <span>Elegir aeros…</span>
+                                </button>
+                              </div>
+                              <p className="mt-1.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                {avifaunaAutoList || 'Ningún aero seleccionado'}
+                              </p>
                             </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                                Aeros con Avifauna MANUAL (ej. AE06, AE07, AE08)
-                              </label>
-                              <input
-                                type="text"
-                                value={avifaunaManualList}
-                                onChange={(e) =>
-                                  setAvifaunaManualList(e.target.value)
-                                }
-                                placeholder="Ej. 3 aeros: AE06, AE07, AE08"
-                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                              />
+
+                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.05] p-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                                  Avifauna MANUAL
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setChecklistTarget('avifauna_manual')
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400"
+                                >
+                                  <ListChecks className="h-3.5 w-3.5" />
+                                  <span>Elegir aeros…</span>
+                                </button>
+                              </div>
+                              <p className="mt-1.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                {avifaunaManualList || 'Ningún aero seleccionado'}
+                              </p>
                             </div>
                           </div>
                         )}
@@ -1004,7 +1562,7 @@ export const InstallationsPage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Quirópteros (siempre Automático) */}
+                  {/* Quirópteros con ventana emergente de checks */}
                   <div className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
                     <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
                       <input
@@ -1013,7 +1571,8 @@ export const InstallationsPage: React.FC = () => {
                         onChange={(e) => setChiropteraEnabled(e.target.checked)}
                         className="h-4 w-4 rounded text-emerald-500"
                       />
-                      <span>El parque dispone de sistema de Quirópteros (Automático)</span>
+                      {renderIconBySpec('bat_chiroptera', 'h-4 w-4 text-purple-500')}
+                      <span>Quirópteros</span>
                     </label>
 
                     {chiropteraEnabled && (
@@ -1033,19 +1592,23 @@ export const InstallationsPage: React.FC = () => {
                               checked={!chiropteraAll}
                               onChange={() => setChiropteraAll(false)}
                             />
-                            <span>Sólo en aerogeneradores específicos</span>
+                            <span>Seleccionar aerogeneradores específicos</span>
                           </label>
                         </div>
                         {!chiropteraAll && (
-                          <input
-                            type="text"
-                            value={chiropteraAutoList}
-                            onChange={(e) =>
-                              setChiropteraAutoList(e.target.value)
-                            }
-                            placeholder="Indica qué aeros tienen Quirópteros (ej. AE01, AE04, AE10)…"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                          />
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-500/30 bg-purple-500/[0.05] p-2.5">
+                            <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                              {chiropteraAutoList || 'Ningún aero seleccionado'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setChecklistTarget('chiroptera')}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-purple-500"
+                            >
+                              <ListChecks className="h-3.5 w-3.5" />
+                              <span>Elegir aeros…</span>
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -1098,7 +1661,55 @@ export const InstallationsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Ventana emergente resumen interactivo al pulsar el nombre del parque */}
+      {/* Ventana emergente de checks para elegir aeros de Avifauna Auto / Manual / Quirópteros */}
+      <TurbineChecklistPickerModal
+        open={checklistTarget !== null}
+        title={
+          checklistTarget === 'avifauna_auto'
+            ? 'Seleccionar aerogeneradores con Avifauna AUTOMÁTICA'
+            : checklistTarget === 'avifauna_manual'
+              ? 'Seleccionar aerogeneradores con Avifauna MANUAL'
+              : 'Seleccionar aerogeneradores con Quirópteros'
+        }
+        subtitle={
+          checklistTarget === 'avifauna_auto'
+            ? 'Los aeros ya marcados en Avifauna Manual aparecen bloqueados para evitar duplicidad.'
+            : checklistTarget === 'avifauna_manual'
+              ? 'Los aeros ya marcados en Avifauna Automática aparecen bloqueados para evitar duplicidad.'
+              : 'Marca los aerogeneradores equipados con sistema de Quirópteros.'
+        }
+        totalTurbineCount={Number(turbineCount) || 25}
+        existingTurbineCodes={editingParkTurbines}
+        selectedListString={
+          checklistTarget === 'avifauna_auto'
+            ? avifaunaAutoList
+            : checklistTarget === 'avifauna_manual'
+              ? avifaunaManualList
+              : chiropteraAutoList
+        }
+        lockedListString={
+          checklistTarget === 'avifauna_auto'
+            ? avifaunaManualList
+            : checklistTarget === 'avifauna_manual'
+              ? avifaunaAutoList
+              : ''
+        }
+        lockedReasonLabel={
+          checklistTarget === 'avifauna_auto'
+            ? 'Avifauna Manual'
+            : 'Avifauna Automática'
+        }
+        onAccept={(nextStr) => {
+          if (checklistTarget === 'avifauna_auto') setAvifaunaAutoList(nextStr);
+          else if (checklistTarget === 'avifauna_manual') {
+            setAvifaunaManualList(nextStr);
+          } else if (checklistTarget === 'chiroptera') {
+            setChiropteraAutoList(nextStr);
+          }
+        }}
+        onClose={() => setChecklistTarget(null)}
+      />
+
       <InstallationOverviewModal
         open={overviewInstallation !== null}
         installation={overviewInstallation}
@@ -1111,7 +1722,7 @@ export const InstallationsPage: React.FC = () => {
         onClose={() => setOverviewInstallation(null)}
       />
 
-      {/* Modal Exportación de Instalaciones a Excel y PDF eligiendo columnas */}
+      {/* Modal Exportación de Instalaciones con contexto automático */}
       {exportModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -1133,6 +1744,11 @@ export const InstallationsPage: React.FC = () => {
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
+              <div className="rounded-xl bg-slate-100/80 px-3 py-2 text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                Ámbito que figurará en cabecera:{' '}
+                <strong>{buildExportContextDescription()}</strong>
+              </div>
+
               <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900/50">
                 {INST_EXPORT_COLUMNS.map((c) => (
                   <label key={c.id} className="inline-flex items-center gap-2">
@@ -1166,7 +1782,18 @@ export const InstallationsPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={handleExportInstallationsExcel}
+                  onClick={() =>
+                    exportTableToExcelWithContext({
+                      filePrefix: 'PSPnet_Instalaciones',
+                      sheetName: 'Instalaciones',
+                      title: 'PSPnet Manager — Catálogo de Instalaciones Renovables',
+                      contextSubtitle: buildExportContextDescription(),
+                      columns: INST_EXPORT_COLUMNS.filter((c) =>
+                        selectedExportCols.includes(c.id)
+                      ),
+                      rows: formatInstallationExportRows(summaries),
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   <FileSpreadsheet className="h-4 w-4" />
@@ -1174,7 +1801,17 @@ export const InstallationsPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={handleExportInstallationsPdf}
+                  onClick={() =>
+                    exportTableToPdfWithContext({
+                      filePrefix: 'PSPnet_Instalaciones',
+                      title: 'PSPnet Manager — Catálogo de Instalaciones Renovables',
+                      contextSubtitle: buildExportContextDescription(),
+                      columns: INST_EXPORT_COLUMNS.filter((c) =>
+                        selectedExportCols.includes(c.id)
+                      ),
+                      rows: formatInstallationExportRows(summaries),
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 font-bold text-white hover:bg-sky-500"
                 >
                   <FileText className="h-4 w-4" />
@@ -1198,6 +1835,23 @@ export const InstallationsPage: React.FC = () => {
         confirmLabel="Sí, eliminar instalación"
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        requireChallengeCode
+        title={`Eliminar ${selectedIds.size} instalaciones`}
+        description={`Se eliminarán las ${selectedIds.size} instalaciones seleccionadas junto con todo su inventario.`}
+        confirmLabel="Sí, eliminar seleccionadas"
+        onConfirm={async () => {
+          setConfirmBulkDelete(false);
+          for (const id of selectedIds) {
+            await installationRepository.deleteCascade(id);
+          }
+          setSelectedIds(new Set());
+          setSelectionMode(false);
+        }}
+        onCancel={() => setConfirmBulkDelete(false)}
       />
     </div>
   );

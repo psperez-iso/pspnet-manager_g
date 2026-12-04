@@ -1,28 +1,37 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertCircle,
   CheckCircle2,
   Download,
+  ExternalLink,
   FolderOpen,
   RefreshCw,
+  Search,
   Settings,
+  Undo2,
   Upload,
+  X,
 } from 'lucide-react';
 import { db } from '../../storage/db';
+import { appActionUndoService } from '../../storage/appActionUndoService';
+import { deletionUndoManager } from '../../storage/repositories/deletionUndoService';
 import { storageMaintenanceRepository } from '../../storage/repositories/storageMaintenanceRepository';
 import {
   compareSnapshotJsonWithLocalDb,
   evaluateGlobalSyncHealth,
   exportSnapshotDirectlyToLinkedFolder,
+  type DiscrepancyItemDetail,
   type GlobalSyncHealthResult,
 } from '../../storage/localFolderSync';
-import { formatDateTimeEs } from '../../utils/sanitize';
+import { formatDateTimeEs, normalizeForSearch } from '../../utils/sanitize';
 import { useAppContext } from '../../app/AppContext';
 
 export const GlobalSyncHeaderBar: React.FC = () => {
   const { settings, refreshSettings, readOnly } = useAppContext();
+  const location = useLocation();
+  const isHomePage = location.pathname === '/';
 
   const [health, setHealth] = useState<GlobalSyncHealthResult>({
     synced: true,
@@ -35,7 +44,62 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     useState<string>('');
   const [checking, setChecking] = useState(false);
   const [showDetailsPopover, setShowDetailsPopover] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+
+  // Ventana emergente profesional «Ver más» con el informe comparativo detallado
+  const [showDetailedModal, setShowDetailedModal] = useState(false);
+  const [detailFilterQuery, setDetailFilterQuery] = useState('');
+  const [detailStateFilter, setDetailStateFilter] = useState<
+    'all' | 'only_in_app' | 'only_in_json' | 'modified'
+  >('all');
+
+  // Mensaje "SINCRONIZADO · archivo.json" que se desvanece tras 5 segundos
+  const [syncBadgeText, setSyncBadgeText] = useState<string | null>(null);
+  const [syncBadgeFading, setSyncBadgeFading] = useState(false);
+
+  // Pila global acotada de revertir cambios y borrados en cualquier parte de la app
+  const [canRevertAction, setCanRevertAction] = useState<string | null>(
+    appActionUndoService.getLatest()?.label ??
+      deletionUndoManager.getLatest()?.label ??
+      null
+  );
+
+  useEffect(() => {
+    const updateUndoLabel = () => {
+      const act = appActionUndoService.getLatest();
+      const del = deletionUndoManager.getLatest();
+      if (act && del) {
+        setCanRevertAction(
+          act.createdAt >= del.deletedAt ? act.label : `Borrado: ${del.label}`
+        );
+      } else {
+        setCanRevertAction(act?.label ?? (del ? `Borrado: ${del.label}` : null));
+      }
+    };
+    const u1 = appActionUndoService.subscribe(updateUndoLabel);
+    const u2 = deletionUndoManager.subscribe(updateUndoLabel);
+    return () => {
+      u1();
+      u2();
+    };
+  }, []);
+
+  const triggerFiveSecondSyncedBanner = (fileName: string) => {
+    setSyncBadgeText(`SINCRONIZADO · ${fileName}`);
+    setSyncBadgeFading(false);
+  };
+
+  useEffect(() => {
+    if (!syncBadgeText) return;
+    const fadeTimer = window.setTimeout(() => setSyncBadgeFading(true), 3900);
+    const clearTimer = window.setTimeout(() => {
+      setSyncBadgeText(null);
+      setSyncBadgeFading(false);
+    }, 5000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [syncBadgeText]);
 
   const changeLogsCount = useLiveQuery(() => db.changeLogs.count(), [], 0);
 
@@ -45,7 +109,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       const res = await evaluateGlobalSyncHealth(interactive);
       setHealth(res);
       if (res.availableFolderFiles.length > 0) {
-        // Preseleccionar por defecto el JSON más reciente (índice 0)
         setSelectedFolderFileName(res.availableFolderFiles[0].fileName);
       }
       if (interactive) {
@@ -83,6 +146,18 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     return () => window.clearInterval(timerId);
   }, [runCheck, settings?.autoSyncCheckEnabled, settings?.autoSyncIntervalMinutes]);
 
+  const handleGlobalUndoClick = async () => {
+    if (readOnly) return;
+    const act = appActionUndoService.getLatest();
+    const del = deletionUndoManager.getLatest();
+    if (act && (!del || act.createdAt >= del.deletedAt)) {
+      await appActionUndoService.revertLatest();
+    } else if (del) {
+      await deletionUndoManager.undoLatest();
+    }
+    await refreshSettings();
+  };
+
   const handleImportSelectedFolderJson = async () => {
     const chosen =
       health.availableFolderFiles.find(
@@ -90,9 +165,12 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       ) ?? health.availableFolderFiles[0];
     if (!chosen) return;
 
+    await appActionUndoService.captureBeforeAction(
+      `Importación de copia «${chosen.fileName}»`
+    );
     await storageMaintenanceRepository.importFullSnapshot(chosen.rawText);
     await refreshSettings();
-    setNotice(`Sincronizado en verde con «${chosen.fileName}».`);
+    triggerFiveSecondSyncedBanner(chosen.fileName);
     setShowDetailsPopover(false);
     await runCheck(false);
   };
@@ -105,42 +183,68 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     try {
       const text = await file.text();
       const cmp = await compareSnapshotJsonWithLocalDb(file.name, text);
+      await appActionUndoService.captureBeforeAction(
+        `Importación manual «${file.name}»`
+      );
       await storageMaintenanceRepository.importFullSnapshot(cmp.rawJsonText);
       await refreshSettings();
-      setNotice(`Sincronizado en verde con «${file.name}».`);
+      triggerFiveSecondSyncedBanner(file.name);
       setShowDetailsPopover(false);
       await runCheck(false);
-    } catch (err) {
-      setNotice(
-        err instanceof Error ? err.message : 'Archivo JSON no válido.'
-      );
     } finally {
       e.target.value = '';
     }
   };
 
   const handleSaveToFolderNow = async () => {
-    try {
-      const saved = await exportSnapshotDirectlyToLinkedFolder();
-      await refreshSettings();
-      setNotice(`Guardado «${saved}» y sincronizado.`);
-      setShowDetailsPopover(false);
-      await runCheck(false);
-    } catch (err) {
-      setNotice(
-        err instanceof Error ? err.message : 'Error al guardar en carpeta.'
-      );
-    }
+    const saved = await exportSnapshotDirectlyToLinkedFolder();
+    await refreshSettings();
+    triggerFiveSecondSyncedBanner(saved);
+    setShowDetailsPopover(false);
+    await runCheck(false);
   };
 
+  const detailedItems: DiscrepancyItemDetail[] =
+    health.newestFileComparison?.discrepancyReport.items ?? [];
+
+  const filteredDetailItems = detailedItems.filter((it) => {
+    if (detailStateFilter !== 'all' && it.state !== detailStateFilter) {
+      return false;
+    }
+    if (!detailFilterQuery.trim()) return true;
+    const q = normalizeForSearch(detailFilterQuery);
+    return normalizeForSearch(
+      `${it.category} ${it.elementName} ${it.installationName} ${it.professionalDetail}`
+    ).includes(q);
+  });
+
   return (
-    <div className="relative flex flex-wrap items-center justify-end gap-2">
-      {notice && (
-        <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-          {notice}
+    <div className="relative flex flex-wrap items-center justify-end gap-2.5">
+      {/* Botón global en todas las pantallas para Deshacer / Revertir el último cambio */}
+      {canRevertAction && !readOnly && (
+        <button
+          type="button"
+          onClick={() => void handleGlobalUndoClick()}
+          title={`Revertir cambio: ${canRevertAction}`}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <Undo2 className="h-3.5 w-3.5 text-amber-500" />
+          <span>Deshacer cambio</span>
+        </button>
+      )}
+
+      {/* Etiqueta "SINCRONIZADO · fichero.json" que se desvanece suavemente a los 5 segundos */}
+      {syncBadgeText && (
+        <span
+          className={`rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition-opacity duration-1000 dark:text-emerald-300 ${
+            syncBadgeFading ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          {syncBadgeText}
         </span>
       )}
 
+      {/* Botón Semáforo de Sincronización */}
       <button
         type="button"
         onClick={() => void runCheck(true)}
@@ -160,6 +264,18 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         )}
         <span>Sincronización</span>
       </button>
+
+      {/* En la pantalla de Inicio, mostrar a la DERECHA del botón de sincronización la fecha de la última copia JSON */}
+      {isHomePage && (
+        <span className="hidden text-[11px] text-slate-500 xl:inline dark:text-slate-400">
+          Última copia JSON registrada (hora España):{' '}
+          <strong className="text-slate-700 dark:text-slate-200">
+            {settings?.lastBackupAt
+              ? formatDateTimeEs(settings.lastBackupAt)
+              : 'Ninguna todavía'}
+          </strong>
+        </span>
+      )}
 
       {showDetailsPopover && (
         <div className="absolute top-10 right-0 z-50 w-96 max-w-[92vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-slate-700 dark:bg-[#131d27]">
@@ -188,17 +304,31 @@ export const GlobalSyncHeaderBar: React.FC = () => {
             {health.message}
           </p>
 
-          {/* Desglose exacto del motivo y diferencias entre dispositivos, IPs, esquemas, aerogeneradores... */}
           {health.discrepancyLines.length > 0 && (
-            <ul className="mt-2 space-y-1 rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-800 dark:text-red-200">
-              {health.discrepancyLines.map((line, idx) => (
-                <li key={idx}>{line}</li>
-              ))}
-            </ul>
+            <div className="mt-2 rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-800 dark:text-red-200">
+              <ul className="space-y-1">
+                {health.discrepancyLines.map((line, idx) => (
+                  <li key={idx}>{line}</li>
+                ))}
+              </ul>
+
+              {detailedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDetailsPopover(false);
+                    setShowDetailedModal(true);
+                  }}
+                  className="mt-2 inline-flex items-center gap-1 font-bold text-red-700 underline hover:text-red-900 dark:text-red-300 dark:hover:text-white"
+                >
+                  <span>Ver más (auditoría elemento a elemento)</span>
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           )}
 
           <div className="mt-3 flex flex-col gap-2.5 border-t border-slate-200 pt-3 dark:border-slate-800">
-            {/* Desplegable con los JSON disponibles en la carpeta prefijada (el más reciente marcado por defecto!) */}
             {health.availableFolderFiles.length > 0 && !readOnly && (
               <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900/70">
                 <label
@@ -242,7 +372,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               </button>
             )}
 
-            {/* Opción para buscar manualmente en cualquier otro directorio del PC */}
             {!readOnly && (
               <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
                 <FolderOpen className="h-3.5 w-3.5 text-sky-500" />
@@ -264,6 +393,164 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               <Settings className="h-3 w-3" />
               <span>Configurar carpeta de backups en Administración</span>
             </Link>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PROFESIONAL DE AUDITORÍA DE DISCREPANCIAS («Ver más») */}
+      {showDetailedModal && health.newestFileComparison && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Informe Comparativo de Discrepancias de Sincronización
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Comparativa entre la <strong>Base Local (App Web)</strong> y el archivo de copia más reciente{' '}
+                  <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                    {health.newestFileComparison.fileName}
+                  </strong>{' '}
+                  ({formatDateTimeEs(health.newestFileComparison.fileExportedAt)}).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDetailedModal(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute top-2 left-3 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="search"
+                  value={detailFilterQuery}
+                  onChange={(e) => setDetailFilterQuery(e.target.value)}
+                  placeholder="Filtrar por dispositivo, parque o categoría…"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+
+              <select
+                value={detailStateFilter}
+                onChange={(e) =>
+                  setDetailStateFilter(
+                    e.target.value as
+                      | 'all'
+                      | 'only_in_app'
+                      | 'only_in_json'
+                      | 'modified'
+                  )
+                }
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="all">
+                  Todos los estados ({detailedItems.length})
+                </option>
+                <option value="only_in_app">Sólo en App Web (sin guardar en JSON)</option>
+                <option value="only_in_json">Sólo en JSON de backup (no cargado en App)</option>
+                <option value="modified">Modificados entre ambos</option>
+              </select>
+            </div>
+
+            <div className="mt-4 max-h-[52vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2.5">Categoría</th>
+                    <th className="px-3 py-2.5">Elemento</th>
+                    <th className="px-3 py-2.5">Instalación / Parque</th>
+                    <th className="px-3 py-2.5">Estado Comparativo</th>
+                    <th className="px-3 py-2.5">Detalle Técnico</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {filteredDetailItems.map((row) => (
+                    <tr
+                      key={row.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-900/40"
+                    >
+                      <td className="px-3 py-2 font-semibold text-slate-700 dark:text-slate-300">
+                        {row.category}
+                      </td>
+                      <td className="px-3 py-2 font-bold text-slate-900 dark:text-white">
+                        {row.elementName}
+                      </td>
+                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
+                        {row.installationName}
+                      </td>
+                      <td className="px-3 py-2">
+                        {row.state === 'only_in_app' && (
+                          <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                            Sólo en App Web
+                          </span>
+                        )}
+                        {row.state === 'only_in_json' && (
+                          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                            Sólo en JSON Backup
+                          </span>
+                        )}
+                        {row.state === 'modified' && (
+                          <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                            Difiere (Modificado)
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+                        {row.professionalDetail}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <span className="text-xs text-slate-500">
+                Mostrando {filteredDetailItems.length} de {detailedItems.length} discrepancias.
+              </span>
+              <div className="flex items-center gap-2">
+                {health.folderName && !readOnly && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowDetailedModal(false);
+                      await handleSaveToFolderNow();
+                    }}
+                    className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"
+                  >
+                    Guardar datos de la App en Carpeta
+                  </button>
+                )}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowDetailedModal(false);
+                      await handleImportSelectedFolderJson();
+                    }}
+                    className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    Restaurar desde «{health.newestFileComparison.fileName}»
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowDetailedModal(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

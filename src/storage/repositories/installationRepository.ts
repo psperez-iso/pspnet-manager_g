@@ -17,7 +17,9 @@ import {
   sanitizeText,
 } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { appActionUndoService } from '../appActionUndoService';
 import { deletionUndoManager } from './deletionUndoService';
+import { syncInstallationToWindTurbines } from './windFarmSyncHelper';
 import {
   createValidatedSnapshot,
   getSnapshotTransactionTables,
@@ -26,6 +28,7 @@ import {
 
 export interface InstallationSummaryItem {
   installation: Installation;
+  evacuationResolvedName?: string;
   visibleDevicesCount: number;
   hiddenDevicesCount: number;
   groupsCount: number;
@@ -51,6 +54,10 @@ export type UpdateInstallationPatch = Partial<
     | 'nominalPowerMw'
     | 'releasedPowerMw'
     | 'turbineCount'
+    | 'isHeaderSubstation'
+    | 'evacuationSubstationId'
+    | 'evacuationSubstationName'
+    | 'pvConfig'
     | 'turbineTechnologists'
     | 'avifaunaConfig'
     | 'chiropteraConfig'
@@ -98,7 +105,12 @@ export class InstallationRepository {
       return haystack.includes(q);
     });
 
+    const instMap = new Map(installations.map((i) => [i.id, i.name]));
     return filtered.map((installation) => {
+      const evacuationResolvedName = installation.evacuationSubstationId
+        ? instMap.get(installation.evacuationSubstationId) ??
+          installation.evacuationSubstationName
+        : installation.evacuationSubstationName;
       const instDevices = devices.filter(
         (d) => d.installationId === installation.id
       );
@@ -114,6 +126,7 @@ export class InstallationRepository {
 
       return {
         installation,
+        evacuationResolvedName,
         visibleDevicesCount,
         hiddenDevicesCount,
         groupsCount,
@@ -134,6 +147,7 @@ export class InstallationRepository {
   }> {
     this.database.assertWritable();
     const validated = createInstallationInputSchema.parse(rawInput);
+    await appActionUndoService.captureBeforeAction(`Creación de instalación «${validated.name}»`);
 
     const now = nowIso();
     const installationId = generateId();
@@ -150,6 +164,10 @@ export class InstallationRepository {
       releasedPowerMw: validated.releasedPowerMw,
       turbineCount: validated.turbineCount,
       turbineTechnologists: validated.turbineTechnologists,
+      isHeaderSubstation: validated.isHeaderSubstation,
+      evacuationSubstationId: validated.evacuationSubstationId,
+      evacuationSubstationName: validated.evacuationSubstationName,
+      pvConfig: validated.pvConfig,
       avifaunaConfig: validated.avifaunaConfig,
       chiropteraConfig: validated.chiropteraConfig,
       customFields: validated.customFields,
@@ -168,8 +186,11 @@ export class InstallationRepository {
       autoAdjustRouting: true,
       nodeLayouts: {},
       nodeLayoutsNoCabinets: {},
+      nodeLayoutsSimple: {},
       busSegments: [],
       edgeLayouts: {},
+      edgeLayoutsNoCabinets: {},
+      edgeLayoutsSimple: {},
       auxTableConfig: {
         visible: false,
         x: 40,
@@ -179,7 +200,6 @@ export class InstallationRepository {
         columns: [...DEFAULT_AUX_TABLE_COLUMNS],
       },
       layerFlags: {
-        simpleMode: false,
         showDeviceNames: true,
         showDeviceIps: true,
         showLineLabels: true,
@@ -189,6 +209,29 @@ export class InstallationRepository {
         showNatIps: true,
         showUnconnectedDevices: true,
       },
+      layerFlagsNoCabinets: {
+        showDeviceNames: true,
+        showDeviceIps: true,
+        showLineLabels: true,
+        showVlans: true,
+        showInterfaces: true,
+        showSuggestedLinks: true,
+        showNatIps: true,
+        showUnconnectedDevices: true,
+      },
+      layerFlagsSimple: {
+        simpleMode: true,
+        showDeviceNames: false,
+        showDeviceIps: false,
+        showLineLabels: false,
+        showVlans: false,
+        showInterfaces: false,
+        showSuggestedLinks: true,
+        showNatIps: false,
+        showUnconnectedDevices: true,
+      },
+      lockedModes: {},
+      unconfiguredInLockedModes: {},
       createdAt: now,
       updatedAt: now,
     };
@@ -199,6 +242,7 @@ export class InstallationRepository {
       async () => {
         await this.database.installations.add(installation);
         await this.database.diagrams.add(primaryDiagram);
+        await syncInstallationToWindTurbines(this.database, installation);
 
         if (installation.status === 'validated') {
           const snap = await createValidatedSnapshot(
@@ -230,6 +274,7 @@ export class InstallationRepository {
     patch: UpdateInstallationPatch
   ): Promise<Installation> {
     this.database.assertWritable();
+    await appActionUndoService.captureBeforeAction('Edición de ficha de instalación');
 
     let updated!: Installation;
 
@@ -309,6 +354,20 @@ export class InstallationRepository {
             'turbineTechnologists' in patch
               ? patch.turbineTechnologists
               : refreshedExisting.turbineTechnologists,
+          isHeaderSubstation:
+            'isHeaderSubstation' in patch
+              ? patch.isHeaderSubstation
+              : refreshedExisting.isHeaderSubstation,
+          evacuationSubstationId:
+            'evacuationSubstationId' in patch
+              ? patch.evacuationSubstationId
+              : refreshedExisting.evacuationSubstationId,
+          evacuationSubstationName:
+            'evacuationSubstationName' in patch
+              ? patch.evacuationSubstationName
+              : refreshedExisting.evacuationSubstationName,
+          pvConfig:
+            'pvConfig' in patch ? patch.pvConfig : refreshedExisting.pvConfig,
           avifaunaConfig:
             'avifaunaConfig' in patch
               ? patch.avifaunaConfig
@@ -329,6 +388,7 @@ export class InstallationRepository {
         };
 
         await this.database.installations.put(updated);
+        await syncInstallationToWindTurbines(this.database, updated);
 
         if (existing.status !== 'validated' && updated.status === 'validated') {
           const snap = await createValidatedSnapshot(

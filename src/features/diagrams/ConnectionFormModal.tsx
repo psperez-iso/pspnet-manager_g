@@ -571,6 +571,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
         </form>
 
         <ConfirmDialog
+        requireChallengeCode
           open={confirmDeleteOpen}
           title="Eliminar enlace de comunicaciones"
           description="¿Estás seguro de eliminar este enlace entre equipos/puertos? Podrás deshacerlo inmediatamente desde el aviso inferior."

@@ -23,8 +23,12 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../app/AppContext';
 import {
+  DEFAULT_INSTALLATION_TYPE_COLORS,
+  INSTALLATION_TYPES,
+  INSTALLATION_TYPE_LABELS,
   SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
+  type InstallationType,
 } from '../../domain/models/catalogs';
 import type {
   CustomDeviceTypeDefinition,
@@ -56,6 +60,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import {
   DeviceIconBadge,
   getRoleDisplayLabel,
+  InstallationTypeBadge,
   readAndResizeIconImageFile,
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
@@ -1083,7 +1088,10 @@ export const AdminPage: React.FC = () => {
               disabled={readOnly}
               onClick={async () => {
                 await settingsRepository.resetSubnetColorRules();
-                await updateVisualPreferences({ clusterBoxColorHex: '#f59e0b' });
+                await updateVisualPreferences({
+                  clusterBoxColorHex: '#f59e0b',
+                  installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
+                });
                 await refreshSettings();
                 setFeedback('Reglas y colores globales restaurados.');
               }}
@@ -1112,6 +1120,50 @@ export const AdminPage: React.FC = () => {
               <Plus className="h-3.5 w-3.5" />
               <span>Añadir regla CIDR</span>
             </button>
+          </div>
+        </div>
+
+        {/* Colores editables por Tipología de Instalación (PE, PFV, SET, CC, BESS, Hidro...) */}
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <span className="block font-bold text-slate-900 dark:text-white">
+            Colores de icono según Tipología de Instalación
+          </span>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {INSTALLATION_TYPES.map((instType: InstallationType) => {
+              const currentHex =
+                settings?.installationTypeColors?.[instType] ??
+                DEFAULT_INSTALLATION_TYPE_COLORS[instType];
+              return (
+                <div
+                  key={instType}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-950"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <InstallationTypeBadge
+                      type={instType}
+                      typeColors={settings?.installationTypeColors}
+                    />
+                    <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                      {INSTALLATION_TYPE_LABELS[instType]}
+                    </span>
+                  </div>
+                  <input
+                    type="color"
+                    disabled={readOnly}
+                    value={currentHex}
+                    onChange={(e) =>
+                      void updateVisualPreferences({
+                        installationTypeColors: {
+                          ...(settings?.installationTypeColors ?? {}),
+                          [instType]: e.target.value,
+                        },
+                      })
+                    }
+                    className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-slate-700"
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
 

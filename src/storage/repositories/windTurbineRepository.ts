@@ -10,7 +10,9 @@ import {
   sanitizeText,
 } from '../../utils/sanitize';
 import { db, type PSPnetDatabase } from '../db';
+import { appActionUndoService } from '../appActionUndoService';
 import { deletionUndoManager } from './deletionUndoService';
+import { syncWindTurbinesToInstallation } from './windFarmSyncHelper';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
@@ -40,6 +42,7 @@ export type UpdateWindTurbinePatch = Partial<
     | 'alarmsVersion'
     | 'avifaunaMode'
     | 'hasChiroptera'
+    | 'faunaTechnologist'
     | 'notes'
   >
 >;
@@ -76,7 +79,7 @@ export class WindTurbineRepository {
       if (!q) return true;
       const instName = instMap.get(t.installationId) ?? '';
       return normalizeForSearch(
-        `${instName} ${t.turbineNumber} ${t.technologist} ${t.model} ${t.plcType} ${t.swVersion} ${t.alarmsVersion} ${t.notes}`
+        `${instName} ${t.turbineNumber} ${t.technologist} ${t.model} ${t.plcType} ${t.swVersion} ${t.alarmsVersion} ${t.faunaTechnologist ?? ''} ${t.notes}`
       ).includes(q);
     });
 
@@ -109,6 +112,7 @@ export class WindTurbineRepository {
   async create(rawInput: CreateWindTurbineInput): Promise<WindTurbine> {
     this.database.assertWritable();
     const validated = createWindTurbineInputSchema.parse(rawInput);
+    await appActionUndoService.captureBeforeAction(`Alta de aerogenerador «${validated.turbineNumber}»`);
 
     let created!: WindTurbine;
     await this.database.transaction(
@@ -138,12 +142,14 @@ export class WindTurbineRepository {
           alarmsVersion: validated.alarmsVersion ?? '',
           avifaunaMode: validated.avifaunaMode ?? 'none',
           hasChiroptera: Boolean(validated.hasChiroptera),
+          faunaTechnologist: validated.faunaTechnologist,
           notes: validated.notes ?? '',
           createdAt: now,
           updatedAt: now,
         };
 
         await this.database.windTurbines.add(created);
+        await syncWindTurbinesToInstallation(this.database, inst.id);
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -161,6 +167,7 @@ export class WindTurbineRepository {
 
   async update(id: string, patch: UpdateWindTurbinePatch): Promise<WindTurbine> {
     this.database.assertWritable();
+    await appActionUndoService.captureBeforeAction('Edición de aerogenerador');
     let updated!: WindTurbine;
 
     await this.database.transaction(
@@ -214,6 +221,10 @@ export class WindTurbineRepository {
             patch.hasChiroptera !== undefined
               ? patch.hasChiroptera
               : existing.hasChiroptera,
+          faunaTechnologist:
+            'faunaTechnologist' in patch
+              ? sanitizeText(patch.faunaTechnologist) || undefined
+              : existing.faunaTechnologist,
           notes:
             patch.notes !== undefined
               ? sanitizeMultilineText(patch.notes)
@@ -222,6 +233,7 @@ export class WindTurbineRepository {
         };
 
         await this.database.windTurbines.put(updated);
+        await syncWindTurbinesToInstallation(this.database, updated.installationId);
         await this.database.changeLogs.add({
           id: generateId(),
           timestamp: now,
@@ -248,6 +260,7 @@ export class WindTurbineRepository {
     if (!existing) {
       throw new Error('No se encontró el aerogenerador base para duplicar.');
     }
+    await appActionUndoService.captureBeforeAction(`Duplicación de aerogeneradores (${safeCount})`);
 
     const match = /^(.*?)(\d+)$/.exec(existing.turbineNumber.trim());
     const prefix = match ? match[1] : `${existing.turbineNumber.trim()} `;
@@ -283,6 +296,7 @@ export class WindTurbineRepository {
           await this.database.windTurbines.add(clone);
           created.push(clone);
         }
+        await syncWindTurbinesToInstallation(this.database, existing.installationId);
 
         await this.database.changeLogs.add({
           id: generateId(),
@@ -324,6 +338,10 @@ export class WindTurbineRepository {
 
         await this.database.windTurbines.bulkDelete(items.map((t) => t.id));
         deleted = items.length;
+        const affectedInstIds = new Set(items.map((t) => t.installationId));
+        for (const instId of affectedInstIds) {
+          await syncWindTurbinesToInstallation(this.database, instId);
+        }
 
         await this.database.changeLogs.add({
           id: generateId(),

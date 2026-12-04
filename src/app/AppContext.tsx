@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { AppSettings, CustomDeviceTypeDefinition, RoleIconMapping, ThemeMode } from '../domain/models/entities';
-import type { InventoryColumnKey } from '../domain/models/catalogs';
+import type {
+  DashboardWidgetId,
+  InstallationColumnKey,
+  InstallationType,
+  InventoryColumnKey,
+} from '../domain/models/catalogs';
 import { db, initializeDatabase } from '../storage/db';
 import { settingsRepository } from '../storage/repositories/settingsRepository';
 
@@ -22,6 +27,12 @@ interface AppContextValue {
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
     customDeviceTypes?: CustomDeviceTypeDefinition[];
+    installationTypeColors?: Partial<Record<InstallationType, string>>;
+    customWindTechnologists?: string[];
+    customFaunaTechnologists?: string[];
+    removedDefaultFaunaTechnologists?: string[];
+    installationColumns?: InstallationColumnKey[];
+    dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
     pdfDefaultTheme?: ThemeMode;
   }) => Promise<void>;
@@ -110,6 +121,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       roleCustomLabels?: Record<string, string>;
       roleTextColors?: Record<string, string>;
       customDeviceTypes?: CustomDeviceTypeDefinition[];
+      installationTypeColors?: Partial<Record<InstallationType, string>>;
+      customWindTechnologists?: string[];
+      customFaunaTechnologists?: string[];
+      removedDefaultFaunaTechnologists?: string[];
+      installationColumns?: InstallationColumnKey[];
+      dashboardWidgets?: DashboardWidgetId[];
       clusterBoxColorHex?: string;
       pdfDefaultTheme?: ThemeMode;
     }) => {

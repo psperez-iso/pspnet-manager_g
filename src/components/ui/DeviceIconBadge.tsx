@@ -26,16 +26,17 @@ import {
   Spline,
   SunMedium,
   Terminal,
-  Unplug,
   Waves,
   Wifi,
   Wrench,
   Zap,
 } from 'lucide-react';
 import {
+  DEFAULT_INSTALLATION_TYPE_COLORS,
   DEFAULT_ROLE_ICON_MAP,
   DEVICE_ROLE_LABELS,
   INSTALLATION_TYPE_CODES,
+  INSTALLATION_TYPE_LABELS,
   type BuiltinIconKey,
   type DeviceRole,
   type InstallationType,
@@ -150,6 +151,53 @@ export function renderIconBySpec(
           <line x1="2" y1="8.5" x2="22" y2="8.5" />
           <path d="M5 19h14" />
           <path d="M8 14v5M16 14v5" />
+        </svg>
+      );
+
+    // Avifauna: silueta limpia de ave en vuelo (estilo Twitter)
+    case 'bird_avifauna':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          className={cls}
+        >
+          <path d="M22.46 6c-.77.35-1.6.58-2.46.69.88-.53 1.56-1.37 1.88-2.38-.83.5-1.75.85-2.72 1.05C18.37 4.5 17.26 4 16 4c-2.35 0-4.27 1.92-4.27 4.29 0 .34.04.67.11.98C8.28 9.09 5.11 7.38 3 4.79c-.37.63-.58 1.37-.58 2.15 0 1.49.75 2.81 1.91 3.56-.71 0-1.37-.2-1.95-.5v.03c0 2.08 1.48 3.82 3.44 4.21a4.22 4.22 0 0 1-1.93.07 4.28 4.28 0 0 0 4 2.98 8.521 8.521 0 0 1-5.33 1.84c-.34 0-.68-.02-1.02-.06C3.44 20.29 5.7 21 8.12 21 16 21 20.33 14.46 20.33 8.79c0-.19 0-.37-.01-.56.84-.6 1.56-1.36 2.14-2.23z" />
+        </svg>
+      );
+
+    // Quirópteros: silueta simétrica de murciélago con alas extendidas (estilo Batman)
+    case 'bat_chiroptera':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          className={cls}
+        >
+          <path d="M12 6.5l-1.3-2.2-.7 2.4c-1.8-.3-3.7-1.2-6-2.7-.8 2.6-.7 5.2.3 7.8 1.6-.8 3.1-.5 4.2.9.9-.7 2-.5 3.5 1.8 1.5-2.3 2.6-2.5 3.5-1.8 1.1-1.4 2.6-1.7 4.2-.9 1-2.6 1.1-5.2.3-7.8-2.3 1.5-4.2 2.4-6 2.7l-.7-2.4L12 6.5z" />
+        </svg>
+      );
+
+    // Subestación Eléctrica (SET): pórtico AT con aisladores + transformador de potencia con símbolo eléctrico
+    case 'substation_set':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cls}
+        >
+          {/* Pórtico superior y aisladores */}
+          <path d="M3 6h18" />
+          <path d="M6 3v3M12 3v3M18 3v3" />
+          <path d="M5 6v14M19 6v14" />
+          {/* Cuba del transformador central */}
+          <rect x="7.5" y="10" width="9" height="10" rx="1.5" />
+          <path d="M12.5 12.2l-2 2.8h2.6l-1.6 2.8" />
+          <path d="M3 20h18" />
         </svg>
       );
 
@@ -340,8 +388,7 @@ export function renderIconBySpec(
       return <Compass className={cls} />;
     case 'hydro_dam':
       return <Waves className={cls} />;
-    case 'substation_set':
-      return <Unplug className={cls} />;
+
     case 'bess_battery':
     case 'ups_power':
       return <BatteryCharging className={cls} />;
@@ -519,14 +566,30 @@ export function getInstallationTypeIconSpec(type: InstallationType): BuiltinIcon
   }
 }
 
+export const WindTurbineIcon: React.FC<{ className?: string }> = ({
+  className = 'h-4 w-4',
+}) => <>{renderIconBySpec('wind_turbine', className)}</>;
+
 export const InstallationTypeBadge: React.FC<{
   type: InstallationType;
+  typeColors?: Partial<Record<InstallationType, string>>;
   showCode?: boolean;
-}> = ({ type, showCode = true }) => {
+}> = ({ type, typeColors, showCode = false }) => {
   const iconSpec = getInstallationTypeIconSpec(type);
   const code = INSTALLATION_TYPE_CODES[type];
+  const colorHex =
+    typeColors?.[type] ?? DEFAULT_INSTALLATION_TYPE_COLORS[type] ?? '#10b981';
+
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+    <span
+      title={INSTALLATION_TYPE_LABELS[type]}
+      style={{
+        backgroundColor: `${colorHex}20`,
+        borderColor: `${colorHex}55`,
+        color: colorHex,
+      }}
+      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border p-2 text-xs font-bold"
+    >
       {renderIconBySpec(iconSpec, 'h-4 w-4')}
       {showCode && <span className="font-mono text-[11px]">{code}</span>}
     </span>

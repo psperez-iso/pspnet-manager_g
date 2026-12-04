@@ -24,6 +24,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import {
+  AlertTriangle,
   AlignCenterHorizontal,
   Box,
   Cable,
@@ -34,6 +35,8 @@ import {
   FileDown,
   FolderTree,
   LayoutGrid,
+  Lock,
+  LockOpen,
   Minimize2,
   MousePointerSquareDashed,
   Network as NetworkIcon,
@@ -47,6 +50,7 @@ import {
   Trash2,
   Undo2,
   Wind,
+  X,
 } from 'lucide-react';
 import { isNonNetworkElementRole } from '../../domain/models/catalogs';
 import type {
@@ -55,6 +59,7 @@ import type {
   Device,
   Diagram,
   DiagramCabinetViewMode,
+  DiagramLayerFlags,
   EdgeLayoutEntry,
   NodeLayoutEntry,
   ThemeMode,
@@ -63,6 +68,8 @@ import {
   chooseDistributedHandlesForEdges,
   computeFallbackNodePosition,
   createUndoRedoState,
+  getSlotRangeForVlanZone,
+  isHandleCompatibleWithVlanSlotRange,
   pushUndoSnapshot,
   resolveRootHostDeviceId,
   stepRedo,
@@ -84,6 +91,9 @@ import { networkRepository } from '../../storage/repositories/networkRepository'
 import { connectionRepository } from '../../storage/repositories/connectionRepository';
 import {
   diagramRepository,
+  getDiagramModeEdgeLayouts,
+  getDiagramModeLayerFlags,
+  getDiagramModeNodeLayouts,
   type DiagramClipboardPayload,
 } from '../../storage/repositories/diagramRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -128,7 +138,10 @@ const EDGE_TYPES = {
 interface DiagramVisualSnapshot {
   nodeLayouts: Record<string, NodeLayoutEntry>;
   nodeLayoutsNoCabinets: Record<string, NodeLayoutEntry>;
+  nodeLayoutsSimple: Record<string, NodeLayoutEntry>;
   edgeLayouts: Record<string, EdgeLayoutEntry>;
+  edgeLayoutsNoCabinets: Record<string, EdgeLayoutEntry>;
+  edgeLayoutsSimple: Record<string, EdgeLayoutEntry>;
   busSegments: BusSegmentVisual[];
 }
 
@@ -138,6 +151,18 @@ function extractChildDeviceIdFromHandle(
   if (!handleId) return undefined;
   const m = /^child-(?:in|out)-(?:left|right)-(.+)$/.exec(handleId);
   return m ? m[1] : undefined;
+}
+
+function extractSnapshot(d: Diagram): DiagramVisualSnapshot {
+  return {
+    nodeLayouts: d.nodeLayouts ?? {},
+    nodeLayoutsNoCabinets: d.nodeLayoutsNoCabinets ?? {},
+    nodeLayoutsSimple: d.nodeLayoutsSimple ?? {},
+    edgeLayouts: d.edgeLayouts ?? {},
+    edgeLayoutsNoCabinets: d.edgeLayoutsNoCabinets ?? {},
+    edgeLayoutsSimple: d.edgeLayoutsSimple ?? {},
+    busSegments: d.busSegments ?? [],
+  };
 }
 
 const AUTO_CLUSTER_THRESHOLD = 4;
@@ -170,6 +195,11 @@ const TopologyCanvasInner: React.FC<{
   const [exportingPdf, setExportingPdf] = useState(false);
   const [pdfChoiceMenuOpen, setPdfChoiceMenuOpen] = useState(false);
 
+  // Control local para cerrar con X el aviso de dispositivos sin configurar en modo bloqueado
+  const [dismissedLockedBannerModes, setDismissedLockedBannerModes] = useState<
+    Partial<Record<DiagramCabinetViewMode, boolean>>
+  >({});
+
   const [searchTerm, setSearchTerm] = useState('');
   const [highlightedDeviceId, setHighlightedDeviceId] = useState<string | null>(
     null
@@ -186,7 +216,6 @@ const TopologyCanvasInner: React.FC<{
   const [confirmClearSuggestedOpen, setConfirmClearSuggestedOpen] =
     useState(false);
 
-  // Eliminación directa de dispositivos desde el esquema en Modo Edición
   const [deviceToDeleteFromDiagram, setDeviceToDeleteFromDiagram] =
     useState<Device | null>(null);
 
@@ -285,6 +314,7 @@ const TopologyCanvasInner: React.FC<{
   useEffect(() => {
     let active = true;
     setEditMode(false);
+    setDismissedLockedBannerModes({});
     void diagramRepository
       .getOrCreatePrimaryDiagram(installationId)
       .then(async (initialD) => {
@@ -300,36 +330,31 @@ const TopologyCanvasInner: React.FC<{
             .equals(installationId)
             .toArray();
           const hasCabs = allInstGrps.some((g) => !g.hidden);
-          const modeToCheck: DiagramCabinetViewMode = hasCabs
-            ? d.viewMode ?? 'with_cabinets'
-            : 'without_cabinets';
-          const mapToCheck =
-            modeToCheck === 'without_cabinets'
-              ? d.nodeLayoutsNoCabinets ?? {}
-              : d.nodeLayouts;
-          const rootVisible = allInstDevs.filter(
-            (dv) => !dv.isHidden && !dv.parentDeviceId && !dv.clusterParentId
-          );
-          if (
-            rootVisible.length > 0 &&
-            rootVisible.some((dv) => !mapToCheck[dv.id])
-          ) {
-            d = await diagramRepository.runAutoLayout(d.id, {
-              viewMode: modeToCheck,
-              preserveManualHandles: true,
-            });
+          let modeToCheck: DiagramCabinetViewMode = d.viewMode ?? 'with_cabinets';
+          if (modeToCheck === 'with_cabinets' && !hasCabs) {
+            modeToCheck = 'without_cabinets';
+          }
+          const isModeLocked = Boolean(d.lockedModes?.[modeToCheck]);
+
+          if (!isModeLocked) {
+            const mapToCheck = getDiagramModeNodeLayouts(d, modeToCheck);
+            const rootVisible = allInstDevs.filter(
+              (dv) => !dv.isHidden && !dv.parentDeviceId && !dv.clusterParentId
+            );
+            if (
+              rootVisible.length > 0 &&
+              rootVisible.some((dv) => !mapToCheck[dv.id])
+            ) {
+              d = await diagramRepository.runAutoLayout(d.id, {
+                viewMode: modeToCheck,
+                preserveManualHandles: true,
+              });
+            }
           }
         }
         if (!active) return;
         setDiagram(d);
-        setUndoState(
-          createUndoRedoState({
-            nodeLayouts: d.nodeLayouts,
-            nodeLayoutsNoCabinets: d.nodeLayoutsNoCabinets ?? {},
-            edgeLayouts: d.edgeLayouts,
-            busSegments: d.busSegments,
-          })
-        );
+        setUndoState(createUndoRedoState(extractSnapshot(d)));
         void reactFlow.setViewport(d.viewport, { duration: 0 });
       });
     return () => {
@@ -343,16 +368,14 @@ const TopologyCanvasInner: React.FC<{
         ...liveDiagram,
         viewMode: liveDiagram.viewMode ?? 'with_cabinets',
         autoAdjustRouting: liveDiagram.autoAdjustRouting ?? true,
+        nodeLayouts: liveDiagram.nodeLayouts ?? {},
         nodeLayoutsNoCabinets: liveDiagram.nodeLayoutsNoCabinets ?? {},
-        layerFlags: {
-          ...liveDiagram.layerFlags,
-          simpleMode: liveDiagram.layerFlags.simpleMode ?? false,
-          showDeviceNames: liveDiagram.layerFlags.showDeviceNames ?? true,
-          showDeviceIps: liveDiagram.layerFlags.showDeviceIps ?? true,
-          showLineLabels: liveDiagram.layerFlags.showLineLabels ?? true,
-          showUnconnectedDevices:
-            liveDiagram.layerFlags.showUnconnectedDevices ?? true,
-        },
+        nodeLayoutsSimple: liveDiagram.nodeLayoutsSimple ?? {},
+        edgeLayouts: liveDiagram.edgeLayouts ?? {},
+        edgeLayoutsNoCabinets: liveDiagram.edgeLayoutsNoCabinets ?? {},
+        edgeLayoutsSimple: liveDiagram.edgeLayoutsSimple ?? {},
+        lockedModes: liveDiagram.lockedModes ?? {},
+        unconfiguredInLockedModes: liveDiagram.unconfiguredInLockedModes ?? {},
       });
     }
   }, [liveDiagram]);
@@ -362,64 +385,92 @@ const TopologyCanvasInner: React.FC<{
     [groups]
   );
 
-  const activeViewMode: DiagramCabinetViewMode = hasCabinetsAvailable
-    ? diagram?.viewMode ?? 'with_cabinets'
-    : 'without_cabinets';
+  // 3 modos 100% independientes: 'with_cabinets', 'without_cabinets', 'simple'
+  const rawSavedMode: DiagramCabinetViewMode =
+    diagram?.viewMode ?? 'with_cabinets';
+  const activeViewMode: DiagramCabinetViewMode =
+    rawSavedMode === 'with_cabinets' && !hasCabinetsAvailable
+      ? 'without_cabinets'
+      : rawSavedMode;
+
+  const activeModeFlags: DiagramLayerFlags = useMemo(
+    () =>
+      diagram
+        ? getDiagramModeLayerFlags(diagram, activeViewMode)
+        : {
+            showDeviceNames: true,
+            showDeviceIps: true,
+            showLineLabels: true,
+            showVlans: true,
+            showInterfaces: true,
+            showSuggestedLinks: true,
+            showNatIps: true,
+            showUnconnectedDevices: true,
+          },
+    [activeViewMode, diagram]
+  );
+
+  const isCurrentModeLocked = Boolean(diagram?.lockedModes?.[activeViewMode]);
+  const lockedUnconfiguredIdsForMode = useMemo(() => {
+    if (!isCurrentModeLocked || !diagram) return [];
+    const rawIds = diagram.unconfiguredInLockedModes?.[activeViewMode] ?? [];
+    const existingIds = new Set(
+      devices.filter((d) => !d.isHidden).map((d) => d.id)
+    );
+    return rawIds.filter((id) => existingIds.has(id));
+  }, [activeViewMode, devices, diagram, isCurrentModeLocked]);
 
   const autoAdjustEnabled = diagram?.autoAdjustRouting ?? true;
-  const isSimpleMode = diagram?.layerFlags.simpleMode ?? false;
-  const showDeviceNames = diagram?.layerFlags.showDeviceNames ?? true;
-  const showDeviceIps = diagram?.layerFlags.showDeviceIps ?? true;
-  const showLineLabels = diagram?.layerFlags.showLineLabels ?? true;
+  const showDeviceNames = activeModeFlags.showDeviceNames ?? true;
+  const showDeviceIps = activeModeFlags.showDeviceIps ?? true;
+  const showLineLabels = activeModeFlags.showLineLabels ?? true;
   const showUnconnectedDevices =
-    diagram?.layerFlags.showUnconnectedDevices ?? true;
-  const canEdit = editMode && !readOnly;
+    activeModeFlags.showUnconnectedDevices ?? true;
 
-  // Cada vez que el usuario activa/desactiva un check de capas o el modo Simple, auto-ajustar y reordenar limpiamente!
-  const handleToggleLayerWithAutoAdjust = async (
-    patch: Partial<Diagram['layerFlags']>,
-    switchMode?: DiagramCabinetViewMode
+  // Si el modo actual está bloqueado por validación, NO se permite mover nodos ni líneas (pero sí entrar a Edición para desbloquearlo o crear un equipo que irá abajo)
+  const canEdit = editMode && !readOnly;
+  const canMoveTopology = canEdit && !isCurrentModeLocked;
+
+  // Cada check actualiza ÚNICAMENTE el modo actual (`activeViewMode`), sin cambiar jamás a otro modo ni alterar los otros 2!
+  const handleToggleLayerInCurrentMode = async (
+    patch: Partial<DiagramLayerFlags>
   ) => {
     if (!diagram) return;
-    await diagramRepository.updateLayerFlags(diagram.id, patch);
-    const targetMode = switchMode ?? activeViewMode;
-    if (switchMode && switchMode !== activeViewMode) {
-      await diagramRepository.setViewMode(diagram.id, switchMode);
-    }
-    if (!readOnly && devices.length > 0) {
+    await diagramRepository.updateLayerFlags(diagram.id, patch, activeViewMode);
+    if (!readOnly && !isCurrentModeLocked && devices.length > 0) {
       await diagramRepository.runAutoLayout(diagram.id, {
-        viewMode: targetMode,
+        viewMode: activeViewMode,
         preserveManualHandles: true,
       });
       setTimeout(() => {
-        void reactFlow.fitView({ padding: 0.12, duration: 280 });
+        void reactFlow.fitView({ padding: 0.12, duration: 260 });
       }, 60);
     }
   };
 
-  // Botón directo de vista «Simple»: solo iconos y líneas de unión, sin nombres, sin IPs ni textos en líneas
-  const handleToggleSimpleMode = async () => {
-    if (!diagram) return;
-    const nextSimple = !isSimpleMode;
-    if (nextSimple) {
-      await handleToggleLayerWithAutoAdjust({
-        simpleMode: true,
-        showDeviceNames: false,
-        showDeviceIps: false,
-        showLineLabels: false,
-        showInterfaces: false,
-      });
-      setFeedback('Esquema Simple activado (solo iconos y líneas de unión).');
-    } else {
-      await handleToggleLayerWithAutoAdjust({
-        simpleMode: false,
-        showDeviceNames: true,
-        showDeviceIps: true,
-        showLineLabels: true,
-        showInterfaces: true,
-      });
-      setFeedback('Vista detallada restaurada y auto-ajustada.');
-    }
+  const handleToggleModeValidationLock = async () => {
+    if (!diagram || readOnly) return;
+    const nextLocked = !isCurrentModeLocked;
+    await diagramRepository.setModeValidationLock(
+      diagram.id,
+      activeViewMode,
+      nextLocked
+    );
+    setDismissedLockedBannerModes((prev) => ({
+      ...prev,
+      [activeViewMode]: false,
+    }));
+    setFeedback(
+      nextLocked
+        ? `Modo «${
+            activeViewMode === 'simple'
+              ? 'Simple'
+              : activeViewMode === 'without_cabinets'
+                ? 'Sin armarios'
+                : 'Con armarios'
+          }» validado y bloqueado frente a movimientos.`
+        : 'Validación retirada en este modo: ya puedes volver a mover y configurar elementos.'
+    );
   };
 
   const handleNodesChange = useCallback(
@@ -469,24 +520,17 @@ const TopologyCanvasInner: React.FC<{
       width: number,
       height: number
     ) => {
-      if (!canEdit || !diagram) return;
+      if (!canMoveTopology || !diagram) return;
       const updated = await diagramRepository.updateNodePositions(
         diagram.id,
         [{ entityId, entityKind, width, height, manualSize: true }],
         activeViewMode
       );
       setUndoState((prev) =>
-        prev
-          ? pushUndoSnapshot(prev, {
-              nodeLayouts: updated.nodeLayouts,
-              nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
-              edgeLayouts: updated.edgeLayouts,
-              busSegments: updated.busSegments,
-            })
-          : null
+        prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
       );
     },
-    [activeViewMode, canEdit, diagram]
+    [activeViewMode, canMoveTopology, diagram]
   );
 
   const handleOpenEditDeviceById = useCallback(
@@ -512,63 +556,56 @@ const TopologyCanvasInner: React.FC<{
 
   const handleRequestDeleteDeviceFromDiagram = useCallback(
     (devId: string) => {
-      if (!canEdit) return;
+      if (!canMoveTopology) return;
       const found = devices.find((d) => d.id === devId);
       if (found) {
         setDeviceToDeleteFromDiagram(found);
       }
     },
-    [canEdit, devices]
+    [canMoveTopology, devices]
   );
 
   const handleHideDevice = useCallback(
     async (devId: string) => {
-      if (!canEdit) return;
+      if (!canMoveTopology) return;
       await deviceRepository.setHidden(devId, true);
       setFeedback('Dispositivo ocultado.');
     },
-    [canEdit]
+    [canMoveTopology]
   );
 
   const handleToggleCollapseGroup = useCallback(
     async (grpId: string) => {
       const grp = groups.find((g) => g.id === grpId);
-      if (!grp || readOnly) return;
+      if (!grp || readOnly || isCurrentModeLocked) return;
       await groupRepository.update(grpId, { collapsed: !grp.collapsed });
     },
-    [groups, readOnly]
+    [groups, isCurrentModeLocked, readOnly]
   );
 
   const handleHideGroup = useCallback(
     async (grpId: string) => {
-      if (!canEdit) return;
+      if (!canMoveTopology) return;
       await groupRepository.update(grpId, { hidden: true });
       setFeedback('Armario ocultado sin eliminar sus dispositivos.');
     },
-    [canEdit]
+    [canMoveTopology]
   );
 
   const handleDeleteBus = useCallback(
     async (busId: string) => {
-      if (!canEdit || !diagram) return;
+      if (!canMoveTopology || !diagram) return;
       const next = await diagramRepository.removeBusSegment(diagram.id, busId);
       setUndoState((prev) =>
-        prev
-          ? pushUndoSnapshot(prev, {
-              nodeLayouts: next.nodeLayouts,
-              nodeLayoutsNoCabinets: next.nodeLayoutsNoCabinets ?? {},
-              edgeLayouts: next.edgeLayouts,
-              busSegments: next.busSegments,
-            })
-          : null
+        prev ? pushUndoSnapshot(prev, extractSnapshot(next)) : null
       );
     },
-    [canEdit, diagram]
+    [canMoveTopology, diagram]
   );
 
   const handleSelectConnection = useCallback(
     (connId: string) => {
-      if (!editMode) return;
+      if (!canMoveTopology) return;
       const found = connections.find((c) => c.id === connId);
       if (found) {
         setEditingConnection(found);
@@ -576,17 +613,114 @@ const TopologyCanvasInner: React.FC<{
         setConnectionModalOpen(true);
       }
     },
-    [connections, editMode]
+    [canMoveTopology, connections]
   );
 
   const handleConfirmSuggested = useCallback(
     async (connId: string) => {
-      if (readOnly) return;
+      if (readOnly || isCurrentModeLocked) return;
       await connectionRepository.confirmSuggestedConnection(connId);
       setFeedback('Enlace sugerido confirmado manualmente.');
     },
-    [readOnly]
+    [isCurrentModeLocked, readOnly]
   );
+
+  // Calcular subredes y zonas Multi-VLAN de Switches en un `useMemo` reutilizable también en `handleReconnectEdge`!
+  const multiVlanContext = useMemo(() => {
+    const rules = appSettings?.subnetColorRules ?? [];
+    const netMap = new Map(networks.map((n) => [n.id, n]));
+    const visibleDevs = devices.filter((d) => !d.isHidden);
+    const visDevMap = new Map(visibleDevs.map((d) => [d.id, d]));
+
+    const subnetsByDevice = new Map<
+      string,
+      Array<{
+        subnetKey: string;
+        vlanTitle: string;
+        ipDisplay: string;
+        colorHex: string;
+      }>
+    >();
+
+    for (const ip of ipAddresses) {
+      const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
+      const colorHex = assocNet
+        ? resolveNetworkColor(assocNet.cidr, rules, assocNet.colorOverride)
+        : resolveNetworkColor(ip.address, rules);
+      const ipInt = parseIpv4ToInt(ip.address);
+      const calcCidr =
+        assocNet?.cidr ??
+        (ipInt !== null
+          ? computeNetworkFromIpAndPrefix(ipInt, ip.prefixLength).canonicalCidr
+          : ip.address);
+      const vlanNum = ip.vlanId ?? assocNet?.vlanId;
+      const vlanTitle = assocNet
+        ? `${vlanNum ? `VLAN ${vlanNum} ` : ''}${assocNet.name} (${assocNet.cidr})`
+        : `${vlanNum ? `VLAN ${vlanNum} · ` : ''}${calcCidr}`;
+
+      const subList = subnetsByDevice.get(ip.deviceId) ?? [];
+      if (!subList.some((s) => s.subnetKey === calcCidr)) {
+        subList.push({
+          subnetKey: calcCidr,
+          vlanTitle,
+          ipDisplay: `${ip.address}/${ip.prefixLength}`,
+          colorHex,
+        });
+        subnetsByDevice.set(ip.deviceId, subList);
+      }
+    }
+
+    const switchZonesMap = new Map<
+      string,
+      Array<SwitchVlanZoneVisual & { slotRange: [number, number] }>
+    >();
+
+    for (const dev of visibleDevs) {
+      if (dev.role !== 'switch') continue;
+      const subs = subnetsByDevice.get(dev.id) ?? [];
+      if (subs.length >= 2) {
+        const nZones = Math.min(3, subs.length);
+        const zones = subs.slice(0, nZones).map((s, idx) => ({
+          zoneKey: s.subnetKey,
+          vlanTitle: s.vlanTitle,
+          switchIpDisplay: s.ipDisplay,
+          colorHex: s.colorHex,
+          slotRange: getSlotRangeForVlanZone(idx, nZones),
+        }));
+        switchZonesMap.set(dev.id, zones);
+      }
+    }
+
+    const matchDeviceToSwitchZone = (
+      switchId: string,
+      peerDeviceId: string
+    ):
+      | { slotRange: [number, number]; colorHex: string; vlanTitle: string }
+      | undefined => {
+      const zones = switchZonesMap.get(switchId);
+      if (!zones || zones.length < 2) return undefined;
+      const peerRootId = resolveRootHostDeviceId(peerDeviceId, visDevMap);
+      const peerSubs = [
+        ...(subnetsByDevice.get(peerDeviceId) ?? []),
+        ...(peerRootId !== peerDeviceId
+          ? subnetsByDevice.get(peerRootId) ?? []
+          : []),
+      ];
+      for (const ps of peerSubs) {
+        const found = zones.find((z) => z.zoneKey === ps.subnetKey);
+        if (found) {
+          return {
+            slotRange: found.slotRange,
+            colorHex: found.colorHex,
+            vlanTitle: found.vlanTitle,
+          };
+        }
+      }
+      return undefined;
+    };
+
+    return { subnetsByDevice, switchZonesMap, matchDeviceToSwitchZone };
+  }, [appSettings?.subnetColorRules, devices, ipAddresses, networks]);
 
   const autoClusterInfo = useMemo(() => {
     const visibleDevs = devices.filter((d) => !d.isHidden);
@@ -601,8 +735,15 @@ const TopologyCanvasInner: React.FC<{
       }
     }
 
+    const lockedSet = new Set(lockedUnconfiguredIdsForMode);
     const connsByDev = new Map<string, Connection[]>();
     for (const c of connections) {
+      if (
+        lockedSet.has(c.sourceDeviceId) ||
+        lockedSet.has(c.targetDeviceId)
+      ) {
+        continue;
+      }
       const l1 = connsByDev.get(c.sourceDeviceId) ?? [];
       l1.push(c);
       connsByDev.set(c.sourceDeviceId, l1);
@@ -618,6 +759,7 @@ const TopologyCanvasInner: React.FC<{
 
     for (const d of visibleDevs) {
       if (
+        lockedSet.has(d.id) ||
         d.parentDeviceId ||
         d.clusterParentId ||
         d.role === 'switch' ||
@@ -666,7 +808,7 @@ const TopologyCanvasInner: React.FC<{
       autoRepresentativeMap,
       suppressedAutoMemberIds,
     };
-  }, [connections, devices]);
+  }, [connections, devices, lockedUnconfiguredIdsForMode]);
 
   const handleOpenClusterDetailById = useCallback(
     (deviceId: string) => {
@@ -693,14 +835,16 @@ const TopologyCanvasInner: React.FC<{
     ]
   );
 
-  // Construcción del grafo (incluyendo Switch Multi-VLAN bicolor/multicolor y líneas limpias en combinados)
+  // Construcción del grafo sincronizado por modo independiente
   useEffect(() => {
     if (!diagram) return;
 
-    const activeLayoutMap =
-      activeViewMode === 'without_cabinets'
-        ? diagram.nodeLayoutsNoCabinets ?? {}
-        : diagram.nodeLayouts;
+    const activeLayoutMap = getDiagramModeNodeLayouts(diagram, activeViewMode);
+    const activeEdgeLayoutMap = getDiagramModeEdgeLayouts(
+      diagram,
+      activeViewMode
+    );
+    const lockedUnconfSet = new Set(lockedUnconfiguredIdsForMode);
 
     const rules = appSettings?.subnetColorRules ?? [];
     const roleIcons = appSettings?.roleDefaultIcons;
@@ -712,6 +856,7 @@ const TopologyCanvasInner: React.FC<{
     const netMap = new Map(networks.map((n) => [n.id, n]));
     const ifaceMap = new Map(interfaces.map((i) => [i.id, i]));
 
+    // Sólo mostrar recuadros de armarios en el modo `with_cabinets`
     const visibleGroups =
       activeViewMode === 'with_cabinets'
         ? groups.filter((g) => !g.hidden)
@@ -733,6 +878,7 @@ const TopologyCanvasInner: React.FC<{
     const childrenByRootId = new Map<string, Device[]>();
     for (const dev of visibleDevices) {
       if (dev.clusterParentId) continue;
+      if (lockedUnconfSet.has(dev.id)) continue;
       const rootId = resolveRootHostDeviceId(dev.id, visibleDevMap);
       if (rootId !== dev.id) {
         const list = childrenByRootId.get(rootId) ?? [];
@@ -744,12 +890,14 @@ const TopologyCanvasInner: React.FC<{
     const rootDegreeMap = new Map<string, number>();
     for (const conn of connections) {
       if (
-        !diagram.layerFlags.showSuggestedLinks &&
+        !activeModeFlags.showSuggestedLinks &&
         conn.validationState === 'suggested'
       ) {
         continue;
       }
       if (
+        lockedUnconfSet.has(conn.sourceDeviceId) ||
+        lockedUnconfSet.has(conn.targetDeviceId) ||
         autoClusterInfo.suppressedAutoMemberIds.has(conn.sourceDeviceId) ||
         autoClusterInfo.suppressedAutoMemberIds.has(conn.targetDeviceId)
       ) {
@@ -757,7 +905,9 @@ const TopologyCanvasInner: React.FC<{
       }
       const sRoot = resolveRootHostDeviceId(conn.sourceDeviceId, visibleDevMap);
       const tRoot = resolveRootHostDeviceId(conn.targetDeviceId, visibleDevMap);
-      if (sRoot === tRoot) continue;
+      if (sRoot === tRoot || lockedUnconfSet.has(sRoot) || lockedUnconfSet.has(tRoot)) {
+        continue;
+      }
       rootDegreeMap.set(sRoot, (rootDegreeMap.get(sRoot) ?? 0) + 1);
       rootDegreeMap.set(tRoot, (rootDegreeMap.get(tRoot) ?? 0) + 1);
     }
@@ -768,7 +918,7 @@ const TopologyCanvasInner: React.FC<{
       const k = normalizeForSearch(dev.name);
       nameFreq.set(k, (nameFreq.get(k) ?? 0) + 1);
       const isRoot = resolveRootHostDeviceId(dev.id, visibleDevMap) === dev.id;
-      if (dev.groupId && isRoot) {
+      if (dev.groupId && isRoot && !lockedUnconfSet.has(dev.id)) {
         memberCountByGroup.set(
           dev.groupId,
           (memberCountByGroup.get(dev.groupId) ?? 0) + 1
@@ -790,18 +940,7 @@ const TopologyCanvasInner: React.FC<{
       ifacesByDevice.set(iface.deviceId, list);
     }
 
-    // Indexar IPs y subredes CIDR por dispositivo para calcular zonas multi-VLAN en Switches!
     const ipsByDevice = new Map<string, DeviceNodeData['ipLines']>();
-    const subnetsByDevice = new Map<
-      string,
-      Array<{
-        subnetKey: string;
-        vlanTitle: string;
-        ipDisplay: string;
-        colorHex: string;
-      }>
-    >();
-
     for (const ip of ipAddresses) {
       const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
       const colorHex = assocNet
@@ -819,58 +958,6 @@ const TopologyCanvasInner: React.FC<{
         vlanId: ip.vlanId ?? assocNet?.vlanId,
       });
       ipsByDevice.set(ip.deviceId, list);
-
-      const ipInt = parseIpv4ToInt(ip.address);
-      const calcCidr =
-        assocNet?.cidr ??
-        (ipInt !== null
-          ? computeNetworkFromIpAndPrefix(ipInt, ip.prefixLength).canonicalCidr
-          : ip.address);
-      const vlanNum = ip.vlanId ?? assocNet?.vlanId;
-      const vlanTitle = assocNet
-        ? `${vlanNum ? `VLAN ${vlanNum} ` : ''}${assocNet.name} (${assocNet.cidr})`
-        : `${vlanNum ? `VLAN ${vlanNum} · ` : ''}${calcCidr}`;
-
-      const subList = subnetsByDevice.get(ip.deviceId) ?? [];
-      if (!subList.some((s) => s.subnetKey === calcCidr)) {
-        subList.push({
-          subnetKey: calcCidr,
-          vlanTitle,
-          ipDisplay: `${ip.address}/${ip.prefixLength}`,
-          colorHex,
-        });
-        subnetsByDevice.set(ip.deviceId, subList);
-      }
-    }
-
-    // Construir zonas Multi-VLAN para Switches que tengan 2 o más subredes/VLANs distintas!
-    const switchZonesMap = new Map<
-      string,
-      Array<SwitchVlanZoneVisual & { slotRange: [number, number] }>
-    >();
-
-    for (const dev of visibleDevices) {
-      if (dev.role !== 'switch') continue;
-      const subs = subnetsByDevice.get(dev.id) ?? [];
-      if (subs.length >= 2) {
-        const nZones = Math.min(3, subs.length);
-        const zones = subs.slice(0, nZones).map((s, idx) => {
-          let slotRange: [number, number] = [0, 6];
-          if (nZones === 2) {
-            slotRange = idx === 0 ? [0, 3] : [4, 6];
-          } else if (nZones === 3) {
-            slotRange = idx === 0 ? [0, 1] : idx === 1 ? [2, 4] : [5, 6];
-          }
-          return {
-            zoneKey: s.subnetKey,
-            vlanTitle: s.vlanTitle,
-            switchIpDisplay: s.ipDisplay,
-            colorHex: s.colorHex,
-            slotRange,
-          };
-        });
-        switchZonesMap.set(dev.id, zones);
-      }
     }
 
     const builtNodes: Node[] = [];
@@ -880,20 +967,20 @@ const TopologyCanvasInner: React.FC<{
     >();
     const allObstacleBoxes: ObstacleBox[] = [];
 
-    // 1. Armarios
+    // 1. Armarios (sólo en modo Con armarios)
     visibleGroups.forEach((grp, gIdx) => {
       const saved = activeLayoutMap[grp.id];
       const x = saved?.x ?? 80 + (gIdx % 3) * 580;
       const y = saved?.y ?? 90 + Math.floor(gIdx / 3) * 380;
-      const width = grp.collapsed ? 280 : saved?.width ?? 480;
-      const height = grp.collapsed ? 82 : saved?.height ?? 310;
+      const width = grp.collapsed ? 280 : saved?.width ?? 440;
+      const height = grp.collapsed ? 82 : saved?.height ?? 290;
 
       const groupData: GroupNodeData = {
         groupId: grp.id,
         name: grp.name,
         groupType: grp.type,
         collapsed: grp.collapsed,
-        editMode: canEdit,
+        editMode: canMoveTopology,
         memberCount: memberCountByGroup.get(grp.id) ?? 0,
         onToggleCollapse: handleToggleCollapseGroup,
         onHideGroup: handleHideGroup,
@@ -905,7 +992,7 @@ const TopologyCanvasInner: React.FC<{
         type: 'groupNode',
         position: { x, y },
         style: { width, height },
-        draggable: canEdit,
+        draggable: canMoveTopology,
         zIndex: -1,
         data: groupData,
       });
@@ -920,14 +1007,14 @@ const TopologyCanvasInner: React.FC<{
     });
 
     // 2. Barras VLAN
-    if (diagram.layerFlags.showVlans) {
+    if (activeModeFlags.showVlans) {
       for (const bus of diagram.busSegments) {
         const busData: VlanBusNodeData = {
           busId: bus.id,
           label: bus.label,
           color: bus.color,
           width: bus.width,
-          editMode: canEdit,
+          editMode: canMoveTopology,
           onDeleteBus: handleDeleteBus,
           onResizeEnd: handleNodeResizeEnd,
         };
@@ -936,7 +1023,7 @@ const TopologyCanvasInner: React.FC<{
           type: 'vlanBusNode',
           position: { x: bus.x, y: bus.y },
           style: { width: bus.width, height: 44 },
-          draggable: canEdit,
+          draggable: canMoveTopology,
           zIndex: 0,
           data: busData,
         });
@@ -948,19 +1035,26 @@ const TopologyCanvasInner: React.FC<{
     const groupMemberCounter = new Map<string, number>();
 
     for (const dev of visibleDevices) {
-      const rootHostId = resolveRootHostDeviceId(dev.id, visibleDevMap);
+      const isLockedNew = lockedUnconfSet.has(dev.id);
+      const rootHostId = isLockedNew
+        ? dev.id
+        : resolveRootHostDeviceId(dev.id, visibleDevMap);
       if (rootHostId !== dev.id) continue;
-      if (dev.groupId && hiddenGroupIds.has(dev.groupId)) continue;
-      if (dev.groupId && collapsedGroupIds.has(dev.groupId)) continue;
+
+      if (!isLockedNew) {
+        if (dev.groupId && hiddenGroupIds.has(dev.groupId)) continue;
+        if (dev.groupId && collapsedGroupIds.has(dev.groupId)) continue;
+      }
       if (activeLayoutMap[dev.id]?.hidden) continue;
 
       const deg = rootDegreeMap.get(dev.id) ?? 0;
-      if (!showUnconnectedDevices && deg === 0) continue;
+      if (!isLockedNew && !showUnconnectedDevices && deg === 0) continue;
 
       const saved = activeLayoutMap[dev.id];
       if (saved) {
         tempPositions.set(dev.id, { x: saved.x, y: saved.y });
       } else if (
+        !isLockedNew &&
         activeViewMode === 'with_cabinets' &&
         dev.groupId &&
         activeLayoutMap[dev.groupId]
@@ -972,7 +1066,7 @@ const TopologyCanvasInner: React.FC<{
           computeFallbackNodePosition(idxInGrp, activeLayoutMap[dev.groupId])
         );
       } else {
-        if (deg === 0) {
+        if (deg === 0 || isLockedNew) {
           tempPositions.set(dev.id, {
             x: 220 + (ungroupedCounter % 5) * 285,
             y: 790 + Math.floor(ungroupedCounter / 5) * 165,
@@ -991,8 +1085,14 @@ const TopologyCanvasInner: React.FC<{
 
     for (const conn of connections) {
       if (
-        !diagram.layerFlags.showSuggestedLinks &&
+        !activeModeFlags.showSuggestedLinks &&
         conn.validationState === 'suggested'
+      ) {
+        continue;
+      }
+      if (
+        lockedUnconfSet.has(conn.sourceDeviceId) ||
+        lockedUnconfSet.has(conn.targetDeviceId)
       ) {
         continue;
       }
@@ -1034,9 +1134,10 @@ const TopologyCanvasInner: React.FC<{
 
       const saved = activeLayoutMap[dev.id];
       const deg = rootDegreeMap.get(dev.id) ?? 0;
-      const swZones = switchZonesMap.get(dev.id);
+      const swZones = multiVlanContext.switchZonesMap.get(dev.id);
       const isSwitchBus =
-        dev.role === 'switch' && (deg >= 2 || Boolean(swZones && swZones.length >= 2));
+        dev.role === 'switch' &&
+        (deg >= 2 || Boolean(swZones && swZones.length >= 2));
       const childrenList = childrenByRootId.get(dev.id) ?? [];
 
       const manualClusterList =
@@ -1050,13 +1151,15 @@ const TopologyCanvasInner: React.FC<{
           ? manualClusterList.length
           : autoClusterList.length;
 
-      const defaultSwW = swZones && swZones.length >= 2 ? 560 : 480;
-      const estWidth = pureIconOnly && !isSwitchBus
-        ? 64
-        : saved?.width ?? (isSwitchBus ? defaultSwW : 245);
-      const estHeight = pureIconOnly && !isSwitchBus
-        ? 64
-        : saved?.height ?? (isSwitchBus ? 88 : 144 + childrenList.length * 74);
+      const defaultSwW = swZones && swZones.length >= 2 ? 620 : 480;
+      const estWidth =
+        pureIconOnly && !isSwitchBus
+          ? 64
+          : saved?.width ?? (isSwitchBus ? defaultSwW : 245);
+      const estHeight =
+        pureIconOnly && !isSwitchBus
+          ? 64
+          : saved?.height ?? (isSwitchBus ? 88 : 138 + childrenList.length * 72);
 
       rootNodePositions.set(dev.id, {
         x: position.x,
@@ -1135,8 +1238,8 @@ const TopologyCanvasInner: React.FC<{
         switchVlanZones: swZones,
         isClusterBox,
         clusteredCount,
-        customWidth: saved?.width,
-        editMode: canEdit,
+        customWidth: estWidth,
+        editMode: canMoveTopology,
         showDeviceNames,
         showDeviceIps,
         showTechnicalIds,
@@ -1144,9 +1247,9 @@ const TopologyCanvasInner: React.FC<{
         ipLines: ipsByDevice.get(dev.id) ?? [],
         portHandles: ifacesByDevice.get(dev.id) ?? [],
         embeddedChildren,
-        showInterfaces: diagram.layerFlags.showInterfaces,
-        showVlans: diagram.layerFlags.showVlans,
-        showNatIps: diagram.layerFlags.showNatIps,
+        showInterfaces: activeModeFlags.showInterfaces,
+        showVlans: activeModeFlags.showVlans,
+        showNatIps: activeModeFlags.showNatIps,
         highlighted: highlightedDeviceId === dev.id,
         onSelectEdit: handleOpenEditDeviceById,
         onSelectIps: handleOpenIpsById,
@@ -1161,14 +1264,17 @@ const TopologyCanvasInner: React.FC<{
         id: dev.id,
         type: 'deviceNode',
         position,
-        style: isSwitchBus && saved?.width ? { width: saved.width } : undefined,
-        draggable: canEdit,
+        // Fijar siempre width (y height si es manual) en el wrapper de ReactFlow del Switch Barra para poder estirarlo libremente a lo ANCHO y a lo alto!
+        style: isSwitchBus
+          ? { width: estWidth, height: saved?.height ?? 88 }
+          : undefined,
+        draggable: canMoveTopology,
         zIndex: 2,
         data: devData,
       });
     }
 
-    // 4. Construir aristas (con asociación automática a la zona VLAN del Switch y LÍNEA LIMPIA sin "6 eq." en elementos combinados!)
+    // 4. Construir aristas (omitiendo dispositivos sin configurar de un modo bloqueado y forzando siempre la zona VLAN propia!)
     interface RawEdgeSpec {
       conn: Connection;
       sourceRootId: string;
@@ -1184,38 +1290,16 @@ const TopologyCanvasInner: React.FC<{
     const rawSpecs: RawEdgeSpec[] = [];
     const seenRootPairsForClusters = new Set<string>();
 
-    // Helper para averiguar a qué zona VLAN de un Switch multi-VLAN pertenece un dispositivo conectado
-    const matchDeviceToSwitchZone = (
-      switchId: string,
-      peerDeviceId: string,
-      peerRootId: string
-    ): { slotRange: [number, number]; colorHex: string } | undefined => {
-      const zones = switchZonesMap.get(switchId);
-      if (!zones || zones.length < 2) return undefined;
-
-      const peerSubs = [
-        ...(subnetsByDevice.get(peerDeviceId) ?? []),
-        ...(peerRootId !== peerDeviceId
-          ? subnetsByDevice.get(peerRootId) ?? []
-          : []),
-      ];
-      for (const ps of peerSubs) {
-        const found = zones.find((z) => z.zoneKey === ps.subnetKey);
-        if (found) {
-          return { slotRange: found.slotRange, colorHex: found.colorHex };
-        }
-      }
-      return undefined;
-    };
-
     for (const conn of connections) {
       if (
-        !diagram.layerFlags.showSuggestedLinks &&
+        !activeModeFlags.showSuggestedLinks &&
         conn.validationState === 'suggested'
       ) {
         continue;
       }
       if (
+        lockedUnconfSet.has(conn.sourceDeviceId) ||
+        lockedUnconfSet.has(conn.targetDeviceId) ||
         autoClusterInfo.suppressedAutoMemberIds.has(conn.sourceDeviceId) ||
         autoClusterInfo.suppressedAutoMemberIds.has(conn.targetDeviceId)
       ) {
@@ -1231,7 +1315,13 @@ const TopologyCanvasInner: React.FC<{
         visibleDevMap
       );
 
-      if (sourceRootId === targetRootId) continue;
+      if (
+        sourceRootId === targetRootId ||
+        lockedUnconfSet.has(sourceRootId) ||
+        lockedUnconfSet.has(targetRootId)
+      ) {
+        continue;
+      }
       if (
         !visibleRootDeviceIds.has(sourceRootId) ||
         !visibleRootDeviceIds.has(targetRootId)
@@ -1256,7 +1346,7 @@ const TopologyCanvasInner: React.FC<{
         seenRootPairsForClusters.add(pk);
       }
 
-      const savedEdgeLayout = diagram.edgeLayouts[conn.id];
+      const savedEdgeLayout = activeEdgeLayoutMap[conn.id];
       const srcBox = rootNodePositions.get(sourceRootId);
       const tgtBox = rootNodePositions.get(targetRootId);
 
@@ -1272,16 +1362,13 @@ const TopologyCanvasInner: React.FC<{
         childTargetHandle = `child-in-${peerRight ? 'right' : 'left'}-${conn.targetDeviceId}`;
       }
 
-      // Asociación automática al tramo de color VLAN del Switch cuando el Switch tiene múltiples VLANs!
-      const srcZoneMatch = matchDeviceToSwitchZone(
+      const srcZoneMatch = multiVlanContext.matchDeviceToSwitchZone(
         sourceRootId,
-        conn.targetDeviceId,
-        targetRootId
+        conn.targetDeviceId
       );
-      const tgtZoneMatch = matchDeviceToSwitchZone(
+      const tgtZoneMatch = multiVlanContext.matchDeviceToSwitchZone(
         targetRootId,
-        conn.sourceDeviceId,
-        sourceRootId
+        conn.sourceDeviceId
       );
 
       let preferredPeerHandleForChildSrc: string | undefined;
@@ -1381,9 +1468,9 @@ const TopologyCanvasInner: React.FC<{
         ? ifaceMap.get(conn.targetInterfaceId)
         : undefined;
 
-      // En líneas de elementos combinados NO poner "6 eq." ni ningún contador para que la línea quede limpia!
       const cleanedLabel =
-        spec.isClusterEdge || (conn.label && /^\d+\s*eq\.?$/i.test(conn.label.trim()))
+        spec.isClusterEdge ||
+        (conn.label && /^\d+\s*eq\.?$/i.test(conn.label.trim()))
           ? undefined
           : conn.label;
 
@@ -1402,10 +1489,10 @@ const TopologyCanvasInner: React.FC<{
         obstacles: obstaclesForEdge,
         mediumType: conn.mediumType,
         validationState: conn.validationState,
-        showInterfaces: diagram.layerFlags.showInterfaces,
+        showInterfaces: activeModeFlags.showInterfaces,
         showLineLabels,
         onSelectConnection: handleSelectConnection,
-        onConfirmSuggested: canEdit ? handleConfirmSuggested : undefined,
+        onConfirmSuggested: canMoveTopology ? handleConfirmSuggested : undefined,
       };
 
       return {
@@ -1415,7 +1502,7 @@ const TopologyCanvasInner: React.FC<{
         sourceHandle: routing?.sourceHandle ?? 'default-out',
         targetHandle: routing?.targetHandle ?? 'default-in',
         type: 'portEdge',
-        reconnectable: canEdit,
+        reconnectable: canMoveTopology,
         data: edgeData,
       };
     });
@@ -1432,12 +1519,15 @@ const TopologyCanvasInner: React.FC<{
   }, [
     diagram,
     activeViewMode,
+    activeModeFlags,
     autoAdjustEnabled,
     showDeviceNames,
     showDeviceIps,
     showLineLabels,
     showUnconnectedDevices,
-    canEdit,
+    canMoveTopology,
+    lockedUnconfiguredIdsForMode,
+    multiVlanContext,
     devices,
     groups,
     interfaces,
@@ -1466,7 +1556,7 @@ const TopologyCanvasInner: React.FC<{
 
   const persistDraggedNodes = useCallback(
     async (movedNodes: Node[]) => {
-      if (!canEdit || !diagram || movedNodes.length === 0) return;
+      if (!canMoveTopology || !diagram || movedNodes.length === 0) return;
 
       const updates = movedNodes.map((n) => {
         if (n.id.startsWith('group::')) {
@@ -1500,22 +1590,15 @@ const TopologyCanvasInner: React.FC<{
       );
 
       setUndoState((prev) =>
-        prev
-          ? pushUndoSnapshot(prev, {
-              nodeLayouts: updatedDiagram.nodeLayouts,
-              nodeLayoutsNoCabinets: updatedDiagram.nodeLayoutsNoCabinets ?? {},
-              edgeLayouts: updatedDiagram.edgeLayouts,
-              busSegments: updatedDiagram.busSegments,
-            })
-          : null
+        prev ? pushUndoSnapshot(prev, extractSnapshot(updatedDiagram)) : null
       );
     },
-    [activeViewMode, canEdit, diagram]
+    [activeViewMode, canMoveTopology, diagram]
   );
 
   const handleConnect = useCallback(
     (params: FlowConnection) => {
-      if (!canEdit || !params.source || !params.target) return;
+      if (!canMoveTopology || !params.source || !params.target) return;
       if (
         params.source.startsWith('group::') ||
         params.target.startsWith('group::') ||
@@ -1537,12 +1620,17 @@ const TopologyCanvasInner: React.FC<{
       });
       setConnectionModalOpen(true);
     },
-    [canEdit]
+    [canMoveTopology]
   );
 
   const handleReconnectEdge = useCallback(
     async (oldEdge: Edge, newConnection: FlowConnection) => {
-      if (!canEdit || !diagram || !newConnection.source || !newConnection.target) {
+      if (
+        !canMoveTopology ||
+        !diagram ||
+        !newConnection.source ||
+        !newConnection.target
+      ) {
         return;
       }
       if (
@@ -1555,6 +1643,7 @@ const TopologyCanvasInner: React.FC<{
       const existingConn = connections.find((c) => c.id === oldEdge.id);
       if (!existingConn) return;
 
+      // 1) Impedir pisar un punto ya ocupado por otra línea
       const conflictingSource =
         newConnection.sourceHandle &&
         edges.some(
@@ -1578,7 +1667,7 @@ const TopologyCanvasInner: React.FC<{
 
       if (conflictingSource || conflictingTarget) {
         setFeedback(
-          'Ese punto de unión ya está ocupado por otra conexión. Elige un punto libre para evitar solapamientos.'
+          'Ese punto de unión ya está ocupado por otra conexión. Elige un punto libre.'
         );
         return;
       }
@@ -1594,6 +1683,45 @@ const TopologyCanvasInner: React.FC<{
         (newConnection.target === oldEdge.target
           ? existingConn.targetDeviceId
           : newConnection.target);
+
+      // 2) Impedir mover una línea de unión a un punto del Switch que NO corresponda a la VLAN del dispositivo!
+      if (newConnection.sourceHandle) {
+        const reqSrcZone = multiVlanContext.matchDeviceToSwitchZone(
+          newConnection.source,
+          nextTgtDev
+        );
+        if (
+          reqSrcZone &&
+          !isHandleCompatibleWithVlanSlotRange(
+            newConnection.sourceHandle,
+            reqSrcZone.slotRange
+          )
+        ) {
+          setFeedback(
+            `No puedes conectar este dispositivo en esa zona del Switch: su IP pertenece a «${reqSrcZone.vlanTitle}». Usa un punto dentro de su color de VLAN.`
+          );
+          return;
+        }
+      }
+
+      if (newConnection.targetHandle) {
+        const reqTgtZone = multiVlanContext.matchDeviceToSwitchZone(
+          newConnection.target,
+          nextSrcDev
+        );
+        if (
+          reqTgtZone &&
+          !isHandleCompatibleWithVlanSlotRange(
+            newConnection.targetHandle,
+            reqTgtZone.slotRange
+          )
+        ) {
+          setFeedback(
+            `No puedes conectar este dispositivo en esa zona del Switch: su IP pertenece a «${reqTgtZone.vlanTitle}». Usa un punto dentro de su color de VLAN.`
+          );
+          return;
+        }
+      }
 
       await connectionRepository.reconnectEndpoints(oldEdge.id, {
         sourceDeviceId: nextSrcDev,
@@ -1614,27 +1742,27 @@ const TopologyCanvasInner: React.FC<{
         {
           manualSourceHandle: newConnection.sourceHandle ?? undefined,
           manualTargetHandle: newConnection.targetHandle ?? undefined,
-        }
+        },
+        activeViewMode
       );
 
       setUndoState((prev) =>
-        prev
-          ? pushUndoSnapshot(prev, {
-              nodeLayouts: updatedDiagram.nodeLayouts,
-              nodeLayoutsNoCabinets: updatedDiagram.nodeLayoutsNoCabinets ?? {},
-              edgeLayouts: updatedDiagram.edgeLayouts,
-              busSegments: updatedDiagram.busSegments,
-            })
-          : null
+        prev ? pushUndoSnapshot(prev, extractSnapshot(updatedDiagram)) : null
       );
-      setFeedback('Punto de unión actualizado manualmente.');
+      setFeedback('Punto de unión actualizado dentro de su VLAN.');
     },
-    [canEdit, connections, diagram, edges]
+    [
+      activeViewMode,
+      canMoveTopology,
+      connections,
+      diagram,
+      edges,
+      multiVlanContext,
+    ]
   );
 
-  // Botón «Ajustar»: si hay armarios visibles, pregunta primero si desea ajustar y ceñir también los armarios!
   const handleClickSnapAlignButton = () => {
-    if (!canEdit || !diagram) return;
+    if (!canMoveTopology || !diagram) return;
     if (activeViewMode === 'with_cabinets' && hasCabinetsAvailable) {
       setSnapAdjustDialogOpen(true);
     } else {
@@ -1644,31 +1772,24 @@ const TopologyCanvasInner: React.FC<{
 
   const executeSnapAlign = async (adjustCabinetsToo: boolean) => {
     setSnapAdjustDialogOpen(false);
-    if (!canEdit || !diagram) return;
+    if (!canMoveTopology || !diagram) return;
     const updated = await diagramRepository.runSnapAlignAdjustment(
       diagram.id,
       activeViewMode,
       adjustCabinetsToo
     );
     setUndoState((prev) =>
-      prev
-        ? pushUndoSnapshot(prev, {
-            nodeLayouts: updated.nodeLayouts,
-            nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
-            edgeLayouts: updated.edgeLayouts,
-            busSegments: updated.busSegments,
-          })
-        : null
+      prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
     );
     setFeedback(
       adjustCabinetsToo
-        ? 'Dispositivos alineados y armarios ceñidos a su contenido y posición.'
-        : 'Dispositivos alineados conservando el tamaño actual de los armarios.'
+        ? 'Dispositivos centrados proporcionalmente y armarios ceñidos.'
+        : 'Dispositivos alineados conservando el tamaño de los armarios.'
     );
   };
 
   const handleGenerateAutoConnections = async () => {
-    if (!canEdit || !diagram) return;
+    if (!canMoveTopology || !diagram) return;
     const { createdCount } =
       await connectionRepository.generateSuggestedTopologyConnections(
         installationId
@@ -1678,14 +1799,7 @@ const TopologyCanvasInner: React.FC<{
       preserveManualHandles: false,
     });
     setUndoState((prev) =>
-      prev
-        ? pushUndoSnapshot(prev, {
-            nodeLayouts: updated.nodeLayouts,
-            nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
-            edgeLayouts: updated.edgeLayouts,
-            busSegments: updated.busSegments,
-          })
-        : null
+      prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
     );
     setTimeout(() => {
       void reactFlow.fitView({ padding: 0.12, duration: 350 });
@@ -1693,33 +1807,26 @@ const TopologyCanvasInner: React.FC<{
 
     setFeedback(
       createdCount > 0
-        ? `Generadas ${createdCount} sugerencias y ordenado el esquema en horizontal.`
-        : 'Esquema reordenado en disposición horizontal apaisada.'
+        ? `Generadas ${createdCount} sugerencias y ordenado este modo por VLAN.`
+        : 'Modo actual reordenado en horizontal respetando las zonas VLAN.'
     );
   };
 
   const handleRunAutoOrderChoice = async (preserveManualHandles: boolean) => {
     setAutoOrderDialogOpen(false);
-    if (!diagram) return;
+    if (!diagram || isCurrentModeLocked) return;
     const updated = await diagramRepository.runAutoLayout(diagram.id, {
       viewMode: activeViewMode,
       preserveManualHandles,
     });
     setUndoState((prev) =>
-      prev
-        ? pushUndoSnapshot(prev, {
-            nodeLayouts: updated.nodeLayouts,
-            nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
-            edgeLayouts: updated.edgeLayouts,
-            busSegments: updated.busSegments,
-          })
-        : null
+      prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
     );
     setTimeout(() => {
       void reactFlow.fitView({ padding: 0.12, duration: 350 });
     }, 70);
     setFeedback(
-      'Esquema ordenado en disposición horizontal apaisada sin solapamientos.'
+      'Modo actual ordenado en horizontal agrupando los dispositivos por su tramo VLAN.'
     );
   };
 
@@ -1745,21 +1852,22 @@ const TopologyCanvasInner: React.FC<{
     }
     try {
       await reactFlow.fitView({ padding: 0.1, duration: 0 });
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, 120));
       await exportDiagramSinglePageLandscapePdf({
         canvasContainerEl: canvasWrapperRef.current,
         installation,
-        viewModeLabel: isSimpleMode
-          ? 'Simple'
-          : activeViewMode === 'with_cabinets'
-            ? 'Con Armarios'
-            : 'Sin Armarios',
+        viewModeLabel:
+          activeViewMode === 'simple'
+            ? 'Simple'
+            : activeViewMode === 'with_cabinets'
+              ? 'Con Armarios'
+              : 'Sin Armarios',
         visibleDevicesCount: devices.filter((d) => !d.isHidden).length,
         visibleLinksCount: edges.length,
         pdfTheme: chosenPdfTheme,
       });
       setFeedback(
-        `PDF descargado en modo ${chosenPdfTheme === 'light' ? 'Claro profesional' : 'Oscuro'} (1 pág. A4 horizontal).`
+        `PDF descargado (${chosenPdfTheme === 'light' ? 'Fondo claro neutro profesional' : 'Fondo oscuro'}).`
       );
     } catch (err) {
       setFeedback(
@@ -1771,22 +1879,40 @@ const TopologyCanvasInner: React.FC<{
     }
   };
 
-  const handleSwitchViewMode = async (nextMode: DiagramCabinetViewMode) => {
+  // Cambiar entre los 3 modos independientes (`with_cabinets`, `without_cabinets`, `simple`):
+  // Si el modo destino aún no tenía ninguna posición calculada y no está bloqueado, calcula su auto-layout inicial sin tocar los otros 2 modos!
+  const handleSwitchIndependentMode = async (
+    nextMode: DiagramCabinetViewMode
+  ) => {
     if (!diagram || nextMode === activeViewMode) return;
-    await diagramRepository.setViewMode(diagram.id, nextMode);
-    if (!readOnly && devices.length > 0) {
+    const updatedModeDiag = await diagramRepository.setViewMode(
+      diagram.id,
+      nextMode
+    );
+    const existingLayoutsInTarget = getDiagramModeNodeLayouts(
+      updatedModeDiag,
+      nextMode
+    );
+    const isTargetLocked = Boolean(updatedModeDiag.lockedModes?.[nextMode]);
+
+    if (
+      !readOnly &&
+      !isTargetLocked &&
+      devices.length > 0 &&
+      Object.keys(existingLayoutsInTarget).length === 0
+    ) {
       await diagramRepository.runAutoLayout(diagram.id, {
         viewMode: nextMode,
         preserveManualHandles: true,
       });
     }
     setTimeout(() => {
-      void reactFlow.fitView({ padding: 0.12, duration: 300 });
+      void reactFlow.fitView({ padding: 0.12, duration: 280 });
     }, 80);
   };
 
   const handleUndo = useCallback(async () => {
-    if (!canEdit || !diagram || !undoState || undoState.past.length === 0) {
+    if (!canMoveTopology || !diagram || !undoState || undoState.past.length === 0) {
       return;
     }
     const nextUndo = stepUndo(undoState);
@@ -1795,10 +1921,10 @@ const TopologyCanvasInner: React.FC<{
       diagram.id,
       nextUndo.present
     );
-  }, [canEdit, diagram, undoState]);
+  }, [canMoveTopology, diagram, undoState]);
 
   const handleRedo = useCallback(async () => {
-    if (!canEdit || !diagram || !undoState || undoState.future.length === 0) {
+    if (!canMoveTopology || !diagram || !undoState || undoState.future.length === 0) {
       return;
     }
     const nextRedo = stepRedo(undoState);
@@ -1807,7 +1933,7 @@ const TopologyCanvasInner: React.FC<{
       diagram.id,
       nextRedo.present
     );
-  }, [canEdit, diagram, undoState]);
+  }, [canMoveTopology, diagram, undoState]);
 
   const handleCopySelection = useCallback(() => {
     const selectedDeviceNodes = nodes.filter(
@@ -1835,7 +1961,7 @@ const TopologyCanvasInner: React.FC<{
   }, [nodes]);
 
   const handlePasteSelection = useCallback(async () => {
-    if (!canEdit || !diagram || !clipboard || clipboard.items.length === 0) {
+    if (!canMoveTopology || !diagram || !clipboard || clipboard.items.length === 0) {
       return;
     }
     const pasted = await diagramRepository.pasteDevicesToDiagram(
@@ -1846,25 +1972,17 @@ const TopologyCanvasInner: React.FC<{
       installationId
     );
     setUndoState((prev) =>
-      prev
-        ? pushUndoSnapshot(prev, {
-            nodeLayouts: refreshed.nodeLayouts,
-            nodeLayoutsNoCabinets: refreshed.nodeLayoutsNoCabinets ?? {},
-            edgeLayouts: refreshed.edgeLayouts,
-            busSegments: refreshed.busSegments,
-          })
-        : null
+      prev ? pushUndoSnapshot(prev, extractSnapshot(refreshed)) : null
     );
     setFeedback(`Pegados ${pasted.length} dispositivo(s) en esquema e inventario.`);
-  }, [canEdit, clipboard, diagram, installationId]);
+  }, [canMoveTopology, clipboard, diagram, installationId]);
 
-  // Atajos de teclado en Modo Edición (incluyendo tecla Supr/Delete para borrar el dispositivo seleccionado!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
-      if (canEdit && (e.key === 'Delete' || e.key === 'Backspace')) {
+      if (canMoveTopology && (e.key === 'Delete' || e.key === 'Backspace')) {
         const selectedDevNode = nodes.find(
           (n) => n.selected && n.type === 'deviceNode'
         );
@@ -1898,7 +2016,7 @@ const TopologyCanvasInner: React.FC<{
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    canEdit,
+    canMoveTopology,
     clipboard,
     handleCopySelection,
     handlePasteSelection,
@@ -1955,7 +2073,7 @@ const TopologyCanvasInner: React.FC<{
     groups.filter((g) => g.hidden).length;
 
   const handleRestoreAllHidden = async () => {
-    if (readOnly) return;
+    if (readOnly || isCurrentModeLocked) return;
     for (const dev of devices.filter((d) => d.isHidden)) {
       await deviceRepository.setHidden(dev.id, false);
     }
@@ -2015,13 +2133,18 @@ const TopologyCanvasInner: React.FC<{
       });
   }, [devices, groups, ipAddresses]);
 
-  const selectedDeviceNodeForToolbar = canEdit
+  const selectedDeviceNodeForToolbar = canMoveTopology
     ? nodes.find((n) => n.selected && n.type === 'deviceNode')
     : undefined;
 
+  const showLockedUnconfBanner =
+    isCurrentModeLocked &&
+    lockedUnconfiguredIdsForMode.length > 0 &&
+    !dismissedLockedBannerModes[activeViewMode];
+
   return (
     <div className="space-y-3">
-      {/* BARRA PRINCIPAL: VISUALIZACIÓN / EDICIÓN + VISTAS (CON ARMARIOS / SIN ARMARIOS / SIMPLE) + PDF CLARO/OSCURO */}
+      {/* BARRA PRINCIPAL: VISUALIZACIÓN / EDICIÓN + 3 MODOS INDEPENDIENTES (CON ARMARIOS / SIN ARMARIOS / SIMPLE) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
@@ -2055,25 +2178,25 @@ const TopologyCanvasInner: React.FC<{
             </button>
           </div>
 
-          {/* Conmutador de tipo de esquema: Con armarios / Sin armarios / Simple */}
+          {/* Conmutador de los 3 modos 100% independientes entre sí */}
           <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
             <button
               type="button"
               disabled={!hasCabinetsAvailable}
               title={
                 hasCabinetsAvailable
-                  ? 'Ver esquema con armarios'
+                  ? 'Modo independiente Con armarios'
                   : 'Esta instalación no dispone de armarios'
               }
               onClick={() => {
                 if (hasCabinetsAvailable) {
-                  void handleSwitchViewMode('with_cabinets');
+                  void handleSwitchIndependentMode('with_cabinets');
                 }
               }}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 !hasCabinetsAvailable
                   ? 'cursor-not-allowed bg-slate-300/60 text-slate-400 opacity-50 dark:bg-slate-950/80 dark:text-slate-600'
-                  : activeViewMode === 'with_cabinets' && !isSimpleMode
+                  : activeViewMode === 'with_cabinets'
                     ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
               }`}
@@ -2084,48 +2207,42 @@ const TopologyCanvasInner: React.FC<{
                 }`}
               />
               <span>Con armarios</span>
+              {diagram?.lockedModes?.with_cabinets && (
+                <Lock className="h-3 w-3 text-amber-500" />
+              )}
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                if (isSimpleMode) {
-                  void handleToggleLayerWithAutoAdjust(
-                    {
-                      simpleMode: false,
-                      showDeviceNames: true,
-                      showDeviceIps: true,
-                      showLineLabels: true,
-                      showInterfaces: true,
-                    },
-                    'without_cabinets'
-                  );
-                } else {
-                  void handleSwitchViewMode('without_cabinets');
-                }
-              }}
+              onClick={() => void handleSwitchIndependentMode('without_cabinets')}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                activeViewMode === 'without_cabinets' && !isSimpleMode
+                activeViewMode === 'without_cabinets'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
               <NetworkIcon className="h-3.5 w-3.5 text-emerald-500" />
               <span>Sin armarios</span>
+              {diagram?.lockedModes?.without_cabinets && (
+                <Lock className="h-3 w-3 text-amber-500" />
+              )}
             </button>
 
             <button
               type="button"
-              onClick={() => void handleToggleSimpleMode()}
-              title="Esquema Simple: solo iconos y líneas de unión (puedes activar/desactivar elementos con los checks inferiores)"
+              onClick={() => void handleSwitchIndependentMode('simple')}
+              title="Modo independiente Simple (sus checks y posiciones son propios y no afectan a los otros modos)"
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                isSimpleMode
+                activeViewMode === 'simple'
                   ? 'bg-sky-600 text-white shadow-sm'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
               <Minimize2 className="h-3.5 w-3.5" />
               <span>Simple</span>
+              {diagram?.lockedModes?.simple && (
+                <Lock className="h-3 w-3 text-amber-300" />
+              )}
             </button>
           </div>
         </div>
@@ -2158,7 +2275,7 @@ const TopologyCanvasInner: React.FC<{
           )}
         </div>
 
-        {/* Tabla + Exportación PDF con opción Modo Claro profesional / Modo Oscuro */}
+        {/* Tabla + PDF (Claro neutro / Oscuro sin parpadeo) */}
         <div className="relative flex flex-wrap items-center gap-1.5">
           {diagram && (
             <button
@@ -2184,7 +2301,6 @@ const TopologyCanvasInner: React.FC<{
               type="button"
               disabled={exportingPdf || devices.length === 0}
               onClick={() => void handleExportSinglePagePdf(pdfDefaultTheme)}
-              title={`Descargar PDF 1 pág. (${pdfDefaultTheme === 'light' ? 'Modo Claro por defecto' : 'Modo Oscuro por defecto'})`}
               className="inline-flex items-center gap-1 rounded-l-xl px-3 py-1.5 text-xs font-bold hover:bg-sky-500 disabled:opacity-50"
             >
               <FileDown className="h-3.5 w-3.5" />
@@ -2198,7 +2314,6 @@ const TopologyCanvasInner: React.FC<{
               type="button"
               disabled={exportingPdf || devices.length === 0}
               onClick={() => setPdfChoiceMenuOpen((v) => !v)}
-              title="Elegir fondo Claro profesional u Oscuro para el PDF"
               className="rounded-r-xl border-l border-sky-400/40 px-2 py-1.5 text-xs font-bold hover:bg-sky-500"
             >
               ▾
@@ -2206,13 +2321,13 @@ const TopologyCanvasInner: React.FC<{
           </div>
 
           {pdfChoiceMenuOpen && (
-            <div className="absolute top-10 right-0 z-40 w-56 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-[#131d27]">
+            <div className="absolute top-10 right-0 z-40 w-60 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-[#131d27]">
               <button
                 type="button"
                 onClick={() => void handleExportSinglePagePdf('light')}
                 className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left font-semibold text-slate-800 hover:bg-sky-500/15 dark:text-slate-100"
               >
-                <span>PDF Fondo Claro profesional</span>
+                <span>PDF Fondo Claro neutro</span>
                 {pdfDefaultTheme === 'light' && (
                   <span className="text-[10px] text-emerald-500">Por defecto</span>
                 )}
@@ -2232,10 +2347,35 @@ const TopologyCanvasInner: React.FC<{
         </div>
       </div>
 
-      {/* BARRA EXCLUSIVA DEL MODO EDICIÓN */}
+      {/* BARRA DEL MODO EDICIÓN CON OPCIÓN DE VALIDACIÓN / BLOQUEO INDEPENDIENTE POR MODO */}
       {canEdit && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
+            {/* Botón de Validación / Bloqueo independiente para el modo actual */}
+            <button
+              type="button"
+              onClick={() => void handleToggleModeValidationLock()}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-bold shadow-sm transition ${
+                isCurrentModeLocked
+                  ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  : 'border border-emerald-500/50 bg-emerald-500/15 text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300'
+              }`}
+            >
+              {isCurrentModeLocked ? (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Validado y Bloqueado (Quitar validación)</span>
+                </>
+              ) : (
+                <>
+                  <LockOpen className="h-3.5 w-3.5" />
+                  <span>Validar y bloquear este modo</span>
+                </>
+              )}
+            </button>
+
+            <div className="mx-1 h-5 w-px bg-slate-300 dark:bg-slate-700" />
+
             <button
               type="button"
               onClick={() => {
@@ -2250,13 +2390,13 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={devices.length < 1}
+              disabled={devices.length < 1 || isCurrentModeLocked}
               onClick={() => {
                 setEditingConnection(null);
                 setDraftConnection(null);
                 setConnectionModalOpen(true);
               }}
-              className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-800 dark:text-sky-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-800 disabled:opacity-40 dark:text-sky-200"
             >
               <Cable className="h-3.5 w-3.5" />
               <span>Enlace</span>
@@ -2264,8 +2404,9 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
+              disabled={isCurrentModeLocked}
               onClick={() => setShowBusAdder((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-800 dark:text-emerald-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-800 disabled:opacity-40 dark:text-emerald-200"
             >
               <Box className="h-3.5 w-3.5" />
               <span>Barra LAN</span>
@@ -2290,10 +2431,9 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={devices.length === 0}
+              disabled={devices.length === 0 || isCurrentModeLocked}
               onClick={handleClickSnapAlignButton}
-              title="Cuadra dispositivos (y pregunta si deseas ceñir también los armarios)"
-              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-500"
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
             >
               <AlignCenterHorizontal className="h-3.5 w-3.5" />
               <span>Ajustar</span>
@@ -2301,9 +2441,9 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={devices.length === 0}
+              disabled={devices.length === 0 || isCurrentModeLocked}
               onClick={() => setAutoOrderDialogOpen(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
               <span>Auto-ordenar</span>
@@ -2311,15 +2451,15 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={devices.length < 2}
+              disabled={devices.length < 2 || isCurrentModeLocked}
               onClick={() => void handleGenerateAutoConnections()}
-              className="inline-flex items-center gap-1 rounded-xl border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-semibold text-amber-900 dark:text-amber-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-semibold text-amber-900 disabled:opacity-40 dark:text-amber-200"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Unir red auto</span>
             </button>
 
-            {suggestedLinksCount > 0 && (
+            {suggestedLinksCount > 0 && !isCurrentModeLocked && (
               <button
                 type="button"
                 onClick={() => setConfirmClearSuggestedOpen(true)}
@@ -2332,28 +2472,12 @@ const TopologyCanvasInner: React.FC<{
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {diagram && (
-              <label className="mr-2 inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={autoAdjustEnabled}
-                  onChange={(e) =>
-                    void diagramRepository.setAutoAdjustRouting(
-                      diagram.id,
-                      e.target.checked
-                    )
-                  }
-                  className="h-3.5 w-3.5 rounded text-emerald-500"
-                />
-                <span>Autoajuste al mover</span>
-              </label>
-            )}
-
             <button
               type="button"
+              disabled={isCurrentModeLocked}
               onClick={() => setBoxSelectMode((v) => !v)}
               title="Selección múltiple por recuadro"
-              className={`rounded-lg border p-1.5 ${
+              className={`rounded-lg border p-1.5 disabled:opacity-40 ${
                 boxSelectMode
                   ? 'border-purple-500 bg-purple-500/20 text-purple-800 dark:text-purple-200'
                   : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
@@ -2364,9 +2488,11 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={!undoState || undoState.past.length === 0}
+              disabled={
+                isCurrentModeLocked || !undoState || undoState.past.length === 0
+              }
               onClick={() => void handleUndo()}
-              title="Deshacer (Ctrl+Z)"
+              title="Deshacer en esquema (Ctrl+Z)"
               className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -2374,9 +2500,13 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={!undoState || undoState.future.length === 0}
+              disabled={
+                isCurrentModeLocked ||
+                !undoState ||
+                undoState.future.length === 0
+              }
               onClick={() => void handleRedo()}
-              title="Rehacer (Ctrl+Y)"
+              title="Rehacer en esquema (Ctrl+Y)"
               className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             >
               <Redo2 className="h-3.5 w-3.5" />
@@ -2393,7 +2523,7 @@ const TopologyCanvasInner: React.FC<{
 
             <button
               type="button"
-              disabled={!clipboard}
+              disabled={!clipboard || isCurrentModeLocked}
               onClick={() => void handlePasteSelection()}
               title="Pegar (Ctrl+V)"
               className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
@@ -2404,39 +2534,49 @@ const TopologyCanvasInner: React.FC<{
         </div>
       )}
 
-      {/* SUB-BARRA DE CHECKS DE ELEMENTOS VISIBLES (CADA CHECK AUTO-ORDENA Y AJUSTA AL MARCARSE O QUITARSE!) */}
+      {/* AVISO CERRABLE CON X CUANDO HAY DISPOSITIVOS CREADOS MIENTRAS ESTE MODO ESTÁ BLOQUEADO */}
+      {showLockedUnconfBanner && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/50 bg-amber-500/15 px-4 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <span>
+              Hay {lockedUnconfiguredIdsForMode.length} dispositivo(s) sin configurar colocados en la parte inferior porque este modo de esquema está bloqueado por validación.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setDismissedLockedBannerModes((prev) => ({
+                ...prev,
+                [activeViewMode]: true,
+              }))
+            }
+            aria-label="Cerrar aviso"
+            className="rounded-lg p-1 hover:bg-amber-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* CHECKS INDEPENDIENTES DEL MODO ACTUAL (jamás cambian a otro modo ni afectan a los otros 2) */}
       {diagram && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-[#111921]/80">
           <div className="flex flex-wrap items-center gap-3.5">
             <span className="font-semibold text-slate-500 dark:text-slate-400">
-              Ver en esquema:
+              Capas de este modo ({activeViewMode === 'simple' ? 'Simple' : activeViewMode === 'without_cabinets' ? 'Sin armarios' : 'Con armarios'}):
             </span>
-
-            {hasCabinetsAvailable && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={activeViewMode === 'with_cabinets'}
-                  onChange={(e) =>
-                    void handleSwitchViewMode(
-                      e.target.checked ? 'with_cabinets' : 'without_cabinets'
-                    )
-                  }
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
-                />
-                <span>Armarios</span>
-              </label>
-            )}
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={showDeviceNames}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showDeviceNames: e.target.checked,
-                    simpleMode:
-                      !e.target.checked && !showDeviceIps && !showLineLabels,
                   })
                 }
                 className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
@@ -2449,10 +2589,8 @@ const TopologyCanvasInner: React.FC<{
                 type="checkbox"
                 checked={showDeviceIps}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showDeviceIps: e.target.checked,
-                    simpleMode:
-                      !showDeviceNames && !e.target.checked && !showLineLabels,
                   })
                 }
                 className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
@@ -2463,13 +2601,11 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                checked={diagram.layerFlags.showInterfaces && showLineLabels}
+                checked={activeModeFlags.showInterfaces && showLineLabels}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showInterfaces: e.target.checked,
                     showLineLabels: e.target.checked,
-                    simpleMode:
-                      !showDeviceNames && !showDeviceIps && !e.target.checked,
                   })
                 }
                 className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
@@ -2480,9 +2616,9 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                checked={diagram.layerFlags.showVlans}
+                checked={activeModeFlags.showVlans}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showVlans: e.target.checked,
                   })
                 }
@@ -2494,9 +2630,9 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                checked={diagram.layerFlags.showNatIps}
+                checked={activeModeFlags.showNatIps}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showNatIps: e.target.checked,
                   })
                 }
@@ -2508,9 +2644,9 @@ const TopologyCanvasInner: React.FC<{
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                checked={diagram.layerFlags.showSuggestedLinks}
+                checked={activeModeFlags.showSuggestedLinks}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showSuggestedLinks: e.target.checked,
                   })
                 }
@@ -2524,7 +2660,7 @@ const TopologyCanvasInner: React.FC<{
                 type="checkbox"
                 checked={showUnconnectedDevices}
                 onChange={(e) =>
-                  void handleToggleLayerWithAutoAdjust({
+                  void handleToggleLayerInCurrentMode({
                     showUnconnectedDevices: e.target.checked,
                   })
                 }
@@ -2535,7 +2671,14 @@ const TopologyCanvasInner: React.FC<{
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px]">
-            {hiddenCount > 0 && canEdit && (
+            {isCurrentModeLocked && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-0.5 font-bold text-amber-700 dark:text-amber-300">
+                <Lock className="h-3 w-3" />
+                <span>Modo validado (bloqueado)</span>
+              </span>
+            )}
+
+            {hiddenCount > 0 && canMoveTopology && (
               <button
                 type="button"
                 onClick={() => void handleRestoreAllHidden()}
@@ -2549,7 +2692,7 @@ const TopologyCanvasInner: React.FC<{
         </div>
       )}
 
-      {showBusAdder && canEdit && diagram && (
+      {showBusAdder && canMoveTopology && diagram && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs">
           <span className="font-semibold text-slate-800 dark:text-slate-200">
             Insertar barra horizontal de segmento VLAN:
@@ -2573,14 +2716,7 @@ const TopologyCanvasInner: React.FC<{
                 networkId: selectedBusNetId || undefined,
               });
               setUndoState((prev) =>
-                prev
-                  ? pushUndoSnapshot(prev, {
-                      nodeLayouts: updated.nodeLayouts,
-                      nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
-                      edgeLayouts: updated.edgeLayouts,
-                      busSegments: updated.busSegments,
-                    })
-                  : null
+                prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
               );
               setShowBusAdder(false);
             }}
@@ -2652,9 +2788,9 @@ const TopologyCanvasInner: React.FC<{
             onNodesChange={handleNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={handleConnect}
-            nodesDraggable={canEdit}
-            nodesConnectable={canEdit}
-            edgesReconnectable={canEdit}
+            nodesDraggable={canMoveTopology}
+            nodesConnectable={canMoveTopology}
+            edgesReconnectable={canMoveTopology}
             onReconnect={(oldEdge, newConn) => {
               void handleReconnectEdge(oldEdge, newConn);
             }}
@@ -2662,8 +2798,8 @@ const TopologyCanvasInner: React.FC<{
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             colorMode={theme}
-            selectionOnDrag={canEdit && boxSelectMode}
-            panOnDrag={!canEdit || !boxSelectMode}
+            selectionOnDrag={canMoveTopology && boxSelectMode}
+            panOnDrag={!canMoveTopology || !boxSelectMode}
             selectionMode={SelectionMode.Partial}
             multiSelectionKeyCode="Shift"
             onlyRenderVisibleElements={devices.length > 140}
@@ -2675,7 +2811,7 @@ const TopologyCanvasInner: React.FC<{
               }
             }}
             onNodeDragStart={(_evt, draggedNode) => {
-              if (!canEdit) return;
+              if (!canMoveTopology) return;
               if (draggedNode.id.startsWith('group::')) {
                 const grpId = draggedNode.id.replace('group::', '');
                 const memberIds = new Set(
@@ -2694,7 +2830,7 @@ const TopologyCanvasInner: React.FC<{
               }
             }}
             onNodeDragStop={(_evt, draggedNode, allDraggedNodes) => {
-              if (!canEdit) return;
+              if (!canMoveTopology) return;
               const tracker = groupDragStartRef.current;
               groupDragStartRef.current = null;
 
@@ -2805,29 +2941,35 @@ const TopologyCanvasInner: React.FC<{
         onSaved={async (summary) => {
           const wasNew = !editingDevice;
           if (wasNew && diagram && !readOnly) {
-            const updated = await diagramRepository.runAutoLayout(diagram.id, {
-              viewMode: activeViewMode,
-              preserveManualHandles: true,
-            });
-            setUndoState((prev) =>
-              prev
-                ? pushUndoSnapshot(prev, {
-                    nodeLayouts: updated.nodeLayouts,
-                    nodeLayoutsNoCabinets: updated.nodeLayoutsNoCabinets ?? {},
-                    edgeLayouts: updated.edgeLayouts,
-                    busSegments: updated.busSegments,
-                  })
-                : null
-            );
-            setTimeout(() => {
-              void reactFlow.fitView({ padding: 0.12, duration: 320 });
-            }, 80);
+            if (isCurrentModeLocked) {
+              // Volver a mostrar el banner cerrable informando que el equipo nuevo quedó abajo sin unir
+              setDismissedLockedBannerModes((prev) => ({
+                ...prev,
+                [activeViewMode]: false,
+              }));
+            } else {
+              const updated = await diagramRepository.runAutoLayout(
+                diagram.id,
+                {
+                  viewMode: activeViewMode,
+                  preserveManualHandles: true,
+                }
+              );
+              setUndoState((prev) =>
+                prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
+              );
+              setTimeout(() => {
+                void reactFlow.fitView({ padding: 0.12, duration: 320 });
+              }, 80);
+            }
           }
           setFeedback(
             summary ??
               (editingDevice
-                ? 'Dispositivo actualizado simultáneamente en esquema e inventario.'
-                : 'Nuevo dispositivo incorporado, auto-ordenado y ajustado en el esquema.')
+                ? 'Dispositivo actualizado.'
+                : isCurrentModeLocked
+                  ? 'Dispositivo creado abajo sin unir porque este modo de esquema está bloqueado.'
+                  : 'Nuevo dispositivo incorporado y auto-ordenado en este modo.')
           );
         }}
       />
@@ -2875,7 +3017,6 @@ const TopologyCanvasInner: React.FC<{
         onSaved={(msg) => setFeedback(msg)}
       />
 
-      {/* Diálogo al pulsar «Ajustar» preguntando si desea ajustar también los armarios ceñidos */}
       {snapAdjustDialogOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -2887,7 +3028,7 @@ const TopologyCanvasInner: React.FC<{
               Ajustar alineación del esquema
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              ¿Quieres ajustar también los recuadros de los armarios para que queden más ceñidos a los dispositivos que albergan y según su posición actual?
+              ¿Quieres acercar y centrar proporcionalmente los dispositivos dentro de cada armario y ceñir el recuadro de los armarios a su contenido?
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
               <button
@@ -2909,7 +3050,7 @@ const TopologyCanvasInner: React.FC<{
                 onClick={() => void executeSnapAlign(true)}
                 className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
-                Sí, ajustar y ceñir armarios
+                Sí, centrar y ceñir armarios
               </button>
             </div>
           </div>
@@ -2924,10 +3065,10 @@ const TopologyCanvasInner: React.FC<{
         >
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Auto-ordenar en horizontal ({activeViewMode === 'with_cabinets' ? 'Vista Con Armarios' : 'Vista Sin Armarios'})
+              Auto-ordenar modo actual ({activeViewMode === 'simple' ? 'Simple' : activeViewMode === 'with_cabinets' ? 'Con Armarios' : 'Sin Armarios'})
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Se organizará el esquema en horizontal apaisado. ¿Qué deseas hacer con los puntos de conexión manuales?
+              Se organizará únicamente este modo agrupando los equipos según sus VLANs del Switch sin afectar a los otros modos. ¿Qué deseas hacer con los puntos manuales?
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
               <button
@@ -2942,7 +3083,7 @@ const TopologyCanvasInner: React.FC<{
                 onClick={() => void handleRunAutoOrderChoice(true)}
                 className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"
               >
-                Respetar puntos existentes
+                Respetar puntos válidos en su VLAN
               </button>
               <button
                 type="button"
@@ -2956,13 +3097,12 @@ const TopologyCanvasInner: React.FC<{
         </div>
       )}
 
-      {/* Diálogo para eliminar un dispositivo seleccionado directamente desde el esquema en Modo Edición */}
       {deviceToDeleteFromDiagram && (
         <ConfirmDialog
           open
           requireChallengeCode
           title={`Eliminar «${deviceToDeleteFromDiagram.name}» desde el esquema`}
-          description={`Se eliminará «${deviceToDeleteFromDiagram.name}» del esquema y del inventario junto con sus enlaces e IPs (podrás recuperarlo desde Deshacer o Administración).`}
+          description={`Se eliminará «${deviceToDeleteFromDiagram.name}» del esquema y del inventario junto con sus enlaces e IPs.`}
           confirmLabel="Sí, eliminar dispositivo"
           onConfirm={async () => {
             const target = deviceToDeleteFromDiagram;
@@ -2978,6 +3118,7 @@ const TopologyCanvasInner: React.FC<{
 
       <ConfirmDialog
         open={confirmClearSuggestedOpen}
+        requireChallengeCode
         title="Quitar todas las sugerencias de conexión"
         description={`Se eliminarán las ${suggestedLinksCount} conexiones en estado «Sugerido».`}
         confirmLabel="Sí, quitar sugerencias"
@@ -3016,7 +3157,7 @@ export const DiagramsOverviewPage: React.FC = () => {
             )}
           </div>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            Vistas Con armarios, Sin armarios y Simple, Switch multicolor por VLAN y exportación PDF Claro / Oscuro.
+            Modos independientes (Con armarios, Sin armarios y Simple), validación con bloqueo por modo y Switch Multi-VLAN.
           </p>
         </div>
 

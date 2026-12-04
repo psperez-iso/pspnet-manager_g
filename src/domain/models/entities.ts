@@ -25,6 +25,14 @@ export interface ChiropteraInstallationConfig {
   autoTurbinesList: string;
 }
 
+export interface PvInstallationConfig {
+  ctCount?: number;
+  invertersCount?: number;
+  stringBoxesCount?: number;
+  trackersCount?: number;
+  solarPanelsCount?: number;
+}
+
 export interface Installation {
   id: string;
   name: string;
@@ -36,6 +44,10 @@ export interface Installation {
   releasedPowerMw?: number;
   turbineCount?: number;
   turbineTechnologists?: string[];
+  isHeaderSubstation?: boolean;
+  evacuationSubstationId?: string;
+  evacuationSubstationName?: string;
+  pvConfig?: PvInstallationConfig;
   avifaunaConfig?: AvifaunaInstallationConfig;
   chiropteraConfig?: ChiropteraInstallationConfig;
   activeValidatedVersionId?: string;
@@ -56,6 +68,7 @@ export interface WindTurbine {
   alarmsVersion: string;
   avifaunaMode?: 'none' | 'auto' | 'manual';
   hasChiroptera?: boolean;
+  faunaTechnologist?: string;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -208,7 +221,19 @@ export interface EdgeLayoutEntry {
   waypoints?: Array<{ x: number; y: number }>;
 }
 
-export type DiagramCabinetViewMode = 'with_cabinets' | 'without_cabinets';
+export type DiagramCabinetViewMode = 'with_cabinets' | 'without_cabinets' | 'simple';
+
+export interface DiagramLayerFlags {
+  simpleMode?: boolean;
+  showDeviceNames?: boolean;
+  showDeviceIps?: boolean;
+  showLineLabels?: boolean;
+  showVlans: boolean;
+  showInterfaces: boolean;
+  showSuggestedLinks: boolean;
+  showNatIps: boolean;
+  showUnconnectedDevices?: boolean;
+}
 
 export interface Diagram {
   id: string;
@@ -352,6 +377,12 @@ export interface AppSettings {
   roleCustomLabels?: Record<string, string>;
   roleTextColors?: Record<string, string>;
   customDeviceTypes?: CustomDeviceTypeDefinition[];
+  installationTypeColors?: Partial<Record<InstallationType, string>>;
+  customWindTechnologists?: string[];
+  customFaunaTechnologists?: string[];
+  removedDefaultFaunaTechnologists?: string[];
+  installationColumns?: InstallationColumnKey[];
+  dashboardWidgets?: DashboardWidgetId[];
   clusterBoxColorHex?: string;
   pdfDefaultTheme?: ThemeMode;
   subnetColorRules: SubnetColorRule[];

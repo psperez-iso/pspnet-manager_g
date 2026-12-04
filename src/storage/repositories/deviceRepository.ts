@@ -15,6 +15,7 @@ import {
   sanitizeMultilineText,
   sanitizeText,
 } from '../../utils/sanitize';
+import { appActionUndoService } from '../appActionUndoService';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
 import {
@@ -424,6 +425,7 @@ export class DeviceRepository {
    */
   async create(rawInput: CreateDeviceInput): Promise<Device> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     const validated = createDeviceInputSchema.parse(rawInput);
 
     let created!: Device;
@@ -476,6 +478,64 @@ export class DeviceRepository {
         };
 
         await this.database.devices.add(created);
+        // Si algún modo del esquema de la instalación está bloqueado por validación, colocar el nuevo dispositivo abajo sin uniones en ese modo
+        const instDiagrams = await this.database.diagrams
+          .where('installationId')
+          .equals(created.installationId)
+          .toArray();
+        for (const diag of instDiagrams) {
+          const lockedModes = diag.lockedModes ?? {};
+          const modes: Array<'with_cabinets' | 'without_cabinets' | 'simple'> = [
+            'with_cabinets',
+            'without_cabinets',
+            'simple',
+          ];
+          let diagChanged = false;
+          const nextUnconf = { ...(diag.unconfiguredInLockedModes ?? {}) };
+          const nextL1 = { ...(diag.nodeLayouts ?? {}) };
+          const nextL2 = { ...(diag.nodeLayoutsNoCabinets ?? {}) };
+          const nextL3 = { ...(diag.nodeLayoutsSimple ?? {}) };
+
+          for (const m of modes) {
+            if (lockedModes[m]) {
+              const mapRef =
+                m === 'simple' ? nextL3 : m === 'without_cabinets' ? nextL2 : nextL1;
+              let maxY = 580;
+              let countAtBottom = 0;
+              for (const entry of Object.values(mapRef)) {
+                if (entry.y + (entry.height ?? 140) > maxY) {
+                  maxY = entry.y + (entry.height ?? 140);
+                }
+              }
+              const listIds = [...(nextUnconf[m] ?? [])];
+              countAtBottom = listIds.length;
+              if (!listIds.includes(created.id)) {
+                listIds.push(created.id);
+              }
+              nextUnconf[m] = listIds;
+              mapRef[created.id] = {
+                entityId: created.id,
+                entityKind: 'device',
+                x: 220 + (countAtBottom % 5) * 280,
+                y: maxY + 95,
+                hidden: false,
+              };
+              diagChanged = true;
+            }
+          }
+
+          if (diagChanged) {
+            await this.database.diagrams.put({
+              ...diag,
+              nodeLayouts: nextL1,
+              nodeLayoutsNoCabinets: nextL2,
+              nodeLayoutsSimple: nextL3,
+              unconfiguredInLockedModes: nextUnconf,
+              updatedAt: now,
+            });
+          }
+        }
+
 
         if (created.natFirewallDeviceId && created.natFirewallDeviceId !== created.id) {
           const fw = await this.database.devices.get(created.natFirewallDeviceId);
@@ -512,6 +572,7 @@ export class DeviceRepository {
 
   async update(id: string, patch: UpdateDevicePatch): Promise<Device> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     let updated!: Device;
 
     await this.database.transaction(
@@ -708,6 +769,7 @@ export class DeviceRepository {
     options?: { deleteClusterMembers?: boolean }
   ): Promise<void> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     const deleteMembers = Boolean(options?.deleteClusterMembers);
 
     await this.database.transaction(
@@ -889,6 +951,7 @@ export class DeviceRepository {
    */
   async deleteManyCascade(ids: string[]): Promise<number> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     const uniqueIds = Array.from(new Set(ids));
     if (uniqueIds.length === 0) return 0;
 
@@ -1043,6 +1106,7 @@ export class DeviceRepository {
     autoNumber = true
   ): Promise<Device[]> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     const safeCount = Math.max(1, Math.min(200, Math.floor(count)));
     const existing = await this.database.devices.get(id);
     if (!existing) {
@@ -1115,6 +1179,7 @@ export class DeviceRepository {
     connectToPeerDeviceId?: string;
   }): Promise<Device> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     const cleanName = sanitizeText(params.clusterName);
     if (!cleanName) {
       throw new Error('Indica un nombre para el conjunto agrupado (ej. Trackers).');
@@ -1238,6 +1303,7 @@ export class DeviceRepository {
    */
   async uncombineCluster(clusterDeviceId: string): Promise<number> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en dispositivos');
     let releasedCount = 0;
 
     await this.database.transaction(

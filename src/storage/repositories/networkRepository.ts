@@ -10,6 +10,7 @@ import {
 } from '../../domain/ipv4/ipv4Engine';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
+import { appActionUndoService } from '../appActionUndoService';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
 import {
@@ -130,6 +131,7 @@ export class NetworkRepository {
 
   async create(rawInput: CreateNetworkInput): Promise<Network> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en subredes CIDR');
     const validated = createNetworkInputSchema.parse(rawInput);
     const spec = parseCidr(validated.cidr);
     if (!spec) {
@@ -194,6 +196,7 @@ export class NetworkRepository {
 
   async update(id: string, patch: UpdateNetworkPatch): Promise<Network> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en subredes CIDR');
     let updated!: Network;
 
     await this.database.transaction(
@@ -286,6 +289,7 @@ export class NetworkRepository {
 
   async deleteSafe(id: string): Promise<void> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en subredes CIDR');
 
     await this.database.transaction(
       'rw',

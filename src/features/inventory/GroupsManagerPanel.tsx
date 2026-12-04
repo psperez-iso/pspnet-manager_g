@@ -368,6 +368,7 @@ export const GroupsManagerPanel: React.FC<GroupsManagerPanelProps> = ({
       )}
 
       <ConfirmDialog
+        requireChallengeCode
         open={deleteTarget !== null}
         title="Eliminar ubicación o armario"
         description={

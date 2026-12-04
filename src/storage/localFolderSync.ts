@@ -93,57 +93,130 @@ export interface EntityDiffCounter {
   totalDiffs: number;
 }
 
+export interface DiscrepancyItemDetail {
+  id: string;
+  category: string;
+  elementName: string;
+  installationName: string;
+  state: 'only_in_app' | 'only_in_json' | 'modified';
+  professionalDetail: string;
+}
+
 export interface DetailedDiscrepancyReport {
   identicalData: boolean;
   totalDiscrepancies: number;
   summaryLines: string[];
   categories: EntityDiffCounter[];
+  items: DiscrepancyItemDetail[];
 }
 
-function diffEntityCollection(
+function getHumanItemLabel(
+  category: string,
+  item: Record<string, unknown>,
+  devNameMap: Map<string, string>
+): string {
+  if (typeof item.name === 'string' && item.name.trim()) return item.name;
+  if (typeof item.turbineNumber === 'string' && item.turbineNumber.trim()) {
+    return `Aero ${item.turbineNumber}`;
+  }
+  if (typeof item.address === 'string') {
+    const owner = devNameMap.get(String(item.deviceId ?? ''));
+    return `${item.address}/${item.prefixLength ?? 24}${owner ? ` (${owner})` : ''}`;
+  }
+  if (typeof item.cidr === 'string') return item.cidr;
+  if (item.sourceDeviceId && item.targetDeviceId) {
+    const s = devNameMap.get(String(item.sourceDeviceId)) ?? 'Equipo A';
+    const t = devNameMap.get(String(item.targetDeviceId)) ?? 'Equipo B';
+    return `Enlace ${s} ↔ ${t}`;
+  }
+  return `ID ${String(item.id ?? '').slice(0, 8)}`;
+}
+
+function diffEntityCollectionDetailed(
   label: string,
   appItems: Array<Record<string, unknown>>,
-  jsonItems: Array<Record<string, unknown>>
-): EntityDiffCounter {
-  const appMap = new Map<string, string>();
+  jsonItems: Array<Record<string, unknown>>,
+  instNameMap: Map<string, string>,
+  devNameMap: Map<string, string>
+): { counter: EntityDiffCounter; rows: DiscrepancyItemDetail[] } {
+  const appMap = new Map<string, { raw: Record<string, unknown>; str: string }>();
   for (const item of appItems) {
     const id = String(item.id ?? '');
     if (!id) continue;
-    appMap.set(id, JSON.stringify(item));
+    appMap.set(id, { raw: item, str: JSON.stringify(item) });
   }
 
-  const jsonMap = new Map<string, string>();
+  const jsonMap = new Map<string, { raw: Record<string, unknown>; str: string }>();
   for (const item of jsonItems) {
     const id = String(item.id ?? '');
     if (!id) continue;
-    jsonMap.set(id, JSON.stringify(item));
+    jsonMap.set(id, { raw: item, str: JSON.stringify(item) });
   }
 
   let onlyInApp = 0;
   let onlyInJson = 0;
   let modified = 0;
+  const rows: DiscrepancyItemDetail[] = [];
 
-  for (const [id, appSerialized] of appMap.entries()) {
-    const jsonSerialized = jsonMap.get(id);
-    if (jsonSerialized === undefined) {
+  const resolveParkName = (raw: Record<string, unknown>): string => {
+    if (label === 'Instalaciones' && typeof raw.name === 'string') return raw.name;
+    const instId = String(raw.installationId ?? '');
+    return instNameMap.get(instId) ?? 'General';
+  };
+
+  for (const [id, appEntry] of appMap.entries()) {
+    const jsonEntry = jsonMap.get(id);
+    const elemName = getHumanItemLabel(label, appEntry.raw, devNameMap);
+    const parkName = resolveParkName(appEntry.raw);
+
+    if (!jsonEntry) {
       onlyInApp += 1;
-    } else if (appSerialized !== jsonSerialized) {
+      rows.push({
+        id: `${label}-${id}-app`,
+        category: label,
+        elementName: elemName,
+        installationName: parkName,
+        state: 'only_in_app',
+        professionalDetail: `Registrado en la App Web («${parkName}»), pero ausente en el archivo JSON de referencia.`,
+      });
+    } else if (appEntry.str !== jsonEntry.str) {
       modified += 1;
+      rows.push({
+        id: `${label}-${id}-mod`,
+        category: label,
+        elementName: elemName,
+        installationName: parkName,
+        state: 'modified',
+        professionalDetail: `Configuración o atributos modificados entre la App Web y el archivo JSON («${parkName}»).`,
+      });
     }
   }
 
-  for (const id of jsonMap.keys()) {
+  for (const [id, jsonEntry] of jsonMap.entries()) {
     if (!appMap.has(id)) {
       onlyInJson += 1;
+      const elemName = getHumanItemLabel(label, jsonEntry.raw, devNameMap);
+      const parkName = resolveParkName(jsonEntry.raw);
+      rows.push({
+        id: `${label}-${id}-json`,
+        category: label,
+        elementName: elemName,
+        installationName: parkName,
+        state: 'only_in_json',
+        professionalDetail: `Presente en el archivo JSON de backup («${parkName}»), pero no existe actualmente en la App Web.`,
+      });
     }
   }
 
   return {
-    label,
-    onlyInApp,
-    onlyInJson,
-    modified,
-    totalDiffs: onlyInApp + onlyInJson + modified,
+    counter: {
+      label,
+      onlyInApp,
+      onlyInJson,
+      modified,
+      totalDiffs: onlyInApp + onlyInJson + modified,
+    },
+    rows,
   };
 }
 
@@ -175,17 +248,42 @@ export async function computeDiscrepanciesAgainstSnapshot(
   const asArr = (v: unknown) =>
     (Array.isArray(v) ? v : []) as Array<Record<string, unknown>>;
 
-  const categories: EntityDiffCounter[] = [
-    diffEntityCollection('Instalaciones', appInsts as unknown as Array<Record<string, unknown>>, asArr(parsedData.installations)),
-    diffEntityCollection('Armarios/Ubicaciones', appGroups as unknown as Array<Record<string, unknown>>, asArr(parsedData.groups)),
-    diffEntityCollection('Dispositivos', appDevices as unknown as Array<Record<string, unknown>>, asArr(parsedData.devices)),
-    diffEntityCollection('Aerogeneradores', appTurbines as unknown as Array<Record<string, unknown>>, asArr(parsedData.windTurbines)),
-    diffEntityCollection('Puertos/Interfaces', appIfaces as unknown as Array<Record<string, unknown>>, asArr(parsedData.interfaces)),
-    diffEntityCollection('Redes CIDR', appNetworks as unknown as Array<Record<string, unknown>>, asArr(parsedData.networks)),
-    diffEntityCollection('Direcciones IP', appIps as unknown as Array<Record<string, unknown>>, asArr(parsedData.ipAddresses)),
-    diffEntityCollection('Conexiones', appConns as unknown as Array<Record<string, unknown>>, asArr(parsedData.connections)),
-    diffEntityCollection('Esquemas', appDiagrams as unknown as Array<Record<string, unknown>>, asArr(parsedData.diagrams)),
+  const instNameMap = new Map<string, string>();
+  for (const i of appInsts) instNameMap.set(i.id, i.name);
+  for (const rawI of asArr(parsedData.installations)) {
+    if (rawI.id && rawI.name && !instNameMap.has(String(rawI.id))) {
+      instNameMap.set(String(rawI.id), String(rawI.name));
+    }
+  }
+
+  const devNameMap = new Map<string, string>();
+  for (const d of appDevices) devNameMap.set(d.id, d.name);
+  for (const rawD of asArr(parsedData.devices)) {
+    if (rawD.id && rawD.name && !devNameMap.has(String(rawD.id))) {
+      devNameMap.set(String(rawD.id), String(rawD.name));
+    }
+  }
+
+  const specs: Array<[string, Array<Record<string, unknown>>, Array<Record<string, unknown>>]> = [
+    ['Instalaciones', appInsts as unknown as Array<Record<string, unknown>>, asArr(parsedData.installations)],
+    ['Armarios / Ubicaciones', appGroups as unknown as Array<Record<string, unknown>>, asArr(parsedData.groups)],
+    ['Dispositivos', appDevices as unknown as Array<Record<string, unknown>>, asArr(parsedData.devices)],
+    ['Aerogeneradores', appTurbines as unknown as Array<Record<string, unknown>>, asArr(parsedData.windTurbines)],
+    ['Puertos / Interfaces', appIfaces as unknown as Array<Record<string, unknown>>, asArr(parsedData.interfaces)],
+    ['Redes CIDR', appNetworks as unknown as Array<Record<string, unknown>>, asArr(parsedData.networks)],
+    ['Direcciones IP', appIps as unknown as Array<Record<string, unknown>>, asArr(parsedData.ipAddresses)],
+    ['Conexiones', appConns as unknown as Array<Record<string, unknown>>, asArr(parsedData.connections)],
+    ['Esquemas', appDiagrams as unknown as Array<Record<string, unknown>>, asArr(parsedData.diagrams)],
   ];
+
+  const categories: EntityDiffCounter[] = [];
+  const items: DiscrepancyItemDetail[] = [];
+
+  for (const [lbl, aList, jList] of specs) {
+    const res = diffEntityCollectionDetailed(lbl, aList, jList, instNameMap, devNameMap);
+    categories.push(res.counter);
+    items.push(...res.rows);
+  }
 
   const nonZero = categories.filter((c) => c.totalDiffs > 0);
   const totalDiscrepancies = nonZero.reduce((acc, c) => acc + c.totalDiffs, 0);
@@ -203,6 +301,7 @@ export async function computeDiscrepanciesAgainstSnapshot(
     totalDiscrepancies,
     summaryLines,
     categories,
+    items,
   };
 }
 

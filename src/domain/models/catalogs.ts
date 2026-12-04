@@ -33,22 +33,105 @@ export const INSTALLATION_TYPE_CODES: Record<InstallationType, string> = {
   other: 'OTR',
 };
 
+export const DEFAULT_INSTALLATION_TYPE_COLORS: Record<InstallationType, string> = {
+  wind: '#10b981',
+  pv: '#eab308',
+  thermosolar: '#f97316',
+  substation: '#8b5cf6',
+  control_center: '#0ea5e9',
+  bess: '#06b6d4',
+  hydro: '#3b82f6',
+  other: '#94a3b8',
+};
+
 export const WIND_TECHNOLOGISTS = [
   'Gamesa',
-  'Siemens Gamesa',
   'Vestas',
   'GE',
   'Nordex',
   'Acciona',
   'Enercon',
-  'Alstom / Ecotècnia',
+  'Alstom',
+  'Ecotecnia',
   'Suzlon',
   'Goldwind',
   'Envision',
   'Ingeteam',
   'Made',
-  'Otro tecnólogo',
 ] as const;
+
+export const DEFAULT_AVIFAUNA_TECHNOLOGISTS = [
+  'Biodiv',
+  '3D Observer',
+  'DTBird',
+  'Bioseco',
+  'Artificial Vision',
+  'Isotrol',
+  'Gamesa',
+  'Vestas',
+] as const;
+
+export const INSTALLATION_COLUMN_KEYS = [
+  'park',
+  'powerTech',
+  'statusInventory',
+  'evacuationSubstation',
+  'notes',
+] as const;
+
+export type InstallationColumnKey = (typeof INSTALLATION_COLUMN_KEYS)[number];
+
+export const INSTALLATION_COLUMN_LABELS: Record<InstallationColumnKey, string> = {
+  park: 'Tipología y Parque',
+  powerTech: 'Potencia y Datos Técnicos',
+  statusInventory: 'Estado e Inventario',
+  evacuationSubstation: 'SET de Evacuación',
+  notes: 'Observaciones',
+};
+
+export const DEFAULT_INSTALLATION_COLUMNS: InstallationColumnKey[] = [
+  'park',
+  'powerTech',
+  'statusInventory',
+];
+
+export const DASHBOARD_WIDGET_IDS = [
+  // KPIs numéricos (fila superior)
+  'kpi_installations',
+  'kpi_devices',
+  'kpi_turbines',
+  'kpi_avifauna',
+  'kpi_chiroptera',
+  'kpi_diagrams',
+  'kpi_validated',
+  'kpi_ips',
+  // Tarjetas descriptivas y gráficas (zona central)
+  'chart_installations_by_type',
+  'chart_devices_by_role',
+  'chart_turbines_by_tech',
+  'card_installations_by_status',
+  'card_pv_summary',
+  // Información del sistema y consistencia (zona inferior)
+  'sys_consistency_alerts',
+  'sys_recent_activity',
+] as const;
+
+export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
+
+export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetId[] = [
+  'kpi_installations',
+  'kpi_devices',
+  'kpi_turbines',
+  'kpi_avifauna',
+  'kpi_chiroptera',
+  'kpi_diagrams',
+  'kpi_validated',
+  'kpi_ips',
+  'chart_installations_by_type',
+  'chart_devices_by_role',
+  'card_installations_by_status',
+  'sys_consistency_alerts',
+];
 
 export const VALIDATION_STATUSES = [
   'in_preparation',
@@ -171,6 +254,8 @@ export const BUILTIN_ICON_KEYS = [
   // Energías Renovables y Planta
   'wind_turbine',
   'wind_farm_net',
+  'bird_avifauna',
+  'bat_chiroptera',
   'control_center_cc',
   'solar_panel',
   'solar_tracker',
@@ -228,6 +313,8 @@ export type BuiltinIconKey = (typeof BUILTIN_ICON_KEYS)[number];
 export const BUILTIN_ICON_LABELS: Record<BuiltinIconKey, string> = {
   wind_turbine: 'Aerogenerador (Mástil 3 palas)',
   wind_farm_net: 'Red de Aeros (Varios pequeños aerogeneradores)',
+  bird_avifauna: 'Avifauna (Ave en vuelo)',
+  bat_chiroptera: 'Quirópteros (Murciélago)',
   control_center_cc: 'Centro de Control (CC)',
   solar_panel: 'Placa Solar Fotovoltaica Inclinada',
   solar_tracker: 'Tracker / Seguidor Solar',

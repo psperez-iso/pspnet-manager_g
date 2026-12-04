@@ -1377,6 +1377,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
 
         {/* Confirmación obligatoria antes de borrar cualquier IP o Puerto */}
         <ConfirmDialog
+        requireChallengeCode
           open={ipToDelete !== null}
           title="Eliminar dirección IP"
           description={
@@ -1390,6 +1391,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
         />
 
         <ConfirmDialog
+        requireChallengeCode
           open={ifaceToDelete !== null}
           title="Eliminar puerto / interfaz"
           description={

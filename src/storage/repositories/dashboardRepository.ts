@@ -17,9 +17,25 @@ export interface DashboardMetrics {
   totalIpAddresses: number;
   totalConnections: number;
   pendingConnections: number;
+  totalWindTurbines: number;
+  avifaunaTurbinesCount: number;
+  avifaunaAutoCount: number;
+  avifaunaManualCount: number;
+  chiropteraTurbinesCount: number;
+  totalNominalPowerMw: number;
+  totalReleasedPowerMw: number;
+  pvTotals: {
+    plants: number;
+    cts: number;
+    inverters: number;
+    stringBoxes: number;
+    trackers: number;
+    panels: number;
+  };
   installationsByType: Partial<Record<InstallationType, number>>;
   installationsByStatus: Partial<Record<ValidationStatus, number>>;
   devicesByRole: Record<string, number>;
+  turbinesByTechnologist: Record<string, number>;
   duplicateIpsDetected: number;
   incoherentIpsDetected: number;
   lastBackupAt?: string;
@@ -33,6 +49,7 @@ export class DashboardRepository {
       installations,
       groups,
       devices,
+      windTurbines,
       diagrams,
       networks,
       interfaces,
@@ -43,6 +60,7 @@ export class DashboardRepository {
       this.database.installations.toArray(),
       this.database.groups.toArray(),
       this.database.devices.toArray(),
+      this.database.windTurbines.toArray(),
       this.database.diagrams.toArray(),
       this.database.networks.toArray(),
       this.database.interfaces.toArray(),
@@ -54,12 +72,35 @@ export class DashboardRepository {
     const installationsByType: Partial<Record<InstallationType, number>> = {};
     const installationsByStatus: Partial<Record<ValidationStatus, number>> = {};
     let validatedInstallations = 0;
+    let totalNominalPowerMw = 0;
+    let totalReleasedPowerMw = 0;
+
+    const pvTotals = {
+      plants: 0,
+      cts: 0,
+      inverters: 0,
+      stringBoxes: 0,
+      trackers: 0,
+      panels: 0,
+    };
 
     for (const inst of installations) {
       installationsByType[inst.type] = (installationsByType[inst.type] ?? 0) + 1;
-      installationsByStatus[inst.status] = (installationsByStatus[inst.status] ?? 0) + 1;
+      installationsByStatus[inst.status] =
+        (installationsByStatus[inst.status] ?? 0) + 1;
       if (inst.status === 'validated') {
         validatedInstallations += 1;
+      }
+      if (inst.nominalPowerMw) totalNominalPowerMw += inst.nominalPowerMw;
+      if (inst.releasedPowerMw) totalReleasedPowerMw += inst.releasedPowerMw;
+
+      if (inst.type === 'pv') {
+        pvTotals.plants += 1;
+        pvTotals.cts += inst.pvConfig?.ctCount ?? 0;
+        pvTotals.inverters += inst.pvConfig?.invertersCount ?? 0;
+        pvTotals.stringBoxes += inst.pvConfig?.stringBoxesCount ?? 0;
+        pvTotals.trackers += inst.pvConfig?.trackersCount ?? 0;
+        pvTotals.panels += inst.pvConfig?.solarPanelsCount ?? 0;
       }
     }
 
@@ -75,25 +116,40 @@ export class DashboardRepository {
       }
     }
 
+    const turbinesByTechnologist: Record<string, number> = {};
+    let avifaunaAutoCount = 0;
+    let avifaunaManualCount = 0;
+    let chiropteraTurbinesCount = 0;
+
+    for (const tb of windTurbines) {
+      const tech = tb.technologist?.trim() || 'Sin tecnólogo';
+      turbinesByTechnologist[tech] = (turbinesByTechnologist[tech] ?? 0) + 1;
+      if (tb.avifaunaMode === 'auto') avifaunaAutoCount += 1;
+      else if (tb.avifaunaMode === 'manual') avifaunaManualCount += 1;
+      if (tb.hasChiroptera) chiropteraTurbinesCount += 1;
+    }
+
     const seenIpsByInstallation = new Map<string, number>();
     const netMap = new Map(networks.map((n) => [n.id, n]));
     let incoherentIpsDetected = 0;
 
     for (const ip of ipAddresses) {
-      const scopeKey = `${ip.installationId}::${ip.address}`;
-      seenIpsByInstallation.set(
-        scopeKey,
-        (seenIpsByInstallation.get(scopeKey) ?? 0) + 1
-      );
+      const key = `${ip.installationId}::${ip.address}`;
+      seenIpsByInstallation.set(key, (seenIpsByInstallation.get(key) ?? 0) + 1);
 
       const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
       const issues = evaluateIpCoherence({
-        address: ip.address,
+        ipAddress: ip.address,
         prefixLength: ip.prefixLength,
         gateway: ip.gateway,
-        associatedNetworkCidr: assocNet?.cidr,
-        associatedNetworkVlan: assocNet?.vlanId,
-        ipVlanId: ip.vlanId,
+        vlanId: ip.vlanId,
+        associatedNetwork: assocNet
+          ? {
+              cidr: assocNet.cidr,
+              vlanId: assocNet.vlanId,
+              defaultGateway: assocNet.defaultGateway,
+            }
+          : undefined,
       });
       if (issues.length > 0) {
         incoherentIpsDetected += 1;
@@ -102,9 +158,7 @@ export class DashboardRepository {
 
     let duplicateIpsDetected = 0;
     for (const count of seenIpsByInstallation.values()) {
-      if (count > 1) {
-        duplicateIpsDetected += 1;
-      }
+      if (count > 1) duplicateIpsDetected += 1;
     }
 
     const pendingConnections = connections.filter(
@@ -115,17 +169,26 @@ export class DashboardRepository {
       totalInstallations: installations.length,
       totalDevices: visibleCount,
       hiddenDevices: hiddenCount,
-      totalGroups: groups.length,
+      totalGroups: groups.filter((g) => !g.hidden).length,
       totalDiagrams: diagrams.length,
       validatedInstallations,
       totalNetworks: networks.length,
-      totalInterfaces: interfaces.length,
+      totalInterfaces: interfaces.filter((i) => !i.hidden).length,
       totalIpAddresses: ipAddresses.length,
       totalConnections: connections.length,
       pendingConnections,
+      totalWindTurbines: windTurbines.length,
+      avifaunaTurbinesCount: avifaunaAutoCount + avifaunaManualCount,
+      avifaunaAutoCount,
+      avifaunaManualCount,
+      chiropteraTurbinesCount,
+      totalNominalPowerMw: Math.round(totalNominalPowerMw * 100) / 100,
+      totalReleasedPowerMw: Math.round(totalReleasedPowerMw * 100) / 100,
+      pvTotals,
       installationsByType,
       installationsByStatus,
       devicesByRole,
+      turbinesByTechnologist,
       duplicateIpsDetected,
       incoherentIpsDetected,
       lastBackupAt: settings?.lastBackupAt,

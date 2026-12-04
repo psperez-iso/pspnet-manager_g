@@ -3,7 +3,6 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   Bot,
   Database,
-  Fan,
   FileSpreadsheet,
   HardDrive,
   LayoutDashboard,
@@ -21,6 +20,7 @@ import { useAppContext } from './AppContext';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../storage/version';
 import { DeletionUndoBanner } from '../components/ui/DeletionUndoBanner';
 import { GlobalSyncHeaderBar } from '../components/ui/GlobalSyncHeaderBar';
+import { WindTurbineIcon } from '../components/ui/DeviceIconBadge';
 
 interface NavItem {
   to: string;
@@ -33,7 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
   { to: '/instalaciones', label: 'Instalaciones', icon: Wind },
   { to: '/inventario', label: 'Inventario', icon: Server },
-  { to: '/aerogeneradores', label: 'Aerogeneradores', icon: Fan },
+  { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
   { to: '/esquemas', label: 'Esquemas', icon: Network },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
   { to: '/asistente', label: 'Asistente técnico', icon: Bot },

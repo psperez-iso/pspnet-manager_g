@@ -52,6 +52,18 @@ export const createInstallationInputSchema = z.object({
   releasedPowerMw: z.number().min(0).max(50000).optional(),
   turbineCount: z.number().int().min(0).max(2000).optional(),
   turbineTechnologists: z.array(z.string()).optional(),
+  isHeaderSubstation: z.boolean().optional(),
+  evacuationSubstationId: optionalCleanString,
+  evacuationSubstationName: optionalCleanString,
+  pvConfig: z
+    .object({
+      ctCount: z.number().int().min(0).max(5000).optional(),
+      invertersCount: z.number().int().min(0).max(20000).optional(),
+      stringBoxesCount: z.number().int().min(0).max(100000).optional(),
+      trackersCount: z.number().int().min(0).max(200000).optional(),
+      solarPanelsCount: z.number().int().min(0).max(5000000).optional(),
+    })
+    .optional(),
   avifaunaConfig: z
     .object({
       enabled: z.boolean(),
@@ -312,6 +324,12 @@ export const updatePreferencesSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  installationTypeColors: z.record(z.string(), z.string()).optional(),
+  customWindTechnologists: z.array(z.string()).optional(),
+  customFaunaTechnologists: z.array(z.string()).optional(),
+  removedDefaultFaunaTechnologists: z.array(z.string()).optional(),
+  installationColumns: z.array(z.enum(INSTALLATION_COLUMN_KEYS)).min(1).optional(),
+  dashboardWidgets: z.array(z.enum(DASHBOARD_WIDGET_IDS)).optional(),
   pdfDefaultTheme: z.enum(['dark', 'light']).optional(),
 });
 
@@ -343,6 +361,7 @@ export const createWindTurbineInputSchema = z.object({
     .transform((v) => sanitizeText(v)),
   avifaunaMode: z.enum(['none', 'auto', 'manual']).optional().default('none'),
   hasChiroptera: z.boolean().optional().default(false),
+  faunaTechnologist: optionalCleanString,
   notes: z
     .string()
     .optional()

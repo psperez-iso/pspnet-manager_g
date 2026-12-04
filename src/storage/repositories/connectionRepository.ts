@@ -12,6 +12,7 @@ import {
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
 import { parseIpv4ToInt, computeNetworkFromIpAndPrefix } from '../../domain/ipv4/ipv4Engine';
+import { appActionUndoService } from '../appActionUndoService';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
 import {
@@ -105,6 +106,7 @@ export class ConnectionRepository {
    */
   async create(rawInput: CreateConnectionInput): Promise<Connection> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en enlaces de red');
     const validated = createConnectionInputSchema.parse(rawInput);
 
     let created!: Connection;
@@ -166,6 +168,7 @@ export class ConnectionRepository {
 
   async update(id: string, patch: UpdateConnectionPatch): Promise<Connection> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en enlaces de red');
     let updated!: Connection;
 
     await this.database.transaction(
@@ -260,6 +263,7 @@ export class ConnectionRepository {
 
   async delete(id: string): Promise<void> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en enlaces de red');
 
     await this.database.transaction(
       'rw',
@@ -314,6 +318,7 @@ export class ConnectionRepository {
     installationId: string
   ): Promise<{ createdCount: number }> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en enlaces de red');
     let createdCount = 0;
 
     await this.database.transaction(
@@ -484,6 +489,7 @@ export class ConnectionRepository {
    */
   async deleteSuggestedConnections(installationId: string): Promise<number> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en enlaces de red');
     let deletedCount = 0;
 
     await this.database.transaction(
@@ -534,6 +540,7 @@ export class ConnectionRepository {
     }
   ): Promise<Connection> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en enlaces de red');
     let updated!: Connection;
 
     await this.database.transaction(

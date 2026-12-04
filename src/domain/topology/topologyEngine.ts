@@ -62,25 +62,29 @@ export function resolveRootHostDeviceId(
   return cursor ? cursor.id : deviceId;
 }
 
-export interface AutoLayoutOptions {
-  viewMode?: DiagramCabinetViewMode;
-  horizontalGap?: number;
-  verticalGap?: number;
-  groupPaddingX?: number;
-  groupPaddingY?: number;
-}
-
-export interface ComputedAutoLayout {
-  nodeLayouts: Record<string, NodeLayoutEntry>;
-}
-
 /**
- * 7 ranuras perimetrales por cara (`0..6`) bien espaciadas para soportar Switches con muchas líneas
- * sin que jamás dos cables tengan que compartir el mismo punto de conexión.
+ * 8 ranuras simétricas (`0..7`) diseñadas para que NINGÚN punto caiga jamás en la frontera del 50%
+ * (entre 0.42 y 0.58 hay un margen limpio del 16% alrededor de la divisoria bicolor de un Switch Multi-VLAN).
+ * - Tramo izquierdo (VLAN 1 de 2): ranuras [0, 3] -> 9%, 20%, 31%, 42%
+ * - Tramo derecho  (VLAN 2 de 2): ranuras [4, 7] -> 58%, 69%, 80%, 91%
  */
-export const PERIMETER_SLOTS = [0, 1, 2, 3, 4, 5, 6] as const;
+export const PERIMETER_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 export type PerimeterSide = 'top' | 'bottom' | 'left' | 'right';
-export const SLOT_RATIOS = [0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88];
+export const SLOT_RATIOS = [0.09, 0.2, 0.31, 0.42, 0.58, 0.69, 0.8, 0.91];
+
+export function getSlotRangeForVlanZone(
+  zoneIndex: number,
+  totalZones: number
+): [number, number] {
+  if (totalZones <= 1) return [0, 7];
+  if (totalZones === 2) {
+    return zoneIndex === 0 ? [0, 3] : [4, 7];
+  }
+  // 3 zonas: evita 33.3% (hueco entre 0.31 y 0.42 -> usamos [0,1], [3,4], [6,7])
+  if (zoneIndex === 0) return [0, 1];
+  if (zoneIndex === 1) return [3, 4];
+  return [6, 7];
+}
 
 export function parseHandleSideAndSlot(
   handleId?: string
@@ -88,14 +92,34 @@ export function parseHandleSideAndSlot(
   if (!handleId) return null;
   const m = /^perim-(?:in|out)-(top|bottom|left|right)-(\d+)$/.exec(handleId);
   if (!m) return null;
-  return { side: m[1] as PerimeterSide, slot: Number(m[2]) };
+  const slotNum = Number(m[2]);
+  if (slotNum < 0 || slotNum >= SLOT_RATIOS.length) return null;
+  return { side: m[1] as PerimeterSide, slot: slotNum };
 }
 
-/**
- * Calcula el recuadro AJUSTADO (ceñido y sin espacio sobrante gigante) de un armario alrededor de sus dispositivos:
- * - Si el usuario NO le ha fijado tamaño manual (`manualSize !== true`), ajusta exactamente el ancho/alto a los miembros (`padX = 24`, `padTop = 52`, `padBottom = 22`), encogiendo si hace falta para que nunca quede gigante.
- * - Si el usuario SÍ cambió manualmente la forma/tamaño del armario (`manualSize === true`), RESPETA ese tamaño manual salvo que un dispositivo se salga físicamente fuera de uno de los bordes, ajustando únicamente lo mínimo indispensable para mantenerlo dentro.
- */
+export interface SwitchVlanMembershipHint {
+  switchId: string;
+  zoneIndex: number;
+  totalZones: number;
+}
+
+export interface AutoLayoutOptions {
+  viewMode?: DiagramCabinetViewMode;
+  compactSimpleNodes?: boolean;
+  horizontalGap?: number;
+  verticalGap?: number;
+  groupPaddingX?: number;
+  groupPaddingY?: number;
+  /** Mapa opcional rootDeviceId -> zona VLAN de su Switch para ordenar cada equipo en el lado de su VLAN */
+  vlanZoneHints?: Map<string, SwitchVlanMembershipHint>;
+  /** Número de VLANs por Switch para dimensionar el ancho del Switch proporcionalmente */
+  switchZoneCounts?: Map<string, number>;
+}
+
+export interface ComputedAutoLayout {
+  nodeLayouts: Record<string, NodeLayoutEntry>;
+}
+
 export function computeExpandedGroupEnvelope(params: {
   groupId: string;
   devices: Device[];
@@ -125,10 +149,10 @@ export function computeExpandedGroupEnvelope(params: {
   const prevGrp = layouts[groupId];
   if (members.length === 0) return prevGrp ?? null;
 
-  // Márgenes holgados bajo la cabecera del armario (76px) y en la base inferior (38px, especialmente para Hyper-V con hijos)
-  const padX = 32;
-  const padTop = 76;
-  const padBottom = 38;
+  // Márgenes proporcionales y equilibrados a cada lado, bajo cabecera y en el extremo inferior
+  const padX = 28;
+  const padTop = 68;
+  const padBottom = 32;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -139,10 +163,10 @@ export function computeExpandedGroupEnvelope(params: {
     const l = layouts[m.id];
     const isSw = m.role === 'switch' && (degMap?.get(m.id) ?? 0) >= 2;
     const kids = childCountMap?.get(m.id) ?? 0;
-    const w = compactMode ? (isSw ? 280 : 68) : l.width ?? (isSw ? 480 : 245);
+    const w = compactMode ? (isSw ? 280 : 68) : l.width ?? (isSw ? 520 : 245);
     const h = compactMode
       ? 68
-      : l.height ?? (isSw ? 88 : 144 + kids * 74);
+      : l.height ?? (isSw ? 88 : 138 + kids * 72);
     if (l.x < minX) minX = l.x;
     if (l.y < minY) minY = l.y;
     if (l.x + w > maxX) maxX = l.x + w;
@@ -154,7 +178,6 @@ export function computeExpandedGroupEnvelope(params: {
   const tightRight = Math.round(maxX + padX);
   const tightBottom = Math.round(maxY + padBottom);
 
-  // Si el usuario redimensionó manualmente el armario, respetar su forma/tamaño manual siempre que los miembros quepan dentro
   if (!forceTighten && prevGrp?.manualSize && prevGrp.width && prevGrp.height) {
     const curLeft = prevGrp.x;
     const curTop = prevGrp.y;
@@ -178,17 +201,56 @@ export function computeExpandedGroupEnvelope(params: {
     };
   }
 
-  // Envolvente ceñida ajustada exactamente al contenido real (ni gigante ni desbordada)
   return {
     entityId: groupId,
     entityKind: 'group',
     x: tightX,
     y: tightY,
-    width: Math.max(280, tightRight - tightX),
+    width: Math.max(275, tightRight - tightX),
     height: Math.max(175, tightBottom - tightY),
     manualSize: false,
     hidden: prevGrp?.hidden ?? false,
   };
+}
+
+/**
+ * Evita cualquier solapamiento horizontal entre tarjetas de una misma fila garantizando una separación mínima `minGap`.
+ */
+function resolveHorizontalRowCollisions(
+  items: Array<{ id: string; desiredCx: number; width: number; y: number; height: number }>,
+  minGap = 36
+): Map<string, { x: number; y: number; width: number; height: number }> {
+  const out = new Map<string, { x: number; y: number; width: number; height: number }>();
+  if (items.length === 0) return out;
+
+  const sorted = [...items].sort((a, b) => a.desiredCx - b.desiredCx);
+  const xs = sorted.map((it) => it.desiredCx - it.width / 2);
+
+  // Barrido izquierda -> derecha para separar solapes
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prevRight = xs[i - 1] + sorted[i - 1].width;
+    if (xs[i] < prevRight + minGap) {
+      xs[i] = prevRight + minGap;
+    }
+  }
+
+  // recentrar suavemente alrededor del centro medio deseado
+  const desiredMid =
+    (sorted[0].desiredCx + sorted[sorted.length - 1].desiredCx) / 2;
+  const actualMid =
+    (xs[0] + (xs[sorted.length - 1] + sorted[sorted.length - 1].width)) / 2;
+  const shift = desiredMid - actualMid;
+
+  sorted.forEach((it, idx) => {
+    out.set(it.id, {
+      x: Math.round(xs[idx] + shift),
+      y: Math.round(it.y),
+      width: it.width,
+      height: it.height,
+    });
+  });
+
+  return out;
 }
 
 export function computeDeterministicAutoLayout(params: {
@@ -196,6 +258,7 @@ export function computeDeterministicAutoLayout(params: {
   groups: Group[];
   connections: Connection[];
   existingLayouts?: Record<string, NodeLayoutEntry>;
+  lockedUnconfiguredIds?: Set<string>;
   options?: AutoLayoutOptions;
 }): ComputedAutoLayout {
   const {
@@ -203,13 +266,17 @@ export function computeDeterministicAutoLayout(params: {
     groups,
     connections,
     existingLayouts = {},
+    lockedUnconfiguredIds = new Set<string>(),
     options = {},
   } = params;
 
   const viewMode: DiagramCabinetViewMode = options.viewMode ?? 'with_cabinets';
-  const colSpacing = options.horizontalGap ?? 310;
-  const grpPadX = options.groupPaddingX ?? 32;
-  const grpPadTop = options.groupPaddingY ?? 76;
+  const compactSimple = Boolean(options.compactSimpleNodes);
+  const colSpacing = compactSimple ? 165 : options.horizontalGap ?? 300;
+  const grpPadX = options.groupPaddingX ?? 28;
+  const grpPadTop = options.groupPaddingY ?? 68;
+  const vlanHints = options.vlanZoneHints ?? new Map<string, SwitchVlanMembershipHint>();
+  const switchZoneCounts = options.switchZoneCounts ?? new Map<string, number>();
 
   const visibleDevices = devices.filter((d) => !d.isHidden);
   const devMap = new Map(visibleDevices.map((d) => [d.id, d]));
@@ -236,6 +303,9 @@ export function computeDeterministicAutoLayout(params: {
     const sRoot = resolveRootHostDeviceId(conn.sourceDeviceId, devMap);
     const tRoot = resolveRootHostDeviceId(conn.targetDeviceId, devMap);
     if (sRoot === tRoot) continue;
+    if (lockedUnconfiguredIds.has(sRoot) || lockedUnconfiguredIds.has(tRoot)) {
+      continue;
+    }
     if (adj.has(sRoot) && adj.has(tRoot)) {
       adj.get(sRoot)!.add(tRoot);
       adj.get(tRoot)!.add(sRoot);
@@ -265,9 +335,15 @@ export function computeDeterministicAutoLayout(params: {
 
     const estSize = (d: Device, deg: number) => {
       const prev = existingLayouts[d.id];
-      const isSwBus = d.role === 'switch' && deg >= 2;
+      const zCnt = switchZoneCounts.get(d.id) ?? 1;
+      const isSwBus = d.role === 'switch' && (deg >= 2 || zCnt >= 2);
+
+      if (compactSimple && !isSwBus) {
+        return { w: 68, h: 68 };
+      }
+
       const defaultW = isSwBus
-        ? Math.max(440, Math.min(680, deg * 125))
+        ? Math.max(zCnt >= 2 ? 620 : 480, Math.min(860, deg * 140))
         : 245;
       const w = prev?.manualSize && prev.width ? prev.width : defaultW;
       const h =
@@ -275,20 +351,18 @@ export function computeDeterministicAutoLayout(params: {
           ? prev.height
           : isSwBus
             ? 88
-            : 144 + (childCountMap.get(d.id) ?? 0) * 74;
+            : 138 + (childCountMap.get(d.id) ?? 0) * 72;
       return { w, h };
     };
 
-    const rowGapY = compactInsideCabinet ? 115 : 148;
-    const itemGapX = compactInsideCabinet ? 280 : colSpacing;
+    const rowGapY = compactSimple ? 95 : compactInsideCabinet ? 92 : 148;
+    const itemGapX = compactSimple ? 145 : compactInsideCabinet ? 275 : colSpacing;
 
     if (connected.length > 0) {
       const sortedByHub = [...connected].sort((a, b) => {
         const aSw = a.role === 'switch' ? 1 : 0;
         const bSw = b.role === 'switch' ? 1 : 0;
-        if (aSw !== bSw && degreeOf(a.id) >= 2 && degreeOf(b.id) >= 2) {
-          return bSw - aSw;
-        }
+        if (aSw !== bSw) return bSw - aSw;
         const dDiff = degreeOf(b.id) - degreeOf(a.id);
         if (dDiff !== 0) return dDiff;
         return getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role);
@@ -296,80 +370,129 @@ export function computeDeterministicAutoLayout(params: {
 
       const mainHub = sortedByHub[0];
       const hubSize = estSize(mainHub, degreeOf(mainHub.id));
+      const hubLeft = Math.round(centerX - hubSize.w / 2);
+      const hubTop = Math.round(centerY - hubSize.h / 2);
       const placed = new Set<string>([mainHub.id]);
 
       posMap.set(mainHub.id, {
-        x: Math.round(centerX - hubSize.w / 2),
-        y: Math.round(centerY - hubSize.h / 2),
+        x: hubLeft,
+        y: hubTop,
         width: hubSize.w,
         height: hubSize.h,
       });
 
+      // Ordenar vecinos directos primero por su zona VLAN en el Switch (`0` izq, `1` dcha) para que cada VLAN quede agrupada en su extremo!
       const directNeighbors = connected
         .filter((d) => !placed.has(d.id) && adj.get(mainHub.id)?.has(d.id))
-        .sort(
-          (a, b) =>
+        .sort((a, b) => {
+          const za =
+            vlanHints.get(a.id)?.switchId === mainHub.id
+              ? vlanHints.get(a.id)!.zoneIndex
+              : 0.5;
+          const zb =
+            vlanHints.get(b.id)?.switchId === mainHub.id
+              ? vlanHints.get(b.id)!.zoneIndex
+              : 0.5;
+          if (za !== zb) return za - zb;
+          return (
             getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role) ||
             a.name.localeCompare(b.name, 'es')
-        );
+          );
+        });
 
       const topRow: Device[] = [];
       const bottomRow: Device[] = [];
 
-      directNeighbors.forEach((dev) => {
+      // Repartir equilibradamente arriba y abajo DENTRO de cada zona VLAN
+      const byZone = new Map<number, Device[]>();
+      for (const dev of directNeighbors) {
         placed.add(dev.id);
-        if (
-          (dev.role === 'firewall' || dev.role === 'router' || dev.role === 'vsat_modem') &&
-          topRow.length <= Math.ceil(directNeighbors.length / 2)
-        ) {
-          topRow.push(dev);
-        } else if (
-          dev.role === 'server' ||
-          dev.role === 'hypervisor' ||
-          (childCountMap.get(dev.id) ?? 0) > 0
-        ) {
-          bottomRow.push(dev);
-        } else if (topRow.length <= bottomRow.length) {
-          topRow.push(dev);
-        } else {
-          bottomRow.push(dev);
+        const z =
+          vlanHints.get(dev.id)?.switchId === mainHub.id
+            ? vlanHints.get(dev.id)!.zoneIndex
+            : -1;
+        const arr = byZone.get(z) ?? [];
+        arr.push(dev);
+        byZone.set(z, arr);
+      }
+
+      for (const [, zoneDevs] of Array.from(byZone.entries()).sort(
+        (a, b) => a[0] - b[0]
+      )) {
+        let localTop = 0;
+        let localBot = 0;
+        for (const dev of zoneDevs) {
+          if (
+            (dev.role === 'firewall' ||
+              dev.role === 'router' ||
+              dev.role === 'vsat_modem') &&
+            localTop <= Math.ceil(zoneDevs.length / 2)
+          ) {
+            topRow.push(dev);
+            localTop += 1;
+          } else if (
+            dev.role === 'server' ||
+            dev.role === 'hypervisor' ||
+            (childCountMap.get(dev.id) ?? 0) > 0
+          ) {
+            bottomRow.push(dev);
+            localBot += 1;
+          } else if (localTop <= localBot) {
+            topRow.push(dev);
+            localTop += 1;
+          } else {
+            bottomRow.push(dev);
+            localBot += 1;
+          }
         }
-      });
-
-      if (topRow.length > 0) {
-        const spanTop = (topRow.length - 1) * itemGapX;
-        topRow.forEach((dev, idx) => {
-          const sz = estSize(dev, degreeOf(dev.id));
-          const cx =
-            topRow.length === 1
-              ? centerX
-              : centerX - spanTop / 2 + idx * itemGapX;
-          posMap.set(dev.id, {
-            x: Math.round(cx - sz.w / 2),
-            y: Math.round(centerY - hubSize.h / 2 - rowGapY - sz.h),
-            width: sz.w,
-            height: sz.h,
-          });
-        });
       }
 
-      if (bottomRow.length > 0) {
-        const spanBot = (bottomRow.length - 1) * itemGapX;
-        bottomRow.forEach((dev, idx) => {
+      // Calcular el centro X deseado de cada vecino apuntando a su tramo de color VLAN del Switch y resolver colisiones
+      const placeRowAlignedToSwitchZones = (rowDevs: Device[], isTop: boolean) => {
+        if (rowDevs.length === 0) return;
+        const specs = rowDevs.map((dev, idx) => {
           const sz = estSize(dev, degreeOf(dev.id));
-          const cx =
-            bottomRow.length === 1
-              ? centerX
-              : centerX - spanBot / 2 + idx * itemGapX;
-          posMap.set(dev.id, {
-            x: Math.round(cx - sz.w / 2),
-            y: Math.round(centerY + hubSize.h / 2 + rowGapY),
-            width: sz.w,
-            height: sz.h,
-          });
+          const hint = vlanHints.get(dev.id);
+          let desiredCx: number;
+          if (hint && hint.switchId === mainHub.id && hint.totalZones >= 2) {
+            // Apuntar al centro geométrico de ese tramo de VLAN en la barra del Switch
+            const zoneW = hubSize.w / hint.totalZones;
+            const sameZonePeers = rowDevs.filter(
+              (p) => vlanHints.get(p.id)?.zoneIndex === hint.zoneIndex
+            );
+            const posInZone = sameZonePeers.indexOf(dev);
+            const zoneCenter = hubLeft + zoneW * (hint.zoneIndex + 0.5);
+            const localSpan = (sameZonePeers.length - 1) * itemGapX;
+            desiredCx =
+              sameZonePeers.length <= 1
+                ? zoneCenter
+                : zoneCenter - localSpan / 2 + posInZone * itemGapX;
+          } else {
+            const span = (rowDevs.length - 1) * itemGapX;
+            desiredCx =
+              rowDevs.length === 1
+                ? centerX
+                : centerX - span / 2 + idx * itemGapX;
+          }
+          const y = isTop
+            ? hubTop - rowGapY - sz.h
+            : hubTop + hubSize.h + rowGapY;
+          return { id: dev.id, desiredCx, width: sz.w, y, height: sz.h };
         });
-      }
 
+        const resolved = resolveHorizontalRowCollisions(
+          specs,
+          compactSimple ? 28 : 36
+        );
+        for (const [id, box] of resolved.entries()) {
+          posMap.set(id, box);
+        }
+      };
+
+      placeRowAlignedToSwitchZones(topRow, true);
+      placeRowAlignedToSwitchZones(bottomRow, false);
+
+      // Satélites de 2º salto
       const remainingConnected = connected.filter((d) => !placed.has(d.id));
       const satelliteOffsetCount = new Map<string, number>();
 
@@ -386,14 +509,14 @@ export function computeDeterministicAutoLayout(params: {
 
           const anchorCenter = anchorBox.x + anchorBox.width / 2;
           const placeOnLeft = anchorCenter <= centerX;
-          const sideGap = compactInsideCabinet ? 90 : 130;
+          const sideGap = compactSimple ? 75 : compactInsideCabinet ? 64 : 125;
           const sx = placeOnLeft
             ? anchorBox.x - sideGap - sz.w
             : anchorBox.x + anchorBox.width + sideGap;
           const sy =
             anchorBox.y +
             (anchorBox.height - sz.h) / 2 +
-            idxSat * (sz.h + 28);
+            idxSat * (sz.h + 26);
 
           posMap.set(sat.id, {
             x: Math.round(sx),
@@ -404,8 +527,8 @@ export function computeDeterministicAutoLayout(params: {
         } else {
           const idxRem = placed.size;
           posMap.set(sat.id, {
-            x: Math.round(centerX - 300 + (idxRem % 3) * itemGapX),
-            y: Math.round(centerY + 260 + Math.floor(idxRem / 3) * 165),
+            x: Math.round(centerX - 280 + (idxRem % 3) * itemGapX),
+            y: Math.round(centerY + 250 + Math.floor(idxRem / 3) * 160),
             width: sz.w,
             height: sz.h,
           });
@@ -414,33 +537,36 @@ export function computeDeterministicAutoLayout(params: {
       }
     }
 
-    let maxConnectedY = centerY + 60;
+    let maxConnectedY = centerY + 40;
     for (const box of posMap.values()) {
       if (box.y + box.height > maxConnectedY) {
         maxConnectedY = box.y + box.height;
       }
     }
 
+    // Equipos sin conexión (dentro de un armario como Router + NPort en Armario Teleco se colocan compactos con separación proporcional corta!)
     if (isolated.length > 0) {
+      const isoGapY = compactInsideCabinet ? 38 : 135;
       const isoRowY =
-        connected.length > 0
-          ? maxConnectedY + (compactInsideCabinet ? 45 : 125)
-          : centerY - 60;
+        connected.length > 0 ? maxConnectedY + isoGapY : centerY - 60;
       const cols = compactInsideCabinet
-        ? Math.min(2, isolated.length)
+        ? 1
         : Math.min(5, isolated.length);
+
       isolated.forEach((dev, idx) => {
         const sz = estSize(dev, 0);
         const c = idx % cols;
         const r = Math.floor(idx / cols);
         const rowCount = Math.min(cols, isolated.length - r * cols);
-        const span = (rowCount - 1) * 275;
+        const colStep = compactSimple ? 130 : 275;
+        const span = (rowCount - 1) * colStep;
         const cx =
-          rowCount === 1 ? centerX : centerX - span / 2 + c * 275;
+          rowCount === 1 ? centerX : centerX - span / 2 + c * colStep;
+        const rowStepY = compactInsideCabinet ? sz.h + 36 : 155;
 
         posMap.set(dev.id, {
           x: Math.round(cx - sz.w / 2),
-          y: Math.round(isoRowY + r * 152),
+          y: Math.round(isoRowY + r * rowStepY),
           width: sz.w,
           height: sz.h,
         });
@@ -458,10 +584,10 @@ export function computeDeterministicAutoLayout(params: {
       if (b.y + b.height > maxY) maxY = b.y + b.height;
     }
     if (!Number.isFinite(minX)) {
-      minX = centerX - 130;
-      maxX = centerX + 130;
-      minY = centerY - 75;
-      maxY = centerY + 75;
+      minX = centerX - 125;
+      maxX = centerX + 125;
+      minY = centerY - 70;
+      maxY = centerY + 70;
     }
 
     return {
@@ -472,6 +598,7 @@ export function computeDeterministicAutoLayout(params: {
 
   if (
     viewMode === 'without_cabinets' ||
+    viewMode === 'simple' ||
     groups.filter((g) => !g.hidden).length === 0
   ) {
     const { positions } = layoutHorizontalCluster(rootDevices, 860, 440, false);
@@ -491,7 +618,7 @@ export function computeDeterministicAutoLayout(params: {
     return { nodeLayouts: nextLayouts };
   }
 
-  // MODO CON ARMARIOS: Armarios ceñidos y compactos sin espacio vacío sobrante
+  // MODO CON ARMARIOS: Armarios proporcionales y conscientes de las zonas Multi-VLAN del Switch principal!
   const visibleGroups = groups.filter((g) => !g.hidden);
   const visibleGroupMap = new Map(visibleGroups.map((g) => [g.id, g]));
 
@@ -514,6 +641,7 @@ export function computeDeterministicAutoLayout(params: {
   interface PreparedHorizontalCab {
     group: Group;
     score: number;
+    dominantVlanZone: number | null;
     width: number;
     height: number;
     localOffsets: Map<string, { dx: number; dy: number; width: number }>;
@@ -522,15 +650,28 @@ export function computeDeterministicAutoLayout(params: {
   const preparedCabs: PreparedHorizontalCab[] = visibleGroups.map((grp) => {
     const members = devicesByGroup.get(grp.id) ?? [];
     const score = members.reduce(
-      (acc, d) => acc + degreeOf(d.id) * 4 + 1,
+      (acc, d) => acc + degreeOf(d.id) * 4 + (d.role === 'switch' ? 12 : 1),
       0
     );
+
+    // Detectar si los miembros de este armario satélite pertenecen mayoritariamente a la VLAN izquierda (0) o derecha (>=1)
+    let zoneSum = 0;
+    let zoneCount = 0;
+    for (const m of members) {
+      const h = vlanHints.get(m.id);
+      if (h && h.totalZones >= 2) {
+        zoneSum += h.zoneIndex / Math.max(1, h.totalZones - 1);
+        zoneCount += 1;
+      }
+    }
+    const dominantVlanZone = zoneCount > 0 ? zoneSum / zoneCount : null;
 
     if (grp.collapsed || members.length === 0) {
       return {
         group: grp,
         score,
-        width: grp.collapsed ? 280 : 295,
+        dominantVlanZone,
+        width: grp.collapsed ? 280 : 290,
         height: grp.collapsed ? 82 : 175,
         localOffsets: new Map(),
       };
@@ -541,8 +682,8 @@ export function computeDeterministicAutoLayout(params: {
     const innerH = cluster.bounds.maxY - cluster.bounds.minY;
 
     const prevGrp = existingLayouts[grp.id];
-    const snugW = Math.max(300, innerW + grpPadX * 2);
-    const snugH = Math.max(200, innerH + grpPadTop + 38);
+    const snugW = Math.max(285, innerW + grpPadX * 2);
+    const snugH = Math.max(180, innerH + grpPadTop + 32);
 
     const boxW =
       prevGrp?.manualSize && prevGrp.width
@@ -553,11 +694,15 @@ export function computeDeterministicAutoLayout(params: {
         ? Math.max(snugH, prevGrp.height)
         : snugH;
 
+    // Centrar proporcionalmente los equipos en el interior del armario (igual margen a izquierda y derecha!)
+    const extraW = Math.max(0, boxW - (innerW + grpPadX * 2));
+    const extraH = Math.max(0, boxH - (innerH + grpPadTop + 32));
+
     const offsets = new Map<string, { dx: number; dy: number; width: number }>();
     for (const [dId, b] of cluster.positions.entries()) {
       offsets.set(dId, {
-        dx: Math.round(b.x - cluster.bounds.minX + grpPadX),
-        dy: Math.round(b.y - cluster.bounds.minY + grpPadTop),
+        dx: Math.round(b.x - cluster.bounds.minX + grpPadX + extraW / 2),
+        dy: Math.round(b.y - cluster.bounds.minY + grpPadTop + extraH / 2),
         width: b.width,
       });
     }
@@ -565,6 +710,7 @@ export function computeDeterministicAutoLayout(params: {
     return {
       group: grp,
       score,
+      dominantVlanZone,
       width: boxW,
       height: boxH,
       localOffsets: offsets,
@@ -581,7 +727,7 @@ export function computeDeterministicAutoLayout(params: {
   const hubCenterX = 960;
   const hubCenterY = 460;
   const cabGapX = 140;
-  const cabGapY = 90;
+  const cabGapY = 85;
 
   const commitCab = (cab: PreparedHorizontalCab, gx: number, gy: number) => {
     const prevGrp = existingLayouts[cab.group.id];
@@ -623,9 +769,16 @@ export function computeDeterministicAutoLayout(params: {
     const leftWing: PreparedHorizontalCab[] = [];
     const rightWing: PreparedHorizontalCab[] = [];
 
+    // Si un armario satélite pertenece a la VLAN 0 (izquierda), va al ala izquierda; si pertenece a la VLAN >=1 (derecha), va al ala derecha!
     preparedCabs.slice(1).forEach((sat, idx) => {
-      if (idx % 2 === 0) rightWing.push(sat);
-      else leftWing.push(sat);
+      if (sat.dominantVlanZone !== null) {
+        if (sat.dominantVlanZone < 0.5) leftWing.push(sat);
+        else rightWing.push(sat);
+      } else if (idx % 2 === 0) {
+        rightWing.push(sat);
+      } else {
+        leftWing.push(sat);
+      }
     });
 
     if (rightWing.length > 0) {
@@ -682,11 +835,113 @@ export function computeDeterministicAutoLayout(params: {
 }
 
 /**
- * Ajuste fino al píxel («Ajustar»):
- * 1. Cuadra nodos hojas conectados a Switches/Firewalls/Routers de forma que la coordenada exacta
- *    del punto de unión (ranura X o ranura Y) quede 100% alineada sin micro-escalones (corrige el caso NPort!).
- * 2. Recalcula envolventes ceñidas de los armarios respetando cualquier tamaño manual (`manualSize`).
+ * Compacta y centra proporcionalmente los dispositivos en el interior de cada armario cuando el usuario
+ * pulsa «Ajustar -> Sí, ajustar y ceñir armarios» (resuelve el exceso de hueco en Armario Teleco!).
  */
+function compactAndCenterMembersInsideCabinet(params: {
+  groupId: string;
+  members: Device[];
+  layouts: Record<string, NodeLayoutEntry>;
+  getWidth: (d: Device) => number;
+  getHeight: (d: Device) => number;
+}): void {
+  const { groupId, members, layouts, getWidth, getHeight } = params;
+  const placedMembers = members.filter((m) => Boolean(layouts[m.id]));
+  if (placedMembers.length === 0) return;
+
+  // Calcular centro actual del conjunto para mantener el armario en la misma zona donde el usuario lo tenía
+  let sumCx = 0;
+  let sumCy = 0;
+  for (const m of placedMembers) {
+    const l = layouts[m.id];
+    sumCx += l.x + getWidth(m) / 2;
+    sumCy += l.y + getHeight(m) / 2;
+  }
+  const anchorCx = sumCx / placedMembers.length;
+  const anchorCy = sumCy / placedMembers.length;
+
+  if (placedMembers.length >= 2) {
+    // Agrupar por filas aproximadas (si difieren > 95 px en Y son filas distintas, ej. Router arriba y Nport abajo en Armario Teleco)
+    const sortedByY = [...placedMembers].sort(
+      (a, b) => layouts[a.id].y - layouts[b.id].y
+    );
+    const rows: Device[][] = [];
+    for (const dev of sortedByY) {
+      const lastRow = rows[rows.length - 1];
+      if (!lastRow) {
+        rows.push([dev]);
+      } else {
+        const refY = layouts[lastRow[0].id].y;
+        if (Math.abs(layouts[dev.id].y - refY) <= 95) {
+          lastRow.push(dev);
+        } else {
+          rows.push([dev]);
+        }
+      }
+    }
+
+    const rowGapY = 38; // Separación vertical limpia y compacta entre filas internas
+    const colGapX = 44; // Separación horizontal limpia y simétrica entre equipos de la misma fila
+
+    const rowHeights = rows.map((r) =>
+      Math.max(...r.map((d) => getHeight(d)))
+    );
+    const totalInnerH =
+      rowHeights.reduce((s, h) => s + h, 0) + (rows.length - 1) * rowGapY;
+
+    let cursorY = anchorCy - totalInnerH / 2;
+    rows.forEach((rowDevs, rIdx) => {
+      rowDevs.sort((a, b) => layouts[a.id].x - layouts[b.id].x);
+      const totalRowW =
+        rowDevs.reduce((s, d) => s + getWidth(d), 0) +
+        (rowDevs.length - 1) * colGapX;
+      let cursorX = anchorCx - totalRowW / 2;
+      const rH = rowHeights[rIdx];
+
+      for (const dev of rowDevs) {
+        const w = getWidth(dev);
+        const h = getHeight(dev);
+        layouts[dev.id] = {
+          ...layouts[dev.id],
+          x: Math.round(cursorX),
+          y: Math.round(cursorY + (rH - h) / 2),
+        };
+        cursorX += w + colGapX;
+      }
+      cursorY += rH + rowGapY;
+    });
+  }
+
+  const padX = 28;
+  const padTop = 68;
+  const padBottom = 30;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const m of placedMembers) {
+    const l = layouts[m.id];
+    const w = getWidth(m);
+    const h = getHeight(m);
+    if (l.x < minX) minX = l.x;
+    if (l.y < minY) minY = l.y;
+    if (l.x + w > maxX) maxX = l.x + w;
+    if (l.y + h > maxY) maxY = l.y + h;
+  }
+
+  layouts[groupId] = {
+    entityId: groupId,
+    entityKind: 'group',
+    x: Math.round(minX - padX),
+    y: Math.round(minY - padTop),
+    width: Math.max(275, Math.round(maxX - minX + padX * 2)),
+    height: Math.max(175, Math.round(maxY - minY + padTop + padBottom)),
+    manualSize: false,
+    hidden: layouts[groupId]?.hidden ?? false,
+  };
+}
+
 export function computeSnapAlignAdjustment(params: {
   devices: Device[];
   groups: Group[];
@@ -694,6 +949,7 @@ export function computeSnapAlignAdjustment(params: {
   currentLayouts: Record<string, NodeLayoutEntry>;
   viewMode: DiagramCabinetViewMode;
   adjustCabinetsToo?: boolean;
+  compactSimpleNodes?: boolean;
 }): Record<string, NodeLayoutEntry> {
   const {
     devices,
@@ -702,6 +958,7 @@ export function computeSnapAlignAdjustment(params: {
     currentLayouts,
     viewMode,
     adjustCabinetsToo = true,
+    compactSimpleNodes = false,
   } = params;
   const next: Record<string, NodeLayoutEntry> = {};
   for (const [k, v] of Object.entries(currentLayouts)) {
@@ -735,18 +992,39 @@ export function computeSnapAlignAdjustment(params: {
 
   const getWidth = (d: Device) => {
     const l = next[d.id];
+    const isSw = d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2;
+    if (compactSimpleNodes && !isSw) return 68;
     if (l?.width) return l.width;
-    return d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2 ? 480 : 245;
+    return isSw ? 520 : 245;
   };
   const getHeight = (d: Device) => {
     const l = next[d.id];
+    const isSw = d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2;
+    if (compactSimpleNodes && !isSw) return 68;
     if (l?.height) return l.height;
-    return d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2
-      ? 84
-      : 126 + (childCountMap.get(d.id) ?? 0) * 56;
+    return isSw ? 88 : 138 + (childCountMap.get(d.id) ?? 0) * 72;
   };
 
-  // Paso 1: pre-asignar ranuras sobre las coordenadas actuales para conocer exactamente qué slot usará cada conexión
+  // Si estamos en vista Con armarios y el usuario pidió ceñir/ajustar los armarios,
+  // primero compactar y centrar simétricamente los dispositivos de los armarios satélite pequeños (ej. Armario Teleco con Router + NPort)
+  if (viewMode === 'with_cabinets' && adjustCabinetsToo) {
+    for (const grp of groups.filter((g) => !g.hidden && !g.collapsed)) {
+      const members = rootDevices.filter((d) => d.groupId === grp.id);
+      const hasMainSwitch = members.some(
+        (m) => m.role === 'switch' && (degMap.get(m.id) ?? 0) >= 2
+      );
+      if (!hasMainSwitch && members.length > 0) {
+        compactAndCenterMembersInsideCabinet({
+          groupId: grp.id,
+          members,
+          layouts: next,
+          getWidth,
+          getHeight,
+        });
+      }
+    }
+  }
+
   const nodePosMap = new Map<
     string,
     { x: number; y: number; width: number; height: number; isSwitchBus: boolean }
@@ -781,7 +1059,6 @@ export function computeSnapAlignAdjustment(params: {
     nodePositions: nodePosMap,
   });
 
-  // Paso 2: anclar primero Hubs y alinear al píxel exacto los nodos conectados (si tienen 1 enlace al Hub y están cerca en X o en Y)
   const byDegreeDesc = [...rootDevices].sort((a, b) => {
     const degDiff = (degMap.get(b.id) ?? 0) - (degMap.get(a.id) ?? 0);
     if (degDiff !== 0) return degDiff;
@@ -821,8 +1098,6 @@ export function computeSnapAlignAdjustment(params: {
         hubIsSrc ? assigned?.targetHandle : assigned?.sourceHandle
       );
 
-      // Si se unen horizontalmente (left/right, como Switch ↔ NPort o Firewall ↔ Servidor OPC) y están a altura similar (±110px),
-      // igualar exactamente la coordenada Y de las dos ranuras conectadas para que salga una RECTA HORIZONTAL PERFECTA!
       if (
         hubParsed &&
         peerParsed &&
@@ -840,7 +1115,6 @@ export function computeSnapAlignAdjustment(params: {
         (peerParsed.side === 'top' || peerParsed.side === 'bottom') &&
         Math.abs(peerCx - hubCx) <= 105
       ) {
-        // Si están encima/debajo cercanos al centro, alinear exactamente las ranuras X para una RECTA VERTICAL PERFECTA!
         const hubHandleX = hubLayout.x + hubW * SLOT_RATIOS[hubParsed.slot];
         const peerOffsetX = peerW * SLOT_RATIOS[peerParsed.slot];
         peerLayout.x = Math.round(hubHandleX - peerOffsetX);
@@ -848,7 +1122,7 @@ export function computeSnapAlignAdjustment(params: {
     }
   }
 
-  // Si el usuario eligió ajustar también los armarios, ceñirlos limpiamente alrededor de sus dispositivos según su posición
+  // Re-ceñir todos los armarios tras alinear dispositivos si `adjustCabinetsToo === true`
   if (viewMode === 'with_cabinets' && adjustCabinetsToo) {
     for (const grp of groups.filter((g) => !g.hidden && !g.collapsed)) {
       const env = computeExpandedGroupEnvelope({
@@ -858,6 +1132,7 @@ export function computeSnapAlignAdjustment(params: {
         degMap,
         childCountMap,
         forceTighten: true,
+        compactMode: compactSimpleNodes,
       });
       if (env) {
         next[grp.id] = env;
@@ -875,7 +1150,6 @@ function findClosestFreeSlot(
   usedSlots: Set<number>,
   preferredRange?: [number, number]
 ): number | null {
-  // 1) Intentar primero dentro del tramo de VLAN correspondiente del Switch si se indicó
   if (preferredRange) {
     let bestInZone: number | null = null;
     let bestZoneDist = Infinity;
@@ -892,7 +1166,6 @@ function findClosestFreeSlot(
     if (bestInZone !== null) return bestInZone;
   }
 
-  // 2) Si no hay tramo restringido o estaba lleno, elegir la ranura libre más próxima
   let bestSlot: number | null = null;
   let bestDist = Infinity;
   for (const slot of PERIMETER_SLOTS) {
@@ -908,11 +1181,32 @@ function findClosestFreeSlot(
 }
 
 /**
- * Asignación de puntos de unión v5 SIN COLISIONES:
- * 1. Primero registra todos los `fixedSourceHandle` / `fixedTargetHandle` en `usedSlotsByNodeSide`
- *    para que NINGÚN otro dispositivo pueda volver a usar una ranura ya ocupada (corrige el solape Trackers + iRMC!).
- * 2. Si todas las 7 ranuras de una cara (arriba/abajo) estuvieran llenas, pasa limpiamente a una ranura libre de la cara lateral más cercana.
+ * Comprueba si un handle manual es compatible con el tramo de VLAN asignado en un Switch Multi-VLAN.
+ * Si el punto lateral pertenece a la mitad izquierda (`left`) sólo es válido para la zona 0 (`range[0] === 0`);
+ * si pertenece a la mitad derecha (`right`) sólo es válido para la última zona (`range[1] === 7`);
+ * si es superior/inferior (`top`/`bottom`), su `slot` debe estar dentro de `[range[0], range[1]]`!
  */
+export function isHandleCompatibleWithVlanSlotRange(
+  handleId: string,
+  allowedRange?: [number, number]
+): boolean {
+  if (!allowedRange || (allowedRange[0] === 0 && allowedRange[1] === 7)) {
+    return true;
+  }
+  const parsed = parseHandleSideAndSlot(handleId);
+  if (!parsed) return true;
+  if (parsed.side === 'top' || parsed.side === 'bottom') {
+    return parsed.slot >= allowedRange[0] && parsed.slot <= allowedRange[1];
+  }
+  if (parsed.side === 'left') {
+    return allowedRange[0] === 0;
+  }
+  if (parsed.side === 'right') {
+    return allowedRange[1] === PERIMETER_SLOTS[PERIMETER_SLOTS.length - 1];
+  }
+  return true;
+}
+
 export function chooseDistributedHandlesForEdges(params: {
   edges: Array<{
     id: string;
@@ -950,30 +1244,39 @@ export function chooseDistributedHandlesForEdges(params: {
     return usedSlotsByNodeSide.get(`${nodeId}::${side}`) ?? new Set<number>();
   };
 
-  // PASO 1: Reservar de antemano cualquier ranura fija/manual para prohibir que otro enlace la pise!
+  // PASO 1: Validar y reservar handles manuales/fijos (descartando sólo si violan una zona VLAN ajena o pisan un punto ocupado)
   const effectiveFixedSrc = new Map<string, string>();
   const effectiveFixedTgt = new Map<string, string>();
 
   for (const edge of edges) {
-    if (edge.fixedSourceHandle) {
+    if (
+      edge.fixedSourceHandle &&
+      isHandleCompatibleWithVlanSlotRange(
+        edge.fixedSourceHandle,
+        edge.preferredSourceSlotRange
+      )
+    ) {
       const parsed = parseHandleSideAndSlot(edge.fixedSourceHandle);
       if (parsed) {
-        const alreadyTaken = getUsed(edge.sourceId, parsed.side).has(parsed.slot);
-        if (!alreadyTaken) {
+        if (!getUsed(edge.sourceId, parsed.side).has(parsed.slot)) {
           markUsed(edge.sourceId, parsed.side, parsed.slot);
           effectiveFixedSrc.set(edge.id, edge.fixedSourceHandle);
         }
-        // Si ya estaba ocupada por otra línea, NO se reutiliza y pasa a buscar la ranura libre más próxima!
       } else {
         effectiveFixedSrc.set(edge.id, edge.fixedSourceHandle);
       }
     }
 
-    if (edge.fixedTargetHandle) {
+    if (
+      edge.fixedTargetHandle &&
+      isHandleCompatibleWithVlanSlotRange(
+        edge.fixedTargetHandle,
+        edge.preferredTargetSlotRange
+      )
+    ) {
       const parsed = parseHandleSideAndSlot(edge.fixedTargetHandle);
       if (parsed) {
-        const alreadyTaken = getUsed(edge.targetId, parsed.side).has(parsed.slot);
-        if (!alreadyTaken) {
+        if (!getUsed(edge.targetId, parsed.side).has(parsed.slot)) {
           markUsed(edge.targetId, parsed.side, parsed.slot);
           effectiveFixedTgt.set(edge.id, edge.fixedTargetHandle);
         }
@@ -985,8 +1288,8 @@ export function chooseDistributedHandlesForEdges(params: {
 
   const getBox = (id: string) => {
     const raw = nodePositions.get(id) ?? { x: 0, y: 0 };
-    const w = raw.width ?? (raw.isSwitchBus ? 480 : 245);
-    const h = raw.height ?? (raw.isSwitchBus ? 84 : 135);
+    const w = raw.width ?? (raw.isSwitchBus ? 520 : 245);
+    const h = raw.height ?? (raw.isSwitchBus ? 88 : 138);
     return {
       x: raw.x,
       y: raw.y,
@@ -994,10 +1297,10 @@ export function chooseDistributedHandlesForEdges(params: {
       h,
       cx: raw.x + w / 2,
       cy: raw.y + h / 2,
+      isSw: Boolean(raw.isSwitchBus),
     };
   };
 
-  // Ordenar de enlaces más cortos/directos a más largos
   const sortedEdges = [...edges].sort((a, b) => {
     const sa = getBox(a.sourceId);
     const ta = getBox(a.targetId);
@@ -1019,12 +1322,24 @@ export function chooseDistributedHandlesForEdges(params: {
     peerCoordY: number,
     preferredSlotRange?: [number, number]
   ): { handle: string; side: PerimeterSide; slot: number } => {
-    const sideOrder = [preferredSide, ...fallbackSides];
+    // Si tiene restricción de tramo VLAN en un Switch, filtrar los fallback laterales para no cruzar nunca al extremo de otra VLAN!
+    const validFallbacks = fallbackSides.filter((side) => {
+      if (!preferredSlotRange || (preferredSlotRange[0] === 0 && preferredSlotRange[1] === 7)) {
+        return true;
+      }
+      if (side === 'left') return preferredSlotRange[0] === 0;
+      if (side === 'right') return preferredSlotRange[1] === 7;
+      return true;
+    });
+
+    const sideOrder = [preferredSide, ...validFallbacks];
     for (const side of sideOrder) {
       const used = getUsed(nodeId, side);
+      const rangeForSide =
+        side === 'top' || side === 'bottom' ? preferredSlotRange : undefined;
       const freeSlot =
         side === 'top' || side === 'bottom'
-          ? findClosestFreeSlot(box.x, box.w, peerCoordX, used, preferredSlotRange)
+          ? findClosestFreeSlot(box.x, box.w, peerCoordX, used, rangeForSide)
           : findClosestFreeSlot(box.y, box.h, peerCoordY, used);
       if (freeSlot !== null) {
         markUsed(nodeId, side, freeSlot);
@@ -1035,11 +1350,11 @@ export function chooseDistributedHandlesForEdges(params: {
         };
       }
     }
-    // Último recurso extremo (>28 cables en un mismo equipo pequeño)
+    const safeDefault = preferredSlotRange ? preferredSlotRange[0] : 3;
     return {
-      handle: `perim-${dirPrefix}-${preferredSide}-3`,
+      handle: `perim-${dirPrefix}-${preferredSide}-${safeDefault}`,
       side: preferredSide,
-      slot: 3,
+      slot: safeDefault,
     };
   };
 
@@ -1049,9 +1364,21 @@ export function chooseDistributedHandlesForEdges(params: {
     const dx = tBox.cx - sBox.cx;
     const dy = tBox.cy - sBox.cy;
 
+    // Si alguno de los dos es un Switch Multi-VLAN con tramo asignado, priorizar SIEMPRE arriba/abajo sobre ese tramo coloreado (salvo que esté a la misma altura en su propio extremo exterior)
+    const hasSrcZone = Boolean(
+      edge.preferredSourceSlotRange &&
+        !(edge.preferredSourceSlotRange[0] === 0 && edge.preferredSourceSlotRange[1] === 7)
+    );
+    const hasTgtZone = Boolean(
+      edge.preferredTargetSlotRange &&
+        !(edge.preferredTargetSlotRange[0] === 0 && edge.preferredTargetSlotRange[1] === 7)
+    );
+
     const clearlySideBySide =
-      (Math.abs(dy) < 95 && Math.abs(dx) > 135) ||
-      Math.abs(dx) > Math.abs(dy) * 2.05;
+      !hasSrcZone &&
+      !hasTgtZone &&
+      ((Math.abs(dy) < 95 && Math.abs(dx) > 135) ||
+        Math.abs(dx) > Math.abs(dy) * 2.05);
 
     const prefSrcSide: PerimeterSide = clearlySideBySide
       ? dx >= 0
@@ -1128,7 +1455,6 @@ export function chooseDistributedHandlesForEdges(params: {
       targetHandle = allocTgt.handle;
     }
 
-    // Separación determinista de carriles intermedios para que tramos paralelos tampoco se solapen
     const routeLaneOffset = ((idx % 9) - 4) * 14;
 
     result.set(edge.id, {
@@ -1391,10 +1717,10 @@ export function computeLowBendObstacleFreePath(params: {
     const baseMidY = (sOut.y + tOut.y) / 2 + laneOffset;
     const candidateYs = [
       baseMidY,
-      baseMidY - 50,
-      baseMidY + 50,
-      Math.min(sOut.y, tOut.y) - 65 + laneOffset,
-      Math.max(sOut.y, tOut.y) + 65 + laneOffset,
+      baseMidY - 42,
+      baseMidY + 42,
+      Math.min(sOut.y, tOut.y) - 60 + laneOffset,
+      Math.max(sOut.y, tOut.y) + 60 + laneOffset,
     ];
     for (const my of candidateYs) {
       candidates.push([
@@ -1426,8 +1752,8 @@ export function computeLowBendObstacleFreePath(params: {
     const baseMidX = (sOut.x + tOut.x) / 2 + laneOffset;
     const candidateXs = [
       baseMidX,
-      baseMidX - 55,
-      baseMidX + 55,
+      baseMidX - 50,
+      baseMidX + 50,
       Math.min(sOut.x, tOut.x) - 70 + laneOffset,
       Math.max(sOut.x, tOut.x) + 70 + laneOffset,
     ];
@@ -1498,7 +1824,7 @@ export function computeFallbackNodePosition(
     const row = Math.floor(index / 2);
     return {
       x: groupLayout.x + 28 + col * 265,
-      y: groupLayout.y + 54 + row * 155,
+      y: groupLayout.y + 68 + row * 155,
     };
   }
   const col = index % 5;

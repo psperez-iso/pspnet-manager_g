@@ -1,15 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
 import {
   ArrowDownAZ,
   ArrowUpDown,
   CheckSquare,
   Copy,
   Download,
-  Fan,
   FileSpreadsheet,
   FileText,
   Pencil,
@@ -19,7 +16,10 @@ import {
   Wind,
   X,
 } from 'lucide-react';
-import { WIND_TECHNOLOGISTS } from '../../domain/models/catalogs';
+import {
+  DEFAULT_AVIFAUNA_TECHNOLOGISTS,
+  WIND_TECHNOLOGISTS,
+} from '../../domain/models/catalogs';
 import type { WindTurbine } from '../../domain/models/entities';
 import { installationRepository } from '../../storage/repositories/installationRepository';
 import {
@@ -28,7 +28,10 @@ import {
 } from '../../storage/repositories/windTurbineRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { renderIconBySpec } from '../../components/ui/DeviceIconBadge';
-import { getSpainFileTimestamp } from '../../utils/sanitize';
+import {
+  exportTableToExcelWithContext,
+  exportTableToPdfWithContext,
+} from '../../utils/contextualReportExport';
 import { useAppContext } from '../../app/AppContext';
 
 type TurbineSortField =
@@ -42,17 +45,18 @@ type SortDir = 'asc' | 'desc';
 const TURBINE_EXPORT_COLS = [
   { id: 'installation', label: 'Parque eólico' },
   { id: 'turbineNumber', label: 'Nº Máquina' },
-  { id: 'technologist', label: 'Tecnólogo' },
+  { id: 'technologist', label: 'Tecnólogo Aero' },
   { id: 'model', label: 'Modelo' },
   { id: 'plcType', label: 'Tipo de PLC' },
   { id: 'swVersion', label: 'Versión SW' },
   { id: 'alarmsVersion', label: 'Versión Alarmas' },
   { id: 'avifauna', label: 'Avifauna / Quirópteros' },
+  { id: 'faunaTech', label: 'Tecnólogo Avifauna/Quiróp.' },
   { id: 'notes', label: 'Observaciones' },
 ];
 
 export const WindTurbinesPage: React.FC = () => {
-  const { readOnly } = useAppContext();
+  const { readOnly, settings, updateVisualPreferences } = useAppContext();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const selectedInstallationId = searchParams.get('installationId') ?? 'all';
@@ -81,6 +85,8 @@ export const WindTurbinesPage: React.FC = () => {
     'none'
   );
   const [formChiroptera, setFormChiroptera] = useState(false);
+  const [formFaunaTech, setFormFaunaTech] = useState('');
+  const [newFaunaTechInput, setNewFaunaTechInput] = useState('');
   const [formNotes, setFormNotes] = useState('');
 
   // Duplicación masiva
@@ -88,13 +94,13 @@ export const WindTurbinesPage: React.FC = () => {
   const [dupCount, setDupCount] = useState(1);
   const [dupAutoInc, setDupAutoInc] = useState(true);
 
-  // Borrado y Exportación
+  // Borrado (con código random tanto individual como múltiple) y Exportación
   const [deleteTarget, setDeleteTarget] = useState<WindTurbine | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<'filtered' | 'all'>('filtered');
   const [exportCols, setExportCols] = useState<string[]>(
-    TURBINE_EXPORT_COLS.slice(0, 7).map((c) => c.id)
+    TURBINE_EXPORT_COLS.slice(0, 9).map((c) => c.id)
   );
 
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -134,6 +140,60 @@ export const WindTurbinesPage: React.FC = () => {
     [],
     []
   );
+
+  // Lista combinada y editable de tecnólogos de dispositivos de Avifauna / Quirópteros
+  const availableFaunaTechnologists = useMemo(() => {
+    const removedSet = new Set(settings?.removedDefaultFaunaTechnologists ?? []);
+    const defaults = DEFAULT_AVIFAUNA_TECHNOLOGISTS.filter(
+      (t) => !removedSet.has(t)
+    );
+    const customs = settings?.customFaunaTechnologists ?? [];
+    return Array.from(new Set([...defaults, ...customs]));
+  }, [
+    settings?.customFaunaTechnologists,
+    settings?.removedDefaultFaunaTechnologists,
+  ]);
+
+  const handleAddFaunaTech = async () => {
+    const clean = newFaunaTechInput.trim();
+    if (!clean) return;
+    setFormFaunaTech(clean);
+    const curCustom = settings?.customFaunaTechnologists ?? [];
+    const curRemoved = settings?.removedDefaultFaunaTechnologists ?? [];
+    await updateVisualPreferences({
+      customFaunaTechnologists: curCustom.includes(clean)
+        ? curCustom
+        : [...curCustom, clean],
+      removedDefaultFaunaTechnologists: curRemoved.filter((r) => r !== clean),
+    });
+    setNewFaunaTechInput('');
+  };
+
+  const handleRemoveFaunaTech = async (techToRemove: string) => {
+    if (formFaunaTech === techToRemove) setFormFaunaTech('');
+    const isDefault = (
+      DEFAULT_AVIFAUNA_TECHNOLOGISTS as readonly string[]
+    ).includes(techToRemove);
+    const curCustom = settings?.customFaunaTechnologists ?? [];
+    const curRemoved = settings?.removedDefaultFaunaTechnologists ?? [];
+
+    await updateVisualPreferences({
+      customFaunaTechnologists: curCustom.filter((t) => t !== techToRemove),
+      removedDefaultFaunaTechnologists:
+        isDefault && !curRemoved.includes(techToRemove)
+          ? [...curRemoved, techToRemove]
+          : curRemoved,
+    });
+  };
+
+  const allKnownWindTechs = useMemo(() => {
+    return Array.from(
+      new Set([
+        ...WIND_TECHNOLOGISTS,
+        ...(settings?.customWindTechnologists ?? []),
+      ])
+    );
+  }, [settings?.customWindTechnologists]);
 
   const sortedItems = useMemo(() => {
     const arr = [...rawItems];
@@ -175,6 +235,7 @@ export const WindTurbinesPage: React.FC = () => {
     }
   };
 
+  // Al abrir "Nuevo aerogenerador", el tecnólogo sale SIEMPRE VACÍO ('') como se ha solicitado
   const openCreateModal = () => {
     setEditingTurbine(null);
     const initialInst =
@@ -183,14 +244,15 @@ export const WindTurbinesPage: React.FC = () => {
         : selectableInstallations[0]?.id ?? '';
     setFormInstId(initialInst);
     setFormNumber('AE01');
-    const park = selectableInstallations.find((i) => i.id === initialInst);
-    setFormTech(park?.turbineTechnologists?.[0] ?? 'Gamesa');
+    setFormTech('');
     setFormModel('');
     setFormPlc('');
     setFormSw('');
     setFormAlarms('');
     setFormAvifauna('none');
     setFormChiroptera(false);
+    setFormFaunaTech('');
+    setNewFaunaTechInput('');
     setFormNotes('');
     setErrorMsg(null);
     setModalOpen(true);
@@ -207,6 +269,8 @@ export const WindTurbinesPage: React.FC = () => {
     setFormAlarms(t.alarmsVersion);
     setFormAvifauna(t.avifaunaMode ?? 'none');
     setFormChiroptera(Boolean(t.hasChiroptera));
+    setFormFaunaTech(t.faunaTechnologist ?? '');
+    setNewFaunaTechInput('');
     setFormNotes(t.notes);
     setErrorMsg(null);
     setModalOpen(true);
@@ -227,9 +291,12 @@ export const WindTurbinesPage: React.FC = () => {
           alarmsVersion: formAlarms,
           avifaunaMode: formAvifauna,
           hasChiroptera: formChiroptera,
+          faunaTechnologist: formFaunaTech,
           notes: formNotes,
         });
-        setFeedback(`Aerogenerador «${formNumber}» actualizado.`);
+        setFeedback(
+          `Aerogenerador «${formNumber}» actualizado y sincronizado con el parque.`
+        );
       } else {
         await windTurbineRepository.create({
           installationId: formInstId,
@@ -241,9 +308,12 @@ export const WindTurbinesPage: React.FC = () => {
           alarmsVersion: formAlarms,
           avifaunaMode: formAvifauna,
           hasChiroptera: formChiroptera,
+          faunaTechnologist: formFaunaTech || undefined,
           notes: formNotes,
         });
-        setFeedback(`Aerogenerador «${formNumber}» registrado.`);
+        setFeedback(
+          `Aerogenerador «${formNumber}» registrado y sincronizado con la instalación.`
+        );
       }
       setModalOpen(false);
     } catch (err) {
@@ -273,6 +343,25 @@ export const WindTurbinesPage: React.FC = () => {
     }
   };
 
+  const buildExportContextSubtitle = (): string => {
+    if (exportScope === 'all') {
+      return 'Todas las instalaciones (inventario completo de aerogeneradores)';
+    }
+    const parts: string[] = [];
+    if (selectedInstallationId === 'all') {
+      parts.push('Instalación: Todos los parques');
+    } else {
+      const parkName =
+        selectableInstallations.find((i) => i.id === selectedInstallationId)
+          ?.name ?? 'Parque seleccionado';
+      parts.push(`Instalación: ${parkName}`);
+    }
+    if (techFilter !== 'all') parts.push(`Tecnólogo: ${techFilter}`);
+    if (plcFilter !== 'all') parts.push(`PLC: ${plcFilter}`);
+    if (query.trim()) parts.push(`Búsqueda / Modelo: «${query.trim()}»`);
+    return parts.join('  |  ');
+  };
+
   const prepareExportData = async (): Promise<Array<Record<string, string>>> => {
     const source: WindTurbineListItem[] =
       exportScope === 'filtered'
@@ -283,7 +372,7 @@ export const WindTurbinesPage: React.FC = () => {
       const aviParts: string[] = [];
       if (t.avifaunaMode === 'auto') aviParts.push('Avifauna Auto');
       else if (t.avifaunaMode === 'manual') aviParts.push('Avifauna Manual');
-      if (t.hasChiroptera) aviParts.push('Quirópteros Auto');
+      if (t.hasChiroptera) aviParts.push('Quirópteros');
 
       return {
         installation: installationName,
@@ -294,121 +383,14 @@ export const WindTurbinesPage: React.FC = () => {
         swVersion: t.swVersion,
         alarmsVersion: t.alarmsVersion,
         avifauna: aviParts.join(' + '),
+        faunaTech: t.faunaTechnologist ?? '',
         notes: t.notes,
       };
     });
   };
 
-  const handleExportExcel = async () => {
-    const rows = await prepareExportData();
-    const activeCols = TURBINE_EXPORT_COLS.filter((c) =>
-      exportCols.includes(c.id)
-    );
-    const sheetRows = rows.map((r) => {
-      const obj: Record<string, string> = {};
-      for (const c of activeCols) {
-        obj[c.label] = r[c.id] ?? '';
-      }
-      return obj;
-    });
-    const ws = XLSX.utils.json_to_sheet(sheetRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Aerogeneradores');
-    XLSX.writeFile(
-      wb,
-      `PSPnet_Aerogeneradores_${getSpainFileTimestamp(false)}.xlsx`
-    );
-  };
-
-  const handleExportPdf = async () => {
-    const rows = await prepareExportData();
-    const activeCols = TURBINE_EXPORT_COLS.filter((c) =>
-      exportCols.includes(c.id)
-    );
-    const pdf = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: 'a4',
-    });
-    const pageW = 297;
-    const pageH = 210;
-    const margin = 10;
-    const usableW = pageW - margin * 2;
-    const colW = usableW / Math.max(1, activeCols.length);
-
-    const drawHeader = (page: number) => {
-      pdf.setFillColor(15, 23, 42);
-      pdf.roundedRect(margin, margin, usableW, 15, 2, 2, 'F');
-      pdf.setTextColor(16, 185, 129);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      pdf.text(
-        'PSPnet Manager — Inventario Técnico de Aerogeneradores',
-        margin + 4,
-        margin + 6.5
-      );
-      pdf.setTextColor(241, 245, 249);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.5);
-      pdf.text(
-        `Total máquinas: ${rows.length}  |  Fecha (España): ${new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' }).format(new Date())}`,
-        margin + 4,
-        margin + 12
-      );
-      pdf.setTextColor(148, 163, 184);
-      pdf.text(`Pág. ${page}`, pageW - margin - 4, margin + 6.5, {
-        align: 'right',
-      });
-
-      const thY = margin + 18;
-      pdf.setFillColor(226, 232, 240);
-      pdf.rect(margin, thY, usableW, 7, 'F');
-      pdf.setTextColor(15, 23, 42);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7.5);
-      activeCols.forEach((c, idx) => {
-        pdf.text(c.label.slice(0, 22), margin + idx * colW + 1.5, thY + 4.7);
-      });
-    };
-
-    let page = 1;
-    drawHeader(page);
-    let y = margin + 25;
-
-    rows.forEach((r, rIdx) => {
-      if (y + 7 > pageH - margin) {
-        pdf.addPage('a4', 'landscape');
-        page += 1;
-        drawHeader(page);
-        y = margin + 25;
-      }
-      if (rIdx % 2 === 1) {
-        pdf.setFillColor(248, 250, 252);
-        pdf.rect(margin, y, usableW, 6.8, 'F');
-      }
-      pdf.setDrawColor(226, 232, 240);
-      pdf.line(margin, y + 6.8, margin + usableW, y + 6.8);
-      pdf.setTextColor(30, 41, 59);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7);
-      activeCols.forEach((c, cIdx) => {
-        const val = r[c.id] ?? '';
-        const maxCh = Math.max(8, Math.floor(colW / 1.7));
-        pdf.text(
-          val.length > maxCh ? `${val.slice(0, maxCh - 1)}…` : val,
-          margin + cIdx * colW + 1.5,
-          y + 4.5
-        );
-      });
-      y += 6.8;
-    });
-
-    pdf.save(`PSPnet_Aerogeneradores_${getSpainFileTimestamp(false)}.pdf`);
-  };
-
   return (
     <div className="space-y-6">
-      {/* Cabecera con acciones separadas entre Utilidades y Alta */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
@@ -419,14 +401,14 @@ export const WindTurbinesPage: React.FC = () => {
               Inventario de Aerogeneradores
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Parque, número de máquina, tecnólogo, modelo, tipo de PLC, versión SW y versión de alarmas.
+              Sincronizado bidireccionalmente con Instalaciones, Avifauna y Quirópteros.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {selectableInstallations.length > 0 && (
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-900/60">
+            <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-900/60">
               <button
                 type="button"
                 disabled={readOnly}
@@ -436,7 +418,7 @@ export const WindTurbinesPage: React.FC = () => {
                     return !v;
                   });
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   selectionMode
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800'
@@ -449,7 +431,7 @@ export const WindTurbinesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setExportOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Exportar Excel / PDF</span>
@@ -484,6 +466,15 @@ export const WindTurbinesPage: React.FC = () => {
             >
               Marcar visibles
             </button>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-slate-600 underline dark:text-slate-300"
+              >
+                Desmarcar todos
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -531,7 +522,6 @@ export const WindTurbinesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Filtros y Ordenación todos con cabecera explícita */}
       {selectableInstallations.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -566,7 +556,7 @@ export const WindTurbinesPage: React.FC = () => {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Máquina, modelo, PLC, SW o alarmas…"
+                  placeholder="Máquina, modelo, PLC, SW, DTBird…"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
@@ -574,7 +564,7 @@ export const WindTurbinesPage: React.FC = () => {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Tecnólogo
+                Tecnólogo Aero
               </label>
               <select
                 value={techFilter}
@@ -639,28 +629,26 @@ export const WindTurbinesPage: React.FC = () => {
         </section>
       )}
 
-      {/* Tabla principal de aerogeneradores */}
       {selectableInstallations.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               Aerogeneradores registrados ({sortedItems.length})
             </h2>
-            <span className="text-xs text-slate-500">
-              Usa el botón duplicar (📋) para generar del AE01 al AE25 en un solo paso
-            </span>
           </div>
 
           {sortedItems.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-800">
-              <Fan className="mx-auto h-8 w-8 text-slate-400" />
+            <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-400 dark:border-slate-800">
+              <div className="mx-auto flex justify-center">
+                {renderIconBySpec('wind_turbine', 'h-8 w-8')}
+              </div>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
                 No hay aerogeneradores registrados en esta vista todavía.
               </p>
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[860px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[940px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
                     <th
@@ -697,10 +685,13 @@ export const WindTurbinesPage: React.FC = () => {
                       onClick={() => toggleSort('plc')}
                       className="cursor-pointer px-3 py-2.5 font-semibold hover:text-emerald-500"
                     >
-                      Tipo de PLC
+                      PLC
                     </th>
                     <th className="px-3 py-2.5 font-semibold">Versión SW</th>
                     <th className="px-3 py-2.5 font-semibold">Versión Alarmas</th>
+                    <th className="px-3 py-2.5 font-semibold">
+                      Avifauna / Quirópteros
+                    </th>
                     <th className="py-2.5 pl-3 text-right font-semibold">Acciones</th>
                   </tr>
                 </thead>
@@ -727,23 +718,14 @@ export const WindTurbinesPage: React.FC = () => {
                               className="h-3.5 w-3.5 rounded text-emerald-500"
                             />
                           )}
+                          <span className="text-emerald-500">
+                            {renderIconBySpec('wind_turbine', 'h-3.5 w-3.5')}
+                          </span>
                           <span>{installationName}</span>
                         </div>
                       </td>
                       <td className="px-3 py-3 font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                        <div className="flex items-center gap-1.5">
-                          <span>{t.turbineNumber}</span>
-                          {t.avifaunaMode && t.avifaunaMode !== 'none' && (
-                            <span className="rounded bg-sky-500/15 px-1.5 py-0.2 font-sans text-[9px] font-bold text-sky-700 dark:text-sky-300">
-                              Avifauna ({t.avifaunaMode === 'auto' ? 'Auto' : 'Manual'})
-                            </span>
-                          )}
-                          {t.hasChiroptera && (
-                            <span className="rounded bg-purple-500/15 px-1.5 py-0.2 font-sans text-[9px] font-bold text-purple-700 dark:text-purple-300">
-                              Quirópteros
-                            </span>
-                          )}
-                        </div>
+                        {t.turbineNumber}
                       </td>
                       <td className="px-3 py-3 font-semibold text-slate-800 dark:text-slate-200">
                         {t.technologist || '—'}
@@ -759,6 +741,34 @@ export const WindTurbinesPage: React.FC = () => {
                       </td>
                       <td className="px-3 py-3 font-mono text-amber-700 dark:text-amber-300">
                         {t.alarmsVersion || '—'}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {t.avifaunaMode && t.avifaunaMode !== 'none' && (
+                            <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                              {renderIconBySpec('bird_avifauna', 'h-3 w-3')}
+                              <span>
+                                {t.avifaunaMode === 'auto' ? 'Auto' : 'Manual'}
+                              </span>
+                            </span>
+                          )}
+                          {t.hasChiroptera && (
+                            <span className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                              {renderIconBySpec('bat_chiroptera', 'h-3 w-3')}
+                              <span>Quiróp.</span>
+                            </span>
+                          )}
+                          {t.faunaTechnologist && (
+                            <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                              ({t.faunaTechnologist})
+                            </span>
+                          )}
+                          {(!t.avifaunaMode || t.avifaunaMode === 'none') &&
+                            !t.hasChiroptera &&
+                            !t.faunaTechnologist && (
+                              <span className="text-slate-400">—</span>
+                            )}
+                        </div>
                       </td>
                       <td className="py-3 pl-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
@@ -813,11 +823,16 @@ export const WindTurbinesPage: React.FC = () => {
         >
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                {editingTurbine
-                  ? `Editar aerogenerador — ${editingTurbine.turbineNumber}`
-                  : 'Nuevo aerogenerador'}
-              </h2>
+              <div className="flex items-center gap-2">
+                <span className="text-emerald-500">
+                  {renderIconBySpec('wind_turbine', 'h-5 w-5')}
+                </span>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {editingTurbine
+                    ? `Editar aerogenerador — ${editingTurbine.turbineNumber}`
+                    : 'Nuevo aerogenerador'}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
@@ -856,28 +871,27 @@ export const WindTurbinesPage: React.FC = () => {
                     required
                     value={formNumber}
                     onChange={(e) => setFormNumber(e.target.value)}
-                    placeholder="Ej. AE01, WTG-05, T12…"
+                    placeholder="Ej. AE01, WTG-05…"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                    Tecnólogo
+                    Tecnólogo de la máquina
                   </label>
-                  <input
-                    type="text"
-                    list="wind-tech-datalist"
+                  <select
                     value={formTech}
                     onChange={(e) => setFormTech(e.target.value)}
-                    placeholder="Ej. Gamesa, Vestas, GE, Nordex, Acciona…"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                  />
-                  <datalist id="wind-tech-datalist">
-                    {WIND_TECHNOLOGISTS.map((wt) => (
-                      <option key={wt} value={wt} />
+                  >
+                    <option value="">— Seleccionar tecnólogo —</option>
+                    {allKnownWindTechs.map((wt) => (
+                      <option key={wt} value={wt}>
+                        {wt}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
                 </div>
 
                 <div>
@@ -934,7 +948,7 @@ export const WindTurbinesPage: React.FC = () => {
 
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                    Sistema Avifauna en este aero
+                    Avifauna en este aero
                   </label>
                   <select
                     value={formAvifauna}
@@ -959,8 +973,67 @@ export const WindTurbinesPage: React.FC = () => {
                       onChange={(e) => setFormChiroptera(e.target.checked)}
                       className="h-4 w-4 rounded text-emerald-500"
                     />
-                    <span>Dispone de sistema Quirópteros (Automático)</span>
+                    <span>Dispone de Quirópteros</span>
                   </label>
+                </div>
+
+                {/* Tecnólogo del dispositivo de Avifauna / Quirópteros (con añadir y eliminar) */}
+                <div className="sm:col-span-2 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3">
+                  <label className="block font-bold text-slate-800 dark:text-slate-200">
+                    Tecnólogo del equipo de Avifauna / Quirópteros
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {availableFaunaTechnologists.map((ft) => {
+                      const active = formFaunaTech === ft;
+                      return (
+                        <span
+                          key={ft}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                            active
+                              ? 'border-sky-500 bg-sky-500 text-white'
+                              : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormFaunaTech(active ? '' : ft)
+                            }
+                          >
+                            {ft}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveFaunaTech(ft)}
+                            title={`Quitar «${ft}» de la lista`}
+                            className={`rounded p-0.5 ${
+                              active
+                                ? 'text-white/80 hover:text-white'
+                                : 'text-red-500 hover:bg-red-500/15'
+                            }`}
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      value={newFaunaTechInput}
+                      onChange={(e) => setNewFaunaTechInput(e.target.value)}
+                      placeholder="Incluir otro tecnólogo de avifauna/quirópteros…"
+                      className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleAddFaunaTech()}
+                      className="rounded-lg bg-slate-200 px-3 py-1 font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      Incluir
+                    </button>
+                  </div>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -1010,9 +1083,6 @@ export const WindTurbinesPage: React.FC = () => {
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Duplicar aerogenerador «{dupTarget.turbineNumber}»
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Genera múltiples máquinas conservando tecnólogo, modelo, PLC, SW y alarmas.
-            </p>
             <div className="mt-4 space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300">
@@ -1057,7 +1127,7 @@ export const WindTurbinesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Exportación Excel y PDF */}
+      {/* Modal Exportación Excel y PDF con contexto */}
       {exportOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -1079,10 +1149,11 @@ export const WindTurbinesPage: React.FC = () => {
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
+              <div className="rounded-xl bg-slate-100/80 px-3 py-2 text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                Ámbito en cabecera: <strong>{buildExportContextSubtitle()}</strong>
+              </div>
+
               <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
-                <span className="block font-bold text-slate-800 dark:text-slate-200">
-                  Alcance
-                </span>
                 <label className="flex items-center gap-2">
                   <input
                     type="radio"
@@ -1101,30 +1172,25 @@ export const WindTurbinesPage: React.FC = () => {
                 </label>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
-                <span className="block font-bold text-slate-800 dark:text-slate-200">
-                  Columnas a exportar
-                </span>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {TURBINE_EXPORT_COLS.map((c) => (
-                    <label key={c.id} className="inline-flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={exportCols.includes(c.id)}
-                        onChange={() => {
-                          if (exportCols.includes(c.id)) {
-                            if (exportCols.length > 1) {
-                              setExportCols(exportCols.filter((x) => x !== c.id));
-                            }
-                          } else {
-                            setExportCols([...exportCols, c.id]);
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900/50">
+                {TURBINE_EXPORT_COLS.map((c) => (
+                  <label key={c.id} className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={exportCols.includes(c.id)}
+                      onChange={() => {
+                        if (exportCols.includes(c.id)) {
+                          if (exportCols.length > 1) {
+                            setExportCols(exportCols.filter((x) => x !== c.id));
                           }
-                        }}
-                      />
-                      <span>{c.label}</span>
-                    </label>
-                  ))}
-                </div>
+                        } else {
+                          setExportCols([...exportCols, c.id]);
+                        }
+                      }}
+                    />
+                    <span>{c.label}</span>
+                  </label>
+                ))}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -1137,7 +1203,19 @@ export const WindTurbinesPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleExportExcel()}
+                  onClick={async () => {
+                    const rows = await prepareExportData();
+                    exportTableToExcelWithContext({
+                      filePrefix: 'PSPnet_Aerogeneradores',
+                      sheetName: 'Aerogeneradores',
+                      title: 'PSPnet Manager — Inventario Técnico de Aerogeneradores',
+                      contextSubtitle: buildExportContextSubtitle(),
+                      columns: TURBINE_EXPORT_COLS.filter((c) =>
+                        exportCols.includes(c.id)
+                      ),
+                      rows,
+                    });
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   <FileSpreadsheet className="h-4 w-4" />
@@ -1145,7 +1223,18 @@ export const WindTurbinesPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleExportPdf()}
+                  onClick={async () => {
+                    const rows = await prepareExportData();
+                    exportTableToPdfWithContext({
+                      filePrefix: 'PSPnet_Aerogeneradores',
+                      title: 'PSPnet Manager — Inventario Técnico de Aerogeneradores',
+                      contextSubtitle: buildExportContextSubtitle(),
+                      columns: TURBINE_EXPORT_COLS.filter((c) =>
+                        exportCols.includes(c.id)
+                      ),
+                      rows,
+                    });
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 font-bold text-white hover:bg-sky-500"
                 >
                   <FileText className="h-4 w-4" />
@@ -1157,15 +1246,17 @@ export const WindTurbinesPage: React.FC = () => {
         </div>
       )}
 
+      {/* Código random obligatorio también al borrar un aerogenerador individual */}
       <ConfirmDialog
         open={deleteTarget !== null}
+        requireChallengeCode
         title="Eliminar aerogenerador"
         description={
           deleteTarget
             ? `¿Seguro que deseas eliminar la máquina «${deleteTarget.turbineNumber}»? Podrás deshacerlo.`
             : ''
         }
-        confirmLabel="Sí, eliminar"
+        confirmLabel="Sí, eliminar aerogenerador"
         onConfirm={async () => {
           if (deleteTarget) {
             await windTurbineRepository.deleteMany([deleteTarget.id]);

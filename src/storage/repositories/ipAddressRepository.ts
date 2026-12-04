@@ -18,6 +18,7 @@ import {
 } from '../../domain/ipv4/ipv4Engine';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
+import { appActionUndoService } from '../appActionUndoService';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
 import {
@@ -287,6 +288,7 @@ export class IpAddressRepository {
     rawInput: CreateIpAddressInput & { autoMatchNetwork?: boolean }
   ): Promise<IpAddress> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en direcciones IPv4');
     const validated = createIpAddressInputSchema.parse(rawInput);
     const ipInt = parseIpv4ToInt(validated.address);
     if (ipInt === null) {
@@ -378,6 +380,7 @@ export class IpAddressRepository {
 
   async update(id: string, patch: UpdateIpAddressPatch): Promise<IpAddress> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en direcciones IPv4');
     let updated!: IpAddress;
 
     await this.database.transaction(
@@ -485,6 +488,7 @@ export class IpAddressRepository {
 
   async delete(id: string): Promise<void> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en direcciones IPv4');
 
     await this.database.transaction(
       'rw',

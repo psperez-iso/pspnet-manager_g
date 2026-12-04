@@ -5,6 +5,7 @@ import {
 } from '../../domain/models/schemas';
 import { generateId, nowIso } from '../../utils/id';
 import { sanitizeMultilineText, sanitizeText } from '../../utils/sanitize';
+import { appActionUndoService } from '../appActionUndoService';
 import { db, type PSPnetDatabase } from '../db';
 import { deletionUndoManager } from './deletionUndoService';
 import {
@@ -72,6 +73,7 @@ export class GroupRepository {
 
   async create(rawInput: CreateGroupInput): Promise<Group> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en armarios/ubicaciones');
     const validated = createGroupInputSchema.parse(rawInput);
 
     let created!: Group;
@@ -129,6 +131,7 @@ export class GroupRepository {
 
   async update(id: string, patch: UpdateGroupPatch): Promise<Group> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en armarios/ubicaciones');
     let updated!: Group;
 
     await this.database.transaction(
@@ -201,6 +204,7 @@ export class GroupRepository {
    */
   async deleteSafe(id: string): Promise<void> {
     this.database.assertWritable();
+    if (this.database === db) await appActionUndoService.captureBeforeAction('Cambio en armarios/ubicaciones');
 
     await this.database.transaction(
       'rw',

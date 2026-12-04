@@ -489,6 +489,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
       )}
 
       <ConfirmDialog
+        requireChallengeCode
         open={deleteTarget !== null}
         title="Eliminar red / subred CIDR"
         description={

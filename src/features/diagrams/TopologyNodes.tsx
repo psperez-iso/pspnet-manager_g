@@ -146,7 +146,7 @@ export interface VlanBusNodeData extends Record<string, unknown> {
   ) => void;
 }
 
-const SLOT_PERCENTAGES = ['12%', '25%', '38%', '50%', '62%', '75%', '88%'];
+const SLOT_PERCENTAGES = ['9%', '20%', '31%', '42%', '58%', '69%', '80%', '91%'];
 
 function renderPerimeterHandles(editMode: boolean) {
   const visibilityCls = editMode
@@ -320,15 +320,12 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
     if (multiZones) {
       return (
         <div
-          style={{
-            width: d.customWidth ? `${d.customWidth}px` : '560px',
-            minWidth: '360px',
-          }}
+          style={{ minWidth: '360px' }}
           onDoubleClick={(e) => {
             e.stopPropagation();
             if (d.editMode) d.onSelectEdit?.(d.deviceId);
           }}
-          className={`group relative h-full overflow-visible rounded-2xl bg-white shadow-md transition dark:bg-[#111921] ${
+          className={`group relative h-full w-full overflow-visible rounded-2xl bg-white shadow-md transition dark:bg-[#111921] ${
             selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
           }`}
         >
@@ -438,7 +435,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
     return (
       <div
         style={{
-          width: d.customWidth ? `${d.customWidth}px` : '480px',
           minWidth: '300px',
           borderColor: topAccentColor,
           backgroundColor: `${topAccentColor}14`,
@@ -447,7 +443,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           e.stopPropagation();
           if (d.editMode) d.onSelectEdit?.(d.deviceId);
         }}
-        className={`group relative h-full rounded-2xl border-2 px-4 py-2.5 shadow-md transition dark:bg-[#132026] ${
+        className={`group relative h-full w-full rounded-2xl border-2 px-4 py-2.5 shadow-md transition dark:bg-[#132026] ${
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
