@@ -458,7 +458,10 @@ export function renderIconBySpec(
   }
 }
 
-export async function readAndResizeIconImageFile(file: File): Promise<string> {
+export async function readAndResizeIconImageFile(
+  file: File,
+  maxDim = 96
+): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Selecciona un archivo de imagen válido (PNG, SVG, JPG o WebP).');
   }
@@ -481,7 +484,6 @@ export async function readAndResizeIconImageFile(file: File): Promise<string> {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 96;
         const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
         const w = Math.max(16, Math.round(img.width * scale));
         const h = Math.max(16, Math.round(img.height * scale));

@@ -54,6 +54,7 @@ export const createInstallationInputSchema = z.object({
   releasedPowerMw: z.number().min(0).max(50000).optional(),
   turbineCount: z.number().int().min(0).max(2000).optional(),
   turbineTechnologists: z.array(z.string()).optional(),
+  turbineTechAssignments: z.record(z.string(), z.string()).optional(),
   isHeaderSubstation: z.boolean().optional(),
   evacuationSubstationId: optionalCleanString,
   evacuationSubstationName: optionalCleanString,
@@ -73,6 +74,7 @@ export const createInstallationInputSchema = z.object({
       allTurbinesManual: z.boolean().optional(),
       autoTurbinesList: z.string().default(''),
       manualTurbinesList: z.string().default(''),
+      autoTechnologist: optionalCleanString,
     })
     .optional(),
   chiropteraConfig: z
@@ -80,6 +82,7 @@ export const createInstallationInputSchema = z.object({
       enabled: z.boolean(),
       allTurbinesAuto: z.boolean().optional(),
       autoTurbinesList: z.string().default(''),
+      technologist: optionalCleanString,
     })
     .optional(),
   notes: z

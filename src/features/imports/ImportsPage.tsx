@@ -455,7 +455,7 @@ export const ImportsPage: React.FC = () => {
                       const nextMap: Record<string, CanonicalImportField> = {};
                       for (const h of activeSheet.headers) {
                         nextMap[h] =
-                          (tpl.columnMapping[h] as CanonicalImportField) ??
+                          (tpl.columnMappings[h] as CanonicalImportField) ??
                           guessCanonicalFieldFromHeader(h, mode);
                       }
                       setColumnMapping(nextMap);

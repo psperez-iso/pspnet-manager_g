@@ -120,7 +120,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       inventoryColumns?: InventoryColumnKey[];
       roleDefaultIcons?: RoleIconMapping;
       realisticRoleIcons?: RoleIconMapping;
-    realisticRoleIcons?: RoleIconMapping;
       roleCustomLabels?: Record<string, string>;
       roleTextColors?: Record<string, string>;
       customDeviceTypes?: CustomDeviceTypeDefinition[];

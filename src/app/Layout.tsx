@@ -30,7 +30,7 @@ const NAV_ITEMS = [
 ];
 
 export const Layout: React.FC = () => {
-  const { settings, toggleTheme, readOnly, readOnlyReason, initWarning } =
+  const { settings, setTheme, readOnly, readOnlyReason, initError } =
     useAppContext();
   const isDark = (settings?.theme ?? 'dark') === 'dark';
 
@@ -63,7 +63,7 @@ export const Layout: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => void toggleTheme()}
+            onClick={() => void setTheme(isDark ? 'light' : 'dark')}
             title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
@@ -125,12 +125,12 @@ export const Layout: React.FC = () => {
           </div>
         )}
 
-        {!readOnly && initWarning && (
+        {!readOnly && initError && (
           <div
             role="status"
             className="border-b border-sky-500/30 bg-sky-500/10 px-6 py-2.5 text-xs text-sky-800 dark:text-sky-300"
           >
-            {initWarning}
+            {initError}
           </div>
         )}
 
