@@ -24,6 +24,7 @@ interface AppContextValue {
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
     roleDefaultIcons?: RoleIconMapping;
+    realisticRoleIcons?: RoleIconMapping;
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
     customDeviceTypes?: CustomDeviceTypeDefinition[];
@@ -118,6 +119,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showInventoryIcons?: boolean;
       inventoryColumns?: InventoryColumnKey[];
       roleDefaultIcons?: RoleIconMapping;
+      realisticRoleIcons?: RoleIconMapping;
+    realisticRoleIcons?: RoleIconMapping;
       roleCustomLabels?: Record<string, string>;
       roleTextColors?: Record<string, string>;
       customDeviceTypes?: CustomDeviceTypeDefinition[];

@@ -22,6 +22,7 @@ import {
   DEFAULT_INSTALLATION_COLUMNS,
   DEFAULT_INSTALLATION_TYPE_COLORS,
   DEFAULT_INVENTORY_COLUMNS,
+  DEFAULT_REALISTIC_ROLE_ICONS,
   DEFAULT_ROLE_ICON_MAP,
 } from '../domain/models/catalogs';
 import { generateId, nowIso } from '../utils/id';
@@ -140,6 +141,7 @@ export async function initializeDatabase(
           showInventoryIcons: true,
           inventoryColumns: [...DEFAULT_INVENTORY_COLUMNS],
           roleDefaultIcons: { ...DEFAULT_ROLE_ICON_MAP },
+          realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
           customDeviceTypes: [],
           installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
           customWindTechnologists: [],

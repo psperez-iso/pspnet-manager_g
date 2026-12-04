@@ -8,6 +8,7 @@ import {
   Cable,
   Check,
   CheckCircle2,
+  GripVertical,
   History,
   LayoutDashboard,
   Network,
@@ -20,7 +21,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  DASHBOARD_WIDGET_IDS,
   DEFAULT_DASHBOARD_WIDGETS,
   DEFAULT_INSTALLATION_TYPE_COLORS,
   INSTALLATION_TYPE_LABELS,
@@ -66,6 +66,30 @@ const WIDGET_CATALOG: WidgetVisualCatalogMeta[] = [
     title: 'Instalaciones',
     subtitle: 'Total plantas y MW nominales',
     accentClass: 'text-emerald-500 bg-emerald-500/15',
+    previewKind: 'kpi',
+  },
+  {
+    id: 'kpi_wind_parks',
+    tier: 'kpi',
+    title: 'Parques Eólicos',
+    subtitle: 'Total parques eólicos registrados',
+    accentClass: 'text-emerald-500 bg-emerald-500/15',
+    previewKind: 'kpi',
+  },
+  {
+    id: 'kpi_pv_parks',
+    tier: 'kpi',
+    title: 'Parques Fotovoltaicos',
+    subtitle: 'Total plantas solares FV',
+    accentClass: 'text-amber-500 bg-amber-500/15',
+    previewKind: 'kpi',
+  },
+  {
+    id: 'kpi_substations',
+    tier: 'kpi',
+    title: 'SET (Subestaciones)',
+    subtitle: 'Subestaciones de cabecera y evacuación',
+    accentClass: 'text-purple-500 bg-purple-500/15',
     previewKind: 'kpi',
   },
   {
@@ -160,7 +184,7 @@ const WIDGET_CATALOG: WidgetVisualCatalogMeta[] = [
     id: 'card_pv_summary',
     tier: 'descriptive',
     title: 'Resumen Fotovoltaico (CTs, Inv., Trackers)',
-    subtitle: ' Totales acumulados de campo solar FV',
+    subtitle: 'Totales acumulados de campo solar FV',
     accentClass: 'text-yellow-500 bg-yellow-500/15',
     previewKind: 'list',
   },
@@ -182,6 +206,10 @@ const WIDGET_CATALOG: WidgetVisualCatalogMeta[] = [
   },
 ];
 
+const CATALOG_MAP = new Map<DashboardWidgetId, WidgetVisualCatalogMeta>(
+  WIDGET_CATALOG.map((w) => [w.id, w])
+);
+
 export const DashboardPage: React.FC = () => {
   const { settings, updateVisualPreferences, readOnly } = useAppContext();
 
@@ -194,6 +222,12 @@ export const DashboardPage: React.FC = () => {
   );
 
   const [designerOpen, setDesignerOpen] = useState(false);
+  const [draggedWidgetId, setDraggedWidgetId] =
+    useState<DashboardWidgetId | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<DashboardWidgetId | null>(
+    null
+  );
+
   const [summaryModalKind, setSummaryModalKind] =
     useState<InventorySummaryModalKind>(null);
   const [faunaModalKind, setFaunaModalKind] = useState<FaunaModalKind>(null);
@@ -212,24 +246,99 @@ export const DashboardPage: React.FC = () => {
       ? activeWidgetIds.filter((w) => w !== id)
       : [...activeWidgetIds, id];
     if (next.length === 0) return;
-    // Mantener orden canónico por nivel estético
-    const ordered = DASHBOARD_WIDGET_IDS.filter((w) => next.includes(w));
-    void updateVisualPreferences({ dashboardWidgets: ordered });
+    void updateVisualPreferences({ dashboardWidgets: next });
   };
 
-  // Separación automática por jerarquía estética:
-  // 1) KPIs numéricos arriba (grid uniforme 4 columnas)
-  // 2) Gráficas y descriptivas en medio (grid 2 columnas)
-  // 3) Información del sistema abajo
-  const activeKpis = WIDGET_CATALOG.filter(
-    (w) => w.tier === 'kpi' && activeSet.has(w.id)
-  );
-  const activeDescriptive = WIDGET_CATALOG.filter(
-    (w) => w.tier === 'descriptive' && activeSet.has(w.id)
-  );
-  const activeSystem = WIDGET_CATALOG.filter(
-    (w) => w.tier === 'system' && activeSet.has(w.id)
-  );
+  const handleResetDashboardLayout = () => {
+    void updateVisualPreferences({
+      dashboardWidgets: [...DEFAULT_DASHBOARD_WIDGETS],
+    });
+  };
+
+  // Drag & Drop entre tarjetas del mismo nivel (autoajusta posiciones en vivo al soltar)
+  const handleDropOnWidget = (targetId: DashboardWidgetId) => {
+    const srcId = draggedWidgetId;
+    setDraggedWidgetId(null);
+    setDropTargetId(null);
+    if (!srcId || srcId === targetId || readOnly) return;
+
+    const srcMeta = CATALOG_MAP.get(srcId);
+    const tgtMeta = CATALOG_MAP.get(targetId);
+    if (!srcMeta || !tgtMeta || srcMeta.tier !== tgtMeta.tier) return;
+
+    const list = [...activeWidgetIds];
+    const fromIdx = list.indexOf(srcId);
+    const toIdx = list.indexOf(targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    void updateVisualPreferences({ dashboardWidgets: list });
+  };
+
+  const wrapDraggableWidget = (
+    id: DashboardWidgetId,
+    content: React.ReactNode
+  ) => {
+    const isHovered = dropTargetId === id && draggedWidgetId !== id;
+    return (
+      <div
+        key={id}
+        draggable={!readOnly}
+        onDragStart={() => setDraggedWidgetId(id)}
+        onDragEnd={() => {
+          setDraggedWidgetId(null);
+          setDropTargetId(null);
+        }}
+        onDragOver={(e) => {
+          if (readOnly || !draggedWidgetId || draggedWidgetId === id) return;
+          if (
+            CATALOG_MAP.get(draggedWidgetId)?.tier === CATALOG_MAP.get(id)?.tier
+          ) {
+            e.preventDefault();
+            setDropTargetId(id);
+          }
+        }}
+        onDragLeave={() => {
+          if (dropTargetId === id) setDropTargetId(null);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          handleDropOnWidget(id);
+        }}
+        className={`group relative transition ${
+          isHovered
+            ? 'scale-[1.01] rounded-2xl ring-2 ring-emerald-500'
+            : ''
+        } ${draggedWidgetId === id ? 'opacity-50' : ''}`}
+      >
+        {!readOnly && (
+          <span
+            title="Arrastra para reordenar esta tarjeta"
+            className="pointer-events-none absolute top-2 right-2 z-10 rounded p-0.5 text-slate-400 opacity-0 transition group-hover:opacity-80"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </span>
+        )}
+        {content}
+      </div>
+    );
+  };
+
+  // Respetar el orden elegido por el usuario arrastrando dentro de cada nivel estético
+  const activeKpis = activeWidgetIds
+    .map((id) => CATALOG_MAP.get(id))
+    .filter((w): w is WidgetVisualCatalogMeta => Boolean(w && w.tier === 'kpi'));
+  const activeDescriptive = activeWidgetIds
+    .map((id) => CATALOG_MAP.get(id))
+    .filter((w): w is WidgetVisualCatalogMeta =>
+      Boolean(w && w.tier === 'descriptive')
+    );
+  const activeSystem = activeWidgetIds
+    .map((id) => CATALOG_MAP.get(id))
+    .filter((w): w is WidgetVisualCatalogMeta =>
+      Boolean(w && w.tier === 'system')
+    );
 
   const installationTypeEntries = metrics
     ? (Object.entries(metrics.installationsByType) as Array<
@@ -248,15 +357,18 @@ export const DashboardPage: React.FC = () => {
     ? Object.entries(metrics.turbinesByTechnologist).sort((a, b) => b[1] - a[1])
     : [];
 
-  const renderKpiCard = (id: DashboardWidgetId) => {
+  const windParksCount = metrics?.installationsByType.wind ?? 0;
+  const pvParksCount = metrics?.installationsByType.pv ?? 0;
+  const substationsCount = metrics?.installationsByType.substation ?? 0;
+
+  const renderKpiCardInner = (id: DashboardWidgetId) => {
     switch (id) {
       case 'kpi_installations':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setSummaryModalKind('installations')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5">
@@ -281,13 +393,118 @@ export const DashboardPage: React.FC = () => {
           </button>
         );
 
+      case 'kpi_wind_parks': {
+        const wCol =
+          settings?.installationTypeColors?.wind ??
+          DEFAULT_INSTALLATION_TYPE_COLORS.wind;
+        return (
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('wind_parks')}
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+          >
+            <div>
+              <div className="flex items-center gap-1.5" style={{ color: wCol }}>
+                {renderIconBySpec('wind_turbine', 'h-3.5 w-3.5')}
+                <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                  Parques Eólicos
+                </span>
+              </div>
+              <p className="mt-3 text-3xl font-bold text-slate-900 dark:text-white">
+                {windParksCount}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {metrics?.totalWindTurbines ?? 0} aeros totales
+              </p>
+            </div>
+            <div
+              style={{ backgroundColor: `${wCol}22`, color: wCol }}
+              className="rounded-xl p-3"
+            >
+              {renderIconBySpec('wind_turbine', 'h-5 w-5')}
+            </div>
+          </button>
+        );
+      }
+
+      case 'kpi_pv_parks': {
+        const pvCol =
+          settings?.installationTypeColors?.pv ??
+          DEFAULT_INSTALLATION_TYPE_COLORS.pv;
+        return (
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('pv_parks')}
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-amber-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+          >
+            <div>
+              <div className="flex items-center gap-1.5" style={{ color: pvCol }}>
+                <Sun className="h-3.5 w-3.5" />
+                <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                  Parques Fotovoltaicos
+                </span>
+              </div>
+              <p className="mt-3 text-3xl font-bold text-slate-900 dark:text-white">
+                {pvParksCount}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {metrics?.pvTotals.cts ?? 0} CTs ·{' '}
+                {metrics?.pvTotals.inverters ?? 0} inversores
+              </p>
+            </div>
+            <div
+              style={{ backgroundColor: `${pvCol}22`, color: pvCol }}
+              className="rounded-xl p-3"
+            >
+              {renderIconBySpec('solar_panel', 'h-5 w-5')}
+            </div>
+          </button>
+        );
+      }
+
+      case 'kpi_substations': {
+        const setCol =
+          settings?.installationTypeColors?.substation ??
+          DEFAULT_INSTALLATION_TYPE_COLORS.substation;
+        return (
+          <button
+            type="button"
+            onClick={() => setSummaryModalKind('substations')}
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-purple-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+          >
+            <div>
+              <div
+                className="flex items-center gap-1.5"
+                style={{ color: setCol }}
+              >
+                {renderIconBySpec('substation_set', 'h-3.5 w-3.5')}
+                <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                  SET (Subestaciones)
+                </span>
+              </div>
+              <p className="mt-3 text-3xl font-bold text-slate-900 dark:text-white">
+                {substationsCount}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Cabecera y evacuación
+              </p>
+            </div>
+            <div
+              style={{ backgroundColor: `${setCol}22`, color: setCol }}
+              className="rounded-xl p-3"
+            >
+              {renderIconBySpec('substation_set', 'h-5 w-5')}
+            </div>
+          </button>
+        );
+      }
+
       case 'kpi_devices':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setSummaryModalKind('devices')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-sky-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-sky-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5">
@@ -314,10 +531,9 @@ export const DashboardPage: React.FC = () => {
       case 'kpi_turbines':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setSummaryModalKind('turbines')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5 text-emerald-500">
@@ -342,10 +558,9 @@ export const DashboardPage: React.FC = () => {
       case 'kpi_avifauna':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setFaunaModalKind('avifauna')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-sky-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-sky-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5 text-sky-500">
@@ -371,10 +586,9 @@ export const DashboardPage: React.FC = () => {
       case 'kpi_chiroptera':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setFaunaModalKind('chiroptera')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-purple-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-purple-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5 text-purple-500">
@@ -399,10 +613,9 @@ export const DashboardPage: React.FC = () => {
       case 'kpi_diagrams':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setSummaryModalKind('diagrams')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-purple-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-purple-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5">
@@ -427,10 +640,9 @@ export const DashboardPage: React.FC = () => {
       case 'kpi_validated':
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setSummaryModalKind('validated')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-amber-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-amber-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5">
@@ -456,10 +668,9 @@ export const DashboardPage: React.FC = () => {
       default:
         return (
           <button
-            key={id}
             type="button"
             onClick={() => setSummaryModalKind('ips')}
-            className="flex items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+            className="flex h-full w-full items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-500/50 hover:shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div>
               <div className="flex items-center gap-1.5">
@@ -483,7 +694,7 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  const renderDescriptiveCard = (id: DashboardWidgetId) => {
+  const renderDescriptiveCardInner = (id: DashboardWidgetId) => {
     switch (id) {
       case 'chart_installations_by_type': {
         const total = Math.max(
@@ -492,9 +703,8 @@ export const DashboardPage: React.FC = () => {
         );
         return (
           <section
-            key={id}
             onClick={() => setSummaryModalKind('installations')}
-            className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-emerald-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
+            className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-emerald-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div className="flex items-center gap-2">
               <PieChart className="h-5 w-5 text-emerald-500" />
@@ -543,9 +753,8 @@ export const DashboardPage: React.FC = () => {
         );
         return (
           <section
-            key={id}
             onClick={() => setSummaryModalKind('devices')}
-            className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-sky-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
+            className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-sky-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div className="flex items-center gap-2">
               <BarChart3 className="h-5 w-5 text-sky-500" />
@@ -605,9 +814,8 @@ export const DashboardPage: React.FC = () => {
         );
         return (
           <section
-            key={id}
             onClick={() => setSummaryModalKind('turbines')}
-            className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-emerald-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
+            className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-emerald-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div className="flex items-center gap-2">
               <span className="text-emerald-500">
@@ -658,9 +866,8 @@ export const DashboardPage: React.FC = () => {
         };
         return (
           <section
-            key={id}
-            onClick={() => setSummaryModalKind('installations')}
-            className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-amber-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
+            onClick={() => setSummaryModalKind('pv_parks')}
+            className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-amber-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div className="flex items-center gap-2">
               <Sun className="h-5 w-5 text-amber-500" />
@@ -708,9 +915,8 @@ export const DashboardPage: React.FC = () => {
       default:
         return (
           <section
-            key={id}
             onClick={() => setSummaryModalKind('installations')}
-            className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-amber-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
+            className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-amber-500/40 dark:border-slate-800/90 dark:bg-[#111921]"
           >
             <div className="flex items-center gap-2">
               <Activity className="h-5 w-5 text-amber-500" />
@@ -742,13 +948,10 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  const renderSystemCard = (id: DashboardWidgetId) => {
+  const renderSystemCardInner = (id: DashboardWidgetId) => {
     if (id === 'sys_recent_activity') {
       return (
-        <section
-          key={id}
-          className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
-        >
+        <section className="h-full rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
           <div className="flex items-center gap-2">
             <History className="h-5 w-5 text-sky-500" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -779,10 +982,7 @@ export const DashboardPage: React.FC = () => {
     }
 
     return (
-      <section
-        key={id}
-        className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
-      >
+      <section className="h-full rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex items-center gap-2">
           {(metrics?.duplicateIpsDetected ?? 0) > 0 ||
           (metrics?.incoherentIpsDetected ?? 0) > 0 ||
@@ -827,24 +1027,35 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Cabecera con icono de Diseño de Inicio a la IZQUIERDA de Ir a Inventario y Gestionar instalaciones */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Haz clic en cualquier tarjeta para explorar su detalle y exportar informes en Excel o PDF.
+            Pincha para abrir el resumen o arrastra cualquier tarjeta con el ratón para reordenar tu panel.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Icono a la izquierda para editar y diseñar visualmente el Dashboard */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Botón pequeño «Restaurar» para volver al diseño y orden inicial del Dashboard */}
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={handleResetDashboardLayout}
+            title="Restaurar ajuste y orden inicial del Dashboard"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+            <span>Restaurar</span>
+          </button>
+
+          {/* Icono a la izquierda de Inventario e Instalaciones para editar tarjetas visibles */}
           <button
             type="button"
             disabled={readOnly}
             onClick={() => setDesignerOpen(true)}
-            title="Editar y diseñar las tarjetas y gráficas del Dashboard"
+            title="Editar y elegir las tarjetas y gráficas del Dashboard"
             className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-500/20 dark:text-emerald-300"
           >
             <LayoutDashboard className="h-4 w-4" />
@@ -869,36 +1080,42 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* NIVEL 1 SUPERIOR: Tarjetas numéricas KPI con tamaño uniforme estándar */}
+      {/* NIVEL 1 SUPERIOR: Tarjetas numéricas arrastrables con autoajuste */}
       {activeKpis.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {activeKpis.map((w) => renderKpiCard(w.id))}
+          {activeKpis.map((w) =>
+            wrapDraggableWidget(w.id, renderKpiCardInner(w.id))
+          )}
         </div>
       )}
 
-      {/* NIVEL 2 CENTRAL: Gráficas y tarjetas descriptivas */}
+      {/* NIVEL 2 CENTRAL: Gráficas y descriptivas arrastrables */}
       {activeDescriptive.length > 0 && (
         <div
           className={`grid grid-cols-1 gap-4 ${
             activeDescriptive.length === 1 ? 'lg:grid-cols-1' : 'lg:grid-cols-2'
           }`}
         >
-          {activeDescriptive.map((w) => renderDescriptiveCard(w.id))}
+          {activeDescriptive.map((w) =>
+            wrapDraggableWidget(w.id, renderDescriptiveCardInner(w.id))
+          )}
         </div>
       )}
 
-      {/* NIVEL 3 INFERIOR: Tarjetas de información del sistema y consistencia */}
+      {/* NIVEL 3 INFERIOR: Tarjetas del sistema arrastrables */}
       {activeSystem.length > 0 && (
         <div
           className={`grid grid-cols-1 gap-4 ${
             activeSystem.length === 1 ? 'lg:grid-cols-1' : 'lg:grid-cols-2'
           }`}
         >
-          {activeSystem.map((w) => renderSystemCard(w.id))}
+          {activeSystem.map((w) =>
+            wrapDraggableWidget(w.id, renderSystemCardInner(w.id))
+          )}
         </div>
       )}
 
-      {/* DISEÑADOR VISUAL DEL DASHBOARD (Muestra miniaturas gráficas reales de cada tarjeta elegible!) */}
+      {/* DISEÑADOR VISUAL DEL DASHBOARD */}
       {designerOpen && (
         <div
           className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -914,7 +1131,7 @@ export const DashboardPage: React.FC = () => {
                     Diseñar Pantalla de Inicio (Selector Visual de Tarjetas y Gráficas)
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Las tarjetas numéricas se colocan arriba con tamaño uniforme, las gráficas/descriptivas en el bloque central y el sistema abajo.
+                    Elige qué tarjetas mostrar; luego puedes arrastrarlas directamente con el ratón en el inicio.
                   </p>
                 </div>
               </div>
@@ -922,11 +1139,7 @@ export const DashboardPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    void updateVisualPreferences({
-                      dashboardWidgets: [...DEFAULT_DASHBOARD_WIDGETS],
-                    })
-                  }
+                  onClick={handleResetDashboardLayout}
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -989,14 +1202,13 @@ export const DashboardPage: React.FC = () => {
                               </span>
                             </div>
 
-                            {/* Miniatura visual real de cómo luce la tarjeta */}
                             <div className="mt-3 rounded-xl border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-[#0d141c]">
                               {widget.previewKind === 'kpi' && (
                                 <div className="flex items-center justify-between">
                                   <div>
                                     <div className="h-2 w-14 rounded bg-slate-200 dark:bg-slate-700" />
                                     <div className="mt-1.5 text-base font-extrabold text-slate-900 dark:text-white">
-                                      128
+                                      12
                                     </div>
                                   </div>
                                   <span
@@ -1006,9 +1218,14 @@ export const DashboardPage: React.FC = () => {
                                       ? renderIconBySpec('bird_avifauna', 'h-4 w-4')
                                       : widget.id === 'kpi_chiroptera'
                                         ? renderIconBySpec('bat_chiroptera', 'h-4 w-4')
-                                        : widget.id === 'kpi_turbines'
+                                        : widget.id === 'kpi_turbines' ||
+                                            widget.id === 'kpi_wind_parks'
                                           ? renderIconBySpec('wind_turbine', 'h-4 w-4')
-                                          : <BarChart3 className="h-4 w-4" />}
+                                          : widget.id === 'kpi_substations'
+                                            ? renderIconBySpec('substation_set', 'h-4 w-4')
+                                            : widget.id === 'kpi_pv_parks'
+                                              ? renderIconBySpec('solar_panel', 'h-4 w-4')
+                                              : <BarChart3 className="h-4 w-4" />}
                                   </span>
                                 </div>
                               )}
@@ -1066,7 +1283,6 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Ventanas emergentes interactivas con exportación Excel/PDF para TODAS las tarjetas */}
       <InventorySummaryModals
         activeKind={summaryModalKind}
         selectedInstallationId="all"

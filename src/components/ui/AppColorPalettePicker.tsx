@@ -38,6 +38,19 @@ export function useAppUsedColors(): Array<{ hex: string; label: string }> {
         if (col) map.set(col.toLowerCase(), 'Color de rol');
       }
 
+      for (const [, col] of Object.entries(
+        settings?.installationTypeColors ?? {}
+      )) {
+        if (col) map.set(col.toLowerCase(), 'Color de tipología');
+      }
+
+      if (settings?.clusterBoxColorHex) {
+        map.set(
+          settings.clusterBoxColorHex.toLowerCase(),
+          'Color de agrupación'
+        );
+      }
+
       for (const net of networks) {
         if (net.colorOverride) {
           map.set(net.colorOverride.toLowerCase(), `Red ${net.name}`);

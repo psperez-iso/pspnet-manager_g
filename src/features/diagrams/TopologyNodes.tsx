@@ -6,6 +6,7 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import {
+  AlignCenterHorizontal,
   Box,
   ChevronDown,
   ChevronRight,
@@ -26,11 +27,18 @@ import type {
   CustomDeviceTypeDefinition,
   RoleIconMapping,
 } from '../../domain/models/entities';
-import { PERIMETER_SLOTS } from '../../domain/topology/topologyEngine';
+import {
+  MULTI_VLAN_SLOTS,
+  PERIMETER_SLOTS,
+} from '../../domain/topology/topologyEngine';
 import {
   DeviceIconBadge,
   getRoleDisplayLabel,
 } from '../../components/ui/DeviceIconBadge';
+import {
+  RealisticDeviceIllustration,
+  resolveRealisticIconSpec,
+} from '../../components/ui/RealisticNetworkIcons';
 
 export interface PortHandleItem {
   interfaceId: string;
@@ -71,6 +79,8 @@ export interface DeviceNodeData extends Record<string, unknown> {
   iconOverride?: string;
   textColor?: string;
   roleDefaultIcons?: RoleIconMapping;
+  realisticRoleIcons?: RoleIconMapping;
+  isSimpleDiagramMode?: boolean;
   roleCustomLabels?: Record<string, string>;
   customDeviceTypes?: CustomDeviceTypeDefinition[];
   clusterBoxColorHex?: string;
@@ -123,6 +133,7 @@ export interface GroupNodeData extends Record<string, unknown> {
   memberCount: number;
   onToggleCollapse?: (groupId: string) => void;
   onHideGroup?: (groupId: string) => void;
+  onCompactCabinet?: (groupId: string) => void;
   onResizeEnd?: (
     entityId: string,
     kind: 'device' | 'group' | 'bus',
@@ -147,11 +158,27 @@ export interface VlanBusNodeData extends Record<string, unknown> {
 }
 
 const SLOT_PERCENTAGES = ['12%', '25%', '38%', '50%', '62%', '75%', '88%'];
+const MULTI_VLAN_8_PERCENTAGES = [
+  '9%',
+  '20%',
+  '31%',
+  '42%',
+  '58%',
+  '69%',
+  '80%',
+  '91%',
+];
 
-function renderPerimeterHandles(editMode: boolean, hideCenterDividerSlot = false) {
+function renderPerimeterHandles(editMode: boolean, useMultiVlan8Slots = false) {
   const visibilityCls = editMode
     ? '!h-2.5 !w-2.5 !border !border-white opacity-75 hover:opacity-100 hover:scale-125 transition'
     : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
+
+  const hiddenCls = '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
+  const topBotSlots = useMultiVlan8Slots ? MULTI_VLAN_SLOTS : PERIMETER_SLOTS;
+  const topBotPcts = useMultiVlan8Slots
+    ? MULTI_VLAN_8_PERCENTAGES
+    : SLOT_PERCENTAGES;
 
   return (
     <>
@@ -159,53 +186,57 @@ function renderPerimeterHandles(editMode: boolean, hideCenterDividerSlot = false
         type="target"
         position={Position.Top}
         id="default-in"
-        style={{ left: '50%' }}
-        className={`${visibilityCls} !bg-emerald-500`}
+        style={{ left: useMultiVlan8Slots ? '20%' : '50%' }}
+        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} !bg-emerald-500`}
       />
       <Handle
         type="source"
         position={Position.Bottom}
         id="default-out"
-        style={{ left: '50%' }}
-        className={`${visibilityCls} !bg-sky-500`}
+        style={{ left: useMultiVlan8Slots ? '20%' : '50%' }}
+        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} !bg-sky-500`}
       />
 
-      {PERIMETER_SLOTS.map((slot) => {
-        const pct = SLOT_PERCENTAGES[slot];
-        const topBotCls =
-          hideCenterDividerSlot && slot === 3
-            ? '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0'
-            : visibilityCls;
+      {topBotSlots.map((slot) => {
+        const pct = topBotPcts[slot];
         return (
-          <React.Fragment key={slot}>
+          <React.Fragment key={`tb-${slot}`}>
             <Handle
               type="target"
               position={Position.Top}
               id={`perim-in-top-${slot}`}
               style={{ left: pct }}
-              className={`${topBotCls} !bg-emerald-500`}
+              className={`${visibilityCls} !bg-emerald-500`}
             />
             <Handle
               type="source"
               position={Position.Top}
               id={`perim-out-top-${slot}`}
               style={{ left: pct }}
-              className={`${topBotCls} !bg-sky-500`}
+              className={`${visibilityCls} !bg-sky-500`}
             />
             <Handle
               type="target"
               position={Position.Bottom}
               id={`perim-in-bottom-${slot}`}
               style={{ left: pct }}
-              className={`${topBotCls} !bg-emerald-500`}
+              className={`${visibilityCls} !bg-emerald-500`}
             />
             <Handle
               type="source"
               position={Position.Bottom}
               id={`perim-out-bottom-${slot}`}
               style={{ left: pct }}
-              className={`${topBotCls} !bg-sky-500`}
+              className={`${visibilityCls} !bg-sky-500`}
             />
+          </React.Fragment>
+        );
+      })}
+
+      {PERIMETER_SLOTS.map((slot) => {
+        const pct = SLOT_PERCENTAGES[slot];
+        return (
+          <React.Fragment key={`lr-${slot}`}>
             <Handle
               type="target"
               position={Position.Left}
@@ -266,7 +297,88 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
   );
   const pureIconOnlyMode = !d.showDeviceNames && !d.showDeviceIps;
 
-  // MODO PURO ICONO («SIMPLE» SIN NOMBRE NI IPs): solo icono nítido y líneas (salvo barra Switch multi-VLAN que conserva sus colores)
+  // ESQUEMA DE RED SIMPLE: usa EXCLUSIVAMENTE Iconos Realistas SIN recuadro contenedor exterior
+  if (d.isSimpleDiagramMode) {
+    const realisticSpec = resolveRealisticIconSpec(
+      d.isClusterBox ? 'device_cluster' : d.role,
+      d.realisticRoleIcons
+    );
+    const hasMultiZones = Boolean(
+      d.isSwitchBus && d.switchVlanZones && d.switchVlanZones.length >= 2
+    );
+
+    return (
+      <div
+        onClick={(e) => {
+          if (d.isClusterBox) {
+            e.stopPropagation();
+            d.onOpenClusterDetail?.(d.deviceId);
+          }
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (d.editMode) d.onSelectEdit?.(d.deviceId);
+        }}
+        className={`group relative flex flex-col items-center justify-center px-1 py-0.5 transition ${
+          selected || d.highlighted
+            ? 'rounded-xl ring-2 ring-emerald-500/80'
+            : ''
+        }`}
+      >
+        {renderPerimeterHandles(d.editMode, hasMultiZones)}
+
+        <RealisticDeviceIllustration
+          spec={realisticSpec}
+          className={d.isSwitchBus ? 'h-14 w-28' : 'h-16 w-20'}
+        />
+
+        {d.isClusterBox && (d.clusteredCount ?? 0) > 0 && (
+          <span className="mt-0.5 rounded-full bg-amber-500/90 px-1.5 py-0.2 text-[9px] font-extrabold text-slate-950 shadow">
+            ×{d.clusteredCount}
+          </span>
+        )}
+
+        {d.showDeviceNames && (
+          <span
+            style={d.textColor ? { color: d.textColor } : undefined}
+            className="mt-1 max-w-[140px] truncate text-center text-[11px] font-bold text-slate-900 drop-shadow-sm dark:text-white"
+          >
+            {d.name}
+          </span>
+        )}
+
+        {visibleIps.length > 0 && (
+          <div className="mt-0.5 flex flex-col items-center font-mono text-[9px] font-semibold text-slate-700 dark:text-slate-300">
+            {visibleIps.slice(0, 2).map((ip) => (
+              <span key={ip.id} className="inline-flex items-center gap-1">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: ip.colorHex }}
+                />
+                {ip.display}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {d.editMode && selected && d.onDeleteFromDiagram && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              d.onDeleteFromDiagram?.(d.deviceId);
+            }}
+            title="Eliminar dispositivo"
+            className="nodrag absolute -top-2 -right-2 rounded-full bg-red-600 p-1 text-white shadow"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // MODO COMPACTO EN CON/SIN ARMARIOS SI SE DESMARCAN NOMBRES E IPs
   if (pureIconOnlyMode && !d.isSwitchBus) {
     const badgeAccent = d.isClusterBox
       ? d.clusterBoxColorHex || '#f59e0b'
@@ -297,19 +409,6 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           customDeviceTypes={d.customDeviceTypes}
           accentColor={badgeAccent}
         />
-        {d.editMode && selected && d.onDeleteFromDiagram && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              d.onDeleteFromDiagram?.(d.deviceId);
-            }}
-            title="Eliminar dispositivo"
-            className="nodrag absolute -top-2.5 -right-2.5 rounded-full bg-red-600 p-1 text-white shadow"
-          >
-            <Trash2 className="h-3 w-3" />
-          </button>
-        )}
       </div>
     );
   }
@@ -344,7 +443,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             }}
           />
 
-          {renderPerimeterHandles(d.editMode, multiZones.length === 2)}
+          {renderPerimeterHandles(d.editMode, true)}
 
           {/* Barra dividida por tramos coloreados según cada VLAN configurada en el Switch (ej. VLAN ENEL verde a la izq. | VLAN ISOTROL naranja a la dcha.) */}
           <div className="flex h-full w-full items-stretch overflow-hidden rounded-2xl">
@@ -375,15 +474,24 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                         size="sm"
                       />
                     )}
-                    {d.showDeviceNames && (
+                    {d.showDeviceNames ? (
                       <span className="text-[11px] font-extrabold tracking-wide text-slate-900 dark:text-white">
-                        {d.name}{' '}
+                        {zIdx === 0 && <span>{d.name} </span>}
                         {d.showVlans && (
                           <span style={{ color: zone.colorHex }}>
-                            · {zone.vlanTitle}
+                            {zIdx === 0 ? `· ${zone.vlanTitle}` : zone.vlanTitle}
                           </span>
                         )}
                       </span>
+                    ) : (
+                      d.showVlans && (
+                        <span
+                          style={{ color: zone.colorHex }}
+                          className="text-[11px] font-extrabold tracking-wide"
+                        >
+                          {zone.vlanTitle}
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
@@ -965,17 +1073,33 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
 
         {g.editMode && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              g.onHideGroup?.(g.groupId);
-            }}
-            title="Ocultar grupo y sus nodos sin eliminarlos"
-            className="nodrag rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <EyeOff className="h-3.5 w-3.5" />
-          </button>
+          <div className="nodrag flex items-center gap-1">
+            {!g.collapsed && g.onCompactCabinet && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  g.onCompactCabinet?.(g.groupId);
+                }}
+                title="Acercar, centrar proporcionalmente los dispositivos de este armario y ceñir su recuadro"
+                className="inline-flex items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-800 hover:bg-purple-500/25 dark:text-purple-200"
+              >
+                <AlignCenterHorizontal className="h-3 w-3" />
+                <span>Ceñir y centrar</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                g.onHideGroup?.(g.groupId);
+              }}
+              title="Ocultar grupo y sus nodos sin eliminarlos"
+              className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
       </div>
     </div>

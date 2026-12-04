@@ -310,6 +310,7 @@ export const updatePreferencesSchema = z.object({
   showInventoryIcons: z.boolean().optional(),
   inventoryColumns: z.array(z.enum(INVENTORY_COLUMN_KEYS)).min(1).optional(),
   roleDefaultIcons: z.record(z.string(), z.string()).optional(),
+  realisticRoleIcons: z.record(z.string(), z.string()).optional(),
   roleCustomLabels: z.record(z.string(), z.string()).optional(),
   roleTextColors: z.record(z.string(), z.string()).optional(),
   customDeviceTypes: z
@@ -363,6 +364,8 @@ export const createWindTurbineInputSchema = z.object({
     .transform((v) => sanitizeText(v)),
   avifaunaMode: z.enum(['none', 'auto', 'manual']).optional().default('none'),
   hasChiroptera: z.boolean().optional().default(false),
+  avifaunaTechnologist: optionalCleanString,
+  chiropteraTechnologist: optionalCleanString,
   faunaTechnologist: optionalCleanString,
   notes: z
     .string()

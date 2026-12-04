@@ -127,7 +127,10 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
             : 'Automático',
       technologist: t.technologist || '—',
       model: t.model || '—',
-      faunaTech: t.faunaTechnologist || '—',
+      faunaTech:
+        kind === 'avifauna'
+          ? t.avifaunaTechnologist || t.faunaTechnologist || '—'
+          : t.chiropteraTechnologist || t.faunaTechnologist || '—',
       plcType: t.plcType || '—',
       swVersion: t.swVersion || '—',
     }));

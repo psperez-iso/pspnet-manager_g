@@ -73,24 +73,24 @@ export type PerimeterSide = 'top' | 'bottom' | 'left' | 'right';
 export const SLOT_RATIOS = [0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88];
 
 /**
- * Devuelve el rango de ranuras válidas para cada tramo coloreado de un Switch Multi-VLAN,
- * excluyendo SIEMPRE la frontera del 50% (`slot 3`) en Switches bicolores (2 VLANs):
- * - Zona 0 (izquierda): [0, 2] -> 12%, 25%, 38%
- * - Zona 1 (derecha):   [4, 6] -> 62%, 75%, 88%
- * Y en Switches de 3 VLANs (fronteras en 33.3% y 66.6%):
- * - Zona 0: [0, 1] (12%, 25%), Zona 1: [3, 3] (50%), Zona 2: [5, 6] (75%, 88%)
+ * 8 ranuras simétricas exclusivas para Switches Multi-VLAN (`4` a cada lado en bicolores, CERO puntos en el 50% divisorio):
+ * - Mitad izquierda (VLAN 0): ranuras [0, 3] -> 9%, 20%, 31%, 42%
+ * - Mitad derecha  (VLAN 1): ranuras [4, 7] -> 58%, 69%, 80%, 91%
  */
+export const MULTI_VLAN_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+export const MULTI_VLAN_SLOT_RATIOS = [0.09, 0.2, 0.31, 0.42, 0.58, 0.69, 0.8, 0.91];
+
 export function getSlotRangeForVlanZone(
   zoneIndex: number,
   totalZones: number
 ): [number, number] {
   if (totalZones <= 1) return [0, 6];
   if (totalZones === 2) {
-    return zoneIndex === 0 ? [0, 2] : [4, 6];
+    return zoneIndex === 0 ? [0, 3] : [4, 7];
   }
   if (zoneIndex === 0) return [0, 1];
-  if (zoneIndex === 1) return [3, 3];
-  return [5, 6];
+  if (zoneIndex === 1) return [3, 4];
+  return [6, 7];
 }
 
 export function parseHandleSideAndSlot(
@@ -100,7 +100,7 @@ export function parseHandleSideAndSlot(
   const m = /^perim-(?:in|out)-(top|bottom|left|right)-(\d+)$/.exec(handleId);
   if (!m) return null;
   const slotNum = Number(m[2]);
-  if (slotNum < 0 || slotNum >= SLOT_RATIOS.length) return null;
+  if (slotNum < 0 || slotNum >= MULTI_VLAN_SLOT_RATIOS.length) return null;
   return { side: m[1] as PerimeterSide, slot: slotNum };
 }
 
@@ -845,7 +845,7 @@ export function computeDeterministicAutoLayout(params: {
  * Compacta y centra proporcionalmente los dispositivos en el interior de cada armario cuando el usuario
  * pulsa «Ajustar -> Sí, ajustar y ceñir armarios» (resuelve el exceso de hueco en Armario Teleco!).
  */
-function compactAndCenterMembersInsideCabinet(params: {
+export function compactAndCenterMembersInsideCabinet(params: {
   groupId: string;
   members: Device[];
   layouts: Record<string, NodeLayoutEntry>;
@@ -1155,15 +1155,25 @@ function findClosestFreeSlot(
   boxSize: number,
   targetCoord: number,
   usedSlots: Set<number>,
-  preferredRange?: [number, number]
+  preferredRange?: [number, number],
+  useMultiVlan8Slots = false
 ): number | null {
+  const slotsArr: readonly number[] =
+    useMultiVlan8Slots || Boolean(preferredRange)
+      ? MULTI_VLAN_SLOTS
+      : PERIMETER_SLOTS;
+  const ratiosArr =
+    useMultiVlan8Slots || Boolean(preferredRange)
+      ? MULTI_VLAN_SLOT_RATIOS
+      : SLOT_RATIOS;
+
   if (preferredRange) {
     let bestInZone: number | null = null;
     let bestZoneDist = Infinity;
-    for (const slot of PERIMETER_SLOTS) {
+    for (const slot of slotsArr) {
       if (slot < preferredRange[0] || slot > preferredRange[1]) continue;
       if (usedSlots.has(slot)) continue;
-      const coord = boxStart + boxSize * SLOT_RATIOS[slot];
+      const coord = boxStart + boxSize * ratiosArr[slot];
       const dist = Math.abs(coord - targetCoord);
       if (dist < bestZoneDist) {
         bestZoneDist = dist;
@@ -1175,9 +1185,9 @@ function findClosestFreeSlot(
 
   let bestSlot: number | null = null;
   let bestDist = Infinity;
-  for (const slot of PERIMETER_SLOTS) {
+  for (const slot of slotsArr) {
     if (usedSlots.has(slot)) continue;
-    const coord = boxStart + boxSize * SLOT_RATIOS[slot];
+    const coord = boxStart + boxSize * ratiosArr[slot];
     const dist = Math.abs(coord - targetCoord);
     if (dist < bestDist) {
       bestDist = dist;
@@ -1187,17 +1197,11 @@ function findClosestFreeSlot(
   return bestSlot;
 }
 
-/**
- * Comprueba si un handle manual es compatible con el tramo de VLAN asignado en un Switch Multi-VLAN.
- * Si el punto lateral pertenece a la mitad izquierda (`left`) sólo es válido para la zona 0 (`range[0] === 0`);
- * si pertenece a la mitad derecha (`right`) sólo es válido para la última zona (`range[1] === 7`);
- * si es superior/inferior (`top`/`bottom`), su `slot` debe estar dentro de `[range[0], range[1]]`!
- */
 export function isHandleCompatibleWithVlanSlotRange(
   handleId: string,
   allowedRange?: [number, number]
 ): boolean {
-  if (!allowedRange || (allowedRange[0] === 0 && allowedRange[1] === 6)) {
+  if (!allowedRange || (allowedRange[0] === 0 && allowedRange[1] >= 6)) {
     return true;
   }
   const parsed = parseHandleSideAndSlot(handleId);
@@ -1209,7 +1213,7 @@ export function isHandleCompatibleWithVlanSlotRange(
     return allowedRange[0] === 0;
   }
   if (parsed.side === 'right') {
-    return allowedRange[1] === PERIMETER_SLOTS[PERIMETER_SLOTS.length - 1];
+    return allowedRange[1] >= 6;
   }
   return true;
 }
@@ -1226,7 +1230,7 @@ export function chooseDistributedHandlesForEdges(params: {
   }>;
   nodePositions: Map<
     string,
-    { x: number; y: number; width?: number; height?: number; isSwitchBus?: boolean }
+    { x: number; y: number; width?: number; height?: number; isSwitchBus?: boolean; isMultiVlanSwitch?: boolean }
   >;
 }): Map<
   string,
@@ -1305,6 +1309,7 @@ export function chooseDistributedHandlesForEdges(params: {
       cx: raw.x + w / 2,
       cy: raw.y + h / 2,
       isSw: Boolean(raw.isSwitchBus),
+      isMultiVlan: Boolean(raw.isMultiVlanSwitch),
     };
   };
 
@@ -1335,7 +1340,7 @@ export function chooseDistributedHandlesForEdges(params: {
         return true;
       }
       if (side === 'left') return preferredSlotRange[0] === 0;
-      if (side === 'right') return preferredSlotRange[1] === 6;
+      if (side === 'right') return preferredSlotRange[1] >= 6;
       return true;
     });
 
@@ -1346,8 +1351,15 @@ export function chooseDistributedHandlesForEdges(params: {
         side === 'top' || side === 'bottom' ? preferredSlotRange : undefined;
       const freeSlot =
         side === 'top' || side === 'bottom'
-          ? findClosestFreeSlot(box.x, box.w, peerCoordX, used, rangeForSide)
-          : findClosestFreeSlot(box.y, box.h, peerCoordY, used);
+          ? findClosestFreeSlot(
+              box.x,
+              box.w,
+              peerCoordX,
+              used,
+              rangeForSide,
+              box.isMultiVlan
+            )
+          : findClosestFreeSlot(box.y, box.h, peerCoordY, used, undefined, false);
       if (freeSlot !== null) {
         markUsed(nodeId, side, freeSlot);
         return {
@@ -1374,11 +1386,11 @@ export function chooseDistributedHandlesForEdges(params: {
     // Si alguno de los dos es un Switch Multi-VLAN con tramo asignado, priorizar SIEMPRE arriba/abajo sobre ese tramo coloreado (salvo que esté a la misma altura en su propio extremo exterior)
     const hasSrcZone = Boolean(
       edge.preferredSourceSlotRange &&
-        !(edge.preferredSourceSlotRange[0] === 0 && edge.preferredSourceSlotRange[1] === 6)
+        !(edge.preferredSourceSlotRange[0] === 0 && edge.preferredSourceSlotRange[1] >= 6)
     );
     const hasTgtZone = Boolean(
       edge.preferredTargetSlotRange &&
-        !(edge.preferredTargetSlotRange[0] === 0 && edge.preferredTargetSlotRange[1] === 6)
+        !(edge.preferredTargetSlotRange[0] === 0 && edge.preferredTargetSlotRange[1] >= 6)
     );
 
     const clearlySideBySide =
@@ -1435,13 +1447,15 @@ export function chooseDistributedHandlesForEdges(params: {
 
     let targetHandle = effectiveFixedTgt.get(edge.id);
     if (!targetHandle) {
+      const srcRatios =
+        sBox.isMultiVlan || hasSrcZone ? MULTI_VLAN_SLOT_RATIOS : SLOT_RATIOS;
       const srcExitX =
         chosenSrcSide === 'top' || chosenSrcSide === 'bottom'
-          ? sBox.x + sBox.w * SLOT_RATIOS[chosenSrcSlot]
+          ? sBox.x + sBox.w * (srcRatios[chosenSrcSlot] ?? 0.5)
           : sBox.cx;
       const srcExitY =
         chosenSrcSide === 'left' || chosenSrcSide === 'right'
-          ? sBox.y + sBox.h * SLOT_RATIOS[chosenSrcSlot]
+          ? sBox.y + sBox.h * (SLOT_RATIOS[chosenSrcSlot] ?? 0.5)
           : sBox.cy;
 
       const fallbacks: PerimeterSide[] =
@@ -1722,14 +1736,23 @@ export function computeLowBendObstacleFreePath(params: {
     ]);
   } else if (srcVertical && tgtVertical) {
     const baseMidY = (sOut.y + tOut.y) / 2 + laneOffset;
-    const candidateYs = [
+    const rawCandidateYs = [
       baseMidY,
-      baseMidY - 42,
-      baseMidY + 42,
-      Math.min(sOut.y, tOut.y) - 60 + laneOffset,
-      Math.max(sOut.y, tOut.y) + 60 + laneOffset,
+      (sOut.y + tOut.y) / 2,
+      baseMidY - 36,
+      baseMidY + 36,
+      Math.min(sOut.y, tOut.y) - 48,
+      Math.max(sOut.y, tOut.y) + 48,
+      Math.min(sourceY, targetY) - 68,
+      Math.max(sourceY, targetY) + 68,
     ];
-    for (const my of candidateYs) {
+    // Jamás doblar hacia atrás atravesando el propio cuerpo del Switch o nodo
+    const validMidYs = rawCandidateYs.filter((my) => {
+      const okSrc = sourceSide === 'top' ? my <= sourceY - 14 : my >= sourceY + 14;
+      const okTgt = targetSide === 'top' ? my <= targetY - 14 : my >= targetY + 14;
+      return okSrc && okTgt;
+    });
+    for (const my of validMidYs.length > 0 ? validMidYs : [sOut.y]) {
       candidates.push([
         pStart,
         { x: sourceX, y: my },

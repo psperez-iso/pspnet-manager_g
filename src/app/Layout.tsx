@@ -1,192 +1,145 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  Bot,
-  Database,
-  FileSpreadsheet,
-  HardDrive,
   LayoutDashboard,
-  Leaf,
-  Menu,
-  Moon,
-  Network,
+  Wind,
   Server,
+  Network,
+  FileSpreadsheet,
   Settings,
   Sun,
-  Wind,
-  X,
+  Moon,
+  ShieldAlert,
+  Database,
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../storage/version';
 import { DeletionUndoBanner } from '../components/ui/DeletionUndoBanner';
 import { GlobalSyncHeaderBar } from '../components/ui/GlobalSyncHeaderBar';
 import { WindTurbineIcon } from '../components/ui/DeviceIconBadge';
+import { ScrollToTopButton } from '../components/ui/ScrollToTopButton';
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  end?: boolean;
-}
-
-const NAV_ITEMS: NavItem[] = [
+const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
   { to: '/instalaciones', label: 'Instalaciones', icon: Wind },
-  { to: '/inventario', label: 'Inventario', icon: Server },
   { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
+  { to: '/inventario', label: 'Inventario', icon: Server },
   { to: '/esquemas', label: 'Esquemas', icon: Network },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
-  { to: '/asistente', label: 'Asistente técnico', icon: Bot },
   { to: '/administracion', label: 'Administración', icon: Settings },
 ];
 
 export const Layout: React.FC = () => {
-  const { settings, setTheme, readOnly, readOnlyReason } = useAppContext();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const currentTheme = settings?.theme ?? 'dark';
+  const { settings, toggleTheme, readOnly, readOnlyReason, initWarning } =
+    useAppContext();
+  const isDark = (settings?.theme ?? 'dark') === 'dark';
 
-  const handleToggleTheme = () => {
-    const next = currentTheme === 'dark' ? 'light' : 'dark';
-    void setTheme(next);
-  };
-
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between">
-      <div>
-        <div className="flex items-center justify-between px-5 py-5">
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row dark:bg-[#0b1219] dark:text-slate-100">
+      {/* Barra lateral fija arriba (sin necesidad de bajar el scroll para ver Tema o IndexedDB) */}
+      <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white md:sticky md:top-0 md:h-screen md:w-64 md:overflow-y-auto md:border-r md:border-b-0 dark:border-slate-800/90 dark:bg-[#101820]">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800/80">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-sm">
-              <Leaf className="h-5 w-5 stroke-[2.2]" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500 ring-1 ring-emerald-500/30">
+              <Network className="h-5 w-5" />
             </div>
             <div>
-              <span className="block text-base font-bold tracking-tight text-slate-900 dark:text-white">
+              <span className="block text-sm font-bold tracking-tight text-slate-900 dark:text-white">
                 PSPnet Manager
               </span>
-              <span className="block text-[11px] font-medium tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                Esquemas de red · Local
+              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Red Renovable · v{APP_VERSION}
               </span>
             </div>
           </div>
+        </div>
+
+        {/* Estado IndexedDB y botón de Tema subidos a la parte superior visible sin hacer scroll */}
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5 text-[11px] dark:border-slate-800/80 dark:bg-slate-900/50">
+          <div className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
+            <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            <span>IndexedDB · v{CURRENT_SCHEMA_VERSION}</span>
+          </div>
+
           <button
             type="button"
-            onClick={() => setMobileOpen(false)}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 lg:hidden dark:text-slate-400 dark:hover:bg-slate-800"
-            aria-label="Cerrar menú lateral"
+            onClick={() => void toggleTheme()}
+            title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <X className="h-5 w-5" />
+            {isDark ? (
+              <>
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
+                <span>Claro</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-3.5 w-3.5 text-slate-600" />
+                <span>Oscuro</span>
+              </>
+            )}
           </button>
         </div>
 
-        <nav className="mt-2 space-y-1 px-3" aria-label="Navegación principal">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                    isActive
-                      ? 'bg-emerald-500 text-slate-950 font-semibold shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white'
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </nav>
-      </div>
-
-      <div className="border-t border-slate-200 p-4 dark:border-slate-800/80">
-        <div className="mb-3 flex items-center justify-between rounded-lg bg-slate-100 px-3 py-2 text-xs dark:bg-slate-900/80">
-          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-            <HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>IndexedDB local</span>
-          </div>
-          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-            v{APP_VERSION} · DB v{CURRENT_SCHEMA_VERSION}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleToggleTheme}
-          className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800/70"
-          aria-label="Cambiar tema claro u oscuro"
+        <nav
+          aria-label="Navegación principal"
+          className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-x-visible"
         >
-          <span>Tema: {currentTheme === 'dark' ? 'Oscuro' : 'Claro'}</span>
-          {currentTheme === 'dark' ? (
-            <Sun className="h-4 w-4 text-amber-400" />
-          ) : (
-            <Moon className="h-4 w-4 text-slate-600" />
-          )}
-        </button>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0b1116] dark:text-slate-100">
-      {/* Sidebar escritorio */}
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:block dark:border-slate-800/80 dark:bg-[#0d141b]">
-        {sidebarContent}
+          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/30 dark:text-emerald-400'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
+                }`
+              }
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
       </aside>
 
-      {/* Sidebar móvil */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
-            onClick={() => setMobileOpen(false)}
-          />
-          <aside className="relative z-50 w-64 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d141b]">
-            {sidebarContent}
-          </aside>
-        </div>
-      )}
-
-      {/* Contenido principal */}
+      {/* Área principal */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6 lg:px-8 dark:border-slate-800/80 dark:bg-[#0d141b]">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
-              aria-label="Abrir menú de navegación"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <span className="text-sm font-bold text-slate-900 lg:hidden dark:text-white">
-              PSPnet Manager
-            </span>
-            <span className="hidden items-center gap-1.5 text-xs text-slate-500 lg:inline-flex dark:text-slate-400">
-              <Database className="h-3.5 w-3.5 text-emerald-500" />
-              <span>Almacenamiento 100 % local en este navegador</span>
-            </span>
-          </div>
-
+        <header className="flex items-center justify-end border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-8 dark:border-slate-800/80 dark:bg-[#101820]/90">
           <GlobalSyncHeaderBar />
         </header>
 
         {readOnly && (
           <div
             role="alert"
-            className="border-b border-amber-500/40 bg-amber-500/15 px-6 py-3 text-sm text-amber-800 dark:text-amber-200"
+            className="flex items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-6 py-3 text-xs font-medium text-amber-800 dark:text-amber-300"
           >
-            <strong>Modo de solo lectura activo:</strong> {readOnlyReason}
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>Modo solo lectura activo:</strong>{' '}
+              {readOnlyReason ??
+                'Versión de esquema no editable por seguridad.'}
+            </span>
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        {!readOnly && initWarning && (
+          <div
+            role="status"
+            className="border-b border-sky-500/30 bg-sky-500/10 px-6 py-2.5 text-xs text-sky-800 dark:text-sky-300"
+          >
+            {initWarning}
+          </div>
+        )}
+
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">
           <Outlet />
         </main>
+
         <DeletionUndoBanner />
+        <ScrollToTopButton />
       </div>
     </div>
   );

@@ -436,26 +436,23 @@ const TopologyCanvasInner: React.FC<{
     patch: Partial<DiagramLayerFlags>
   ) => {
     if (!diagram) return;
-    await diagramRepository.updateLayerFlags(diagram.id, patch, activeViewMode);
-    if (!readOnly && !isCurrentModeLocked && devices.length > 0) {
-      await diagramRepository.runAutoLayout(diagram.id, {
-        viewMode: activeViewMode,
-        preserveManualHandles: true,
-      });
-      setTimeout(() => {
-        void reactFlow.fitView({ padding: 0.12, duration: 260 });
-      }, 60);
-    }
+    const upd = await diagramRepository.updateLayerFlags(
+      diagram.id,
+      patch,
+      activeViewMode
+    );
+    setDiagram(upd);
   };
 
   const handleToggleModeValidationLock = async () => {
     if (!diagram || readOnly) return;
     const nextLocked = !isCurrentModeLocked;
-    await diagramRepository.setModeValidationLock(
+    const upd = await diagramRepository.setModeValidationLock(
       diagram.id,
       activeViewMode,
       nextLocked
     );
+    setDiagram(upd);
     setDismissedLockedBannerModes((prev) => ({
       ...prev,
       [activeViewMode]: false,
@@ -590,6 +587,24 @@ const TopologyCanvasInner: React.FC<{
       setFeedback('Armario ocultado sin eliminar sus dispositivos.');
     },
     [canMoveTopology]
+  );
+
+  const handleCompactSingleCabinet = useCallback(
+    async (grpId: string) => {
+      if (!canMoveTopology || !diagram) return;
+      const updated = await diagramRepository.compactSingleCabinet(
+        diagram.id,
+        grpId
+      );
+      setDiagram(updated);
+      setUndoState((prev) =>
+        prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
+      );
+      setFeedback(
+        'Armario ajustado y ceñido centrando proporcionalmente sus dispositivos.'
+      );
+    },
+    [canMoveTopology, diagram]
   );
 
   const handleDeleteBus = useCallback(
@@ -963,7 +978,14 @@ const TopologyCanvasInner: React.FC<{
     const builtNodes: Node[] = [];
     const rootNodePositions = new Map<
       string,
-      { x: number; y: number; width?: number; height?: number; isSwitchBus?: boolean }
+      {
+        x: number;
+        y: number;
+        width?: number;
+        height?: number;
+        isSwitchBus?: boolean;
+        isMultiVlanSwitch?: boolean;
+      }
     >();
     const allObstacleBoxes: ObstacleBox[] = [];
 
@@ -984,6 +1006,7 @@ const TopologyCanvasInner: React.FC<{
         memberCount: memberCountByGroup.get(grp.id) ?? 0,
         onToggleCollapse: handleToggleCollapseGroup,
         onHideGroup: handleHideGroup,
+        onCompactCabinet: handleCompactSingleCabinet,
         onResizeEnd: handleNodeResizeEnd,
       };
 
@@ -1151,13 +1174,21 @@ const TopologyCanvasInner: React.FC<{
           ? manualClusterList.length
           : autoClusterList.length;
 
-      const defaultSwW = swZones && swZones.length >= 2 ? 620 : 480;
-      const estWidth =
-        pureIconOnly && !isSwitchBus
+      const isMultiVlanSwitch = Boolean(swZones && swZones.length >= 2);
+      const isSimpleView = activeViewMode === 'simple';
+      const defaultSwW = isMultiVlanSwitch ? 620 : 480;
+      const estWidth = isSimpleView
+        ? isSwitchBus
+          ? 120
+          : 92
+        : pureIconOnly && !isSwitchBus
           ? 64
           : saved?.width ?? (isSwitchBus ? defaultSwW : 245);
-      const estHeight =
-        pureIconOnly && !isSwitchBus
+      const estHeight = isSimpleView
+        ? showDeviceNames || showDeviceIps
+          ? 96
+          : 68
+        : pureIconOnly && !isSwitchBus
           ? 64
           : saved?.height ?? (isSwitchBus ? 88 : 138 + childrenList.length * 72);
 
@@ -1167,6 +1198,7 @@ const TopologyCanvasInner: React.FC<{
         width: estWidth,
         height: estHeight,
         isSwitchBus,
+        isMultiVlanSwitch,
       });
 
       allObstacleBoxes.push({
@@ -1225,6 +1257,8 @@ const TopologyCanvasInner: React.FC<{
           customDeviceTypes
         ),
         roleDefaultIcons: roleIcons,
+        realisticRoleIcons: appSettings?.realisticRoleIcons,
+        isSimpleDiagramMode: isSimpleView,
         roleCustomLabels,
         customDeviceTypes,
         clusterBoxColorHex,
@@ -1265,9 +1299,10 @@ const TopologyCanvasInner: React.FC<{
         type: 'deviceNode',
         position,
         // Fijar siempre width (y height si es manual) en el wrapper de ReactFlow del Switch Barra para poder estirarlo libremente a lo ANCHO y a lo alto!
-        style: isSwitchBus
-          ? { width: estWidth, height: saved?.height ?? 88 }
-          : undefined,
+        style:
+          isSwitchBus && !isSimpleView
+            ? { width: estWidth, height: saved?.height ?? 88 }
+            : undefined,
         draggable: canMoveTopology,
         zIndex: 2,
         data: devData,
@@ -1452,9 +1487,25 @@ const TopologyCanvasInner: React.FC<{
       if (srcRootDev?.groupId) ownAllowedIds.add(`group::${srcRootDev.groupId}`);
       if (tgtRootDev?.groupId) ownAllowedIds.add(`group::${tgtRootDev.groupId}`);
 
+      const selfCoreObstacles: ObstacleBox[] = [];
+      for (const selfId of [spec.sourceRootId, spec.targetRootId]) {
+        const sb = rootNodePositions.get(selfId);
+        if (sb && (sb.width ?? 0) > 44 && (sb.height ?? 0) > 44) {
+          selfCoreObstacles.push({
+            id: `core::${selfId}`,
+            x: sb.x + 16,
+            y: sb.y + 16,
+            width: (sb.width ?? 245) - 32,
+            height: (sb.height ?? 88) - 32,
+          });
+        }
+      }
       const obstaclesForEdge = autoAdjustEnabled
-        ? allObstacleBoxes.filter((ob) => !ownAllowedIds.has(ob.id))
-        : [];
+        ? [
+            ...allObstacleBoxes.filter((ob) => !ownAllowedIds.has(ob.id)),
+            ...selfCoreObstacles,
+          ]
+        : selfCoreObstacles;
 
       const isNonNetworkElementLink =
         conn.mediumType === 'serial' ||
@@ -1546,6 +1597,7 @@ const TopologyCanvasInner: React.FC<{
     handleRequestDeleteDeviceFromDiagram,
     handleToggleCollapseGroup,
     handleHideGroup,
+    handleCompactSingleCabinet,
     handleDeleteBus,
     handleNodeResizeEnd,
     handleSelectConnection,
@@ -2137,6 +2189,10 @@ const TopologyCanvasInner: React.FC<{
     ? nodes.find((n) => n.selected && n.type === 'deviceNode')
     : undefined;
 
+  const selectedGroupNodeForToolbar = canMoveTopology
+    ? nodes.find((n) => n.selected && n.type === 'groupNode')
+    : undefined;
+
   const showLockedUnconfBanner =
     isCurrentModeLocked &&
     lockedUnconfiguredIdsForMode.length > 0 &&
@@ -2245,6 +2301,36 @@ const TopologyCanvasInner: React.FC<{
               )}
             </button>
           </div>
+
+          {/* Botón permanente de Validación / Bloqueo por modo (siempre visible en los 3 modos hasta que lo quites manualmente) */}
+          {!readOnly && diagram && (
+            <button
+              type="button"
+              onClick={() => void handleToggleModeValidationLock()}
+              title={
+                isCurrentModeLocked
+                  ? 'Este modo está validado y bloqueado permanentemente. Pulsa para retirar el bloqueo.'
+                  : 'Validar y bloquear únicamente este modo para que ningún elemento se mueva'
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shadow-sm transition ${
+                isCurrentModeLocked
+                  ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+              }`}
+            >
+              {isCurrentModeLocked ? (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Bloqueado (Desbloquear)</span>
+                </>
+              ) : (
+                <>
+                  <LockOpen className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Validar / Bloquear modo</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Buscador */}
@@ -2424,6 +2510,21 @@ const TopologyCanvasInner: React.FC<{
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Eliminar seleccionado</span>
+              </button>
+            )}
+
+            {selectedGroupNodeForToolbar && (
+              <button
+                type="button"
+                onClick={() =>
+                  void handleCompactSingleCabinet(
+                    selectedGroupNodeForToolbar.id.replace('group::', '')
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-purple-600 px-2.5 py-1.5 font-bold text-white hover:bg-purple-500"
+              >
+                <AlignCenterHorizontal className="h-3.5 w-3.5" />
+                <span>Ceñir y centrar armario</span>
               </button>
             )}
 
@@ -2780,7 +2881,7 @@ const TopologyCanvasInner: React.FC<{
       ) : (
         <div
           ref={canvasWrapperRef}
-          className="relative h-[68vh] min-h-[530px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-slate-800 dark:bg-[#090e13]"
+          className="pspnet-diagram-canvas relative h-[68vh] min-h-[530px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-slate-800 dark:bg-[#090e13]"
         >
           <ReactFlow
             nodes={nodes}

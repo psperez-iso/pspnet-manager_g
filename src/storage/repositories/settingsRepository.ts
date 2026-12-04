@@ -12,6 +12,7 @@ import {
   DEFAULT_INSTALLATION_COLUMNS,
   DEFAULT_INSTALLATION_TYPE_COLORS,
   DEFAULT_INVENTORY_COLUMNS,
+  DEFAULT_REALISTIC_ROLE_ICONS,
   DEFAULT_ROLE_ICON_MAP,
   type DashboardWidgetId,
   type InstallationColumnKey,
@@ -45,6 +46,10 @@ export class SettingsRepository {
         roleDefaultIcons: {
           ...DEFAULT_ROLE_ICON_MAP,
           ...(existing.roleDefaultIcons ?? {}),
+        },
+        realisticRoleIcons: {
+          ...DEFAULT_REALISTIC_ROLE_ICONS,
+          ...(existing.realisticRoleIcons ?? {}),
         },
         roleCustomLabels: existing.roleCustomLabels ?? {},
         roleTextColors: existing.roleTextColors ?? {},
@@ -84,6 +89,7 @@ export class SettingsRepository {
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
     roleDefaultIcons?: RoleIconMapping;
+    realisticRoleIcons?: RoleIconMapping;
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
     customDeviceTypes?: CustomDeviceTypeDefinition[];
@@ -130,6 +136,14 @@ export class SettingsRepository {
                 roleDefaultIcons: {
                   ...DEFAULT_ROLE_ICON_MAP,
                   ...parsed.roleDefaultIcons,
+                },
+              }
+            : {}),
+          ...(parsed.realisticRoleIcons !== undefined
+            ? {
+                realisticRoleIcons: {
+                  ...DEFAULT_REALISTIC_ROLE_ICONS,
+                  ...parsed.realisticRoleIcons,
                 },
               }
             : {}),

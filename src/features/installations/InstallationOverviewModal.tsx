@@ -25,6 +25,10 @@ import type {
 import { db } from '../../storage/db';
 import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import {
+  buildTurbineMatchKeySet,
+  normalizeTurbineUniqueKey,
+} from '../../storage/repositories/windFarmSyncHelper';
+import {
   DeviceIconBadge,
   getRoleDisplayLabel,
   InstallationTypeBadge,
@@ -638,7 +642,7 @@ export const InstallationOverviewModal: React.FC<
             </div>
           )}
 
-          {activeTab === 'turbines' && (
+                    {activeTab === 'turbines' && (
             <div>
               <div className="mb-2 flex justify-end">
                 <Link
@@ -654,30 +658,120 @@ export const InstallationOverviewModal: React.FC<
                   Aún no hay aerogeneradores individuales cargados en este parque.
                 </p>
               ) : (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {turbines.map((tb) => (
-                    <div
-                      key={tb.id}
-                      className="rounded-xl border border-slate-200 p-2.5 dark:border-slate-800"
-                    >
-                      <span className="block font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                        {tb.turbineNumber}
-                      </span>
-                      <span className="block text-[11px] text-slate-600 dark:text-slate-300">
-                        {tb.technologist} {tb.model}
-                      </span>
-                      {tb.faunaTechnologist && (
-                        <span className="block text-[10px] text-sky-600 dark:text-sky-400">
-                          Fauna: {tb.faunaTechnologist}
-                        </span>
-                      )}
-                      {tb.swVersion && (
-                        <span className="block font-mono text-[10px] text-slate-500">
-                          SW: {tb.swVersion}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {[...turbines]
+                    .sort((a, b) =>
+                      a.turbineNumber.localeCompare(b.turbineNumber, 'es', {
+                        numeric: true,
+                      })
+                    )
+                    .map((tb) => {
+                      const uKey = normalizeTurbineUniqueKey(tb.turbineNumber);
+                      const autoKeys = buildTurbineMatchKeySet(
+                        installation.avifaunaConfig?.autoTurbinesList
+                      );
+                      const manualKeys = buildTurbineMatchKeySet(
+                        installation.avifaunaConfig?.manualTurbinesList
+                      );
+                      const chiroKeys = buildTurbineMatchKeySet(
+                        installation.chiropteraConfig?.autoTurbinesList
+                      );
+
+                      const effAviMode: 'none' | 'auto' | 'manual' =
+                        tb.avifaunaMode && tb.avifaunaMode !== 'none'
+                          ? tb.avifaunaMode
+                          : installation.avifaunaConfig?.enabled
+                            ? installation.avifaunaConfig.allTurbinesAuto ||
+                              autoKeys.has(uKey)
+                              ? 'auto'
+                              : installation.avifaunaConfig.allTurbinesManual ||
+                                  manualKeys.has(uKey)
+                                ? 'manual'
+                                : 'none'
+                            : 'none';
+
+                      const effChiro =
+                        Boolean(tb.hasChiroptera) ||
+                        Boolean(
+                          installation.chiropteraConfig?.enabled &&
+                            (installation.chiropteraConfig.allTurbinesAuto ||
+                              chiroKeys.has(uKey))
+                        );
+
+                      const aviTech =
+                        tb.avifaunaTechnologist ||
+                        (effAviMode === 'auto'
+                          ? installation.avifaunaConfig?.autoTechnologist ||
+                            tb.faunaTechnologist
+                          : undefined);
+
+                      const chiroTech =
+                        tb.chiropteraTechnologist ||
+                        (effChiro
+                          ? installation.chiropteraConfig?.technologist ||
+                            tb.faunaTechnologist
+                          : undefined);
+
+                      return (
+                        <div
+                          key={tb.id}
+                          className="space-y-1 rounded-xl border border-slate-200 p-2.5 dark:border-slate-800"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                              {tb.turbineNumber}
+                            </span>
+                            {tb.swVersion && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {tb.swVersion}
+                              </span>
+                            )}
+                          </div>
+
+                          <span className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                            {[tb.technologist, tb.model]
+                              .filter(Boolean)
+                              .join(' · ') || 'Sin tecnólogo'}
+                          </span>
+
+                          {effAviMode !== 'none' && (
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  effAviMode === 'auto'
+                                    ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                }`}
+                              >
+                                {renderIconBySpec('bird_avifauna', 'h-2.5 w-2.5')}
+                                <span>
+                                  Avifauna {effAviMode === 'auto' ? 'Auto' : 'Manual'}
+                                </span>
+                              </span>
+                              {effAviMode === 'auto' && aviTech && (
+                                <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                  ({aviTech})
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {effChiro && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                                {renderIconBySpec('bat_chiroptera', 'h-2.5 w-2.5')}
+                                <span>Quirópteros</span>
+                              </span>
+                              {chiroTech && (
+                                <span className="text-[10px] font-semibold text-purple-600 dark:text-purple-400">
+                                  ({chiroTech})
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </div>

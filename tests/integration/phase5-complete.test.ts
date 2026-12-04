@@ -58,9 +58,9 @@ describe('Fase 5 — Aerogeneradores, Avifauna/MW, Switch Multi-VLAN, Sincroniza
     expect(installation.avifaunaConfig?.manualTurbinesList).toBe('AE06-AE08');
     expect(installation.chiropteraConfig?.enabled).toBe(true);
 
-    const ae01 = await wtRepo.create({
+    const ae26 = await wtRepo.create({
       installationId: installation.id,
-      turbineNumber: 'AE01',
+      turbineNumber: 'AE26',
       technologist: 'Gamesa',
       model: 'G87',
       plcType: 'Bachmann',
@@ -70,12 +70,12 @@ describe('Fase 5 — Aerogeneradores, Avifauna/MW, Switch Multi-VLAN, Sincroniza
       hasChiroptera: true,
     });
 
-    const clones = await wtRepo.duplicateMany(ae01.id, 4, true);
+    const clones = await wtRepo.duplicateMany(ae26.id, 4, true);
     expect(clones.map((c) => c.turbineNumber)).toEqual([
-      'AE02',
-      'AE03',
-      'AE04',
-      'AE05',
+      'AE27',
+      'AE28',
+      'AE29',
+      'AE30',
     ]);
 
     // Tipos personalizados, color global de elementos combinados y PDF modo claro por defecto

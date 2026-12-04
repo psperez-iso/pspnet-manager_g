@@ -29,6 +29,7 @@ import {
 export interface InstallationSummaryItem {
   installation: Installation;
   evacuationResolvedName?: string;
+  evacuatingParkNames: string[];
   visibleDevicesCount: number;
   hiddenDevicesCount: number;
   groupsCount: number;
@@ -59,6 +60,7 @@ export type UpdateInstallationPatch = Partial<
     | 'evacuationSubstationName'
     | 'pvConfig'
     | 'turbineTechnologists'
+    | 'turbineTechAssignments'
     | 'avifaunaConfig'
     | 'chiropteraConfig'
     | 'notes'
@@ -106,11 +108,23 @@ export class InstallationRepository {
     });
 
     const instMap = new Map(installations.map((i) => [i.id, i.name]));
+    const evacuatingBySetId = new Map<string, string[]>();
+    for (const other of installations) {
+      if (other.evacuationSubstationId) {
+        const arr = evacuatingBySetId.get(other.evacuationSubstationId) ?? [];
+        arr.push(other.name);
+        evacuatingBySetId.set(other.evacuationSubstationId, arr);
+      }
+    }
     return filtered.map((installation) => {
       const evacuationResolvedName = installation.evacuationSubstationId
         ? instMap.get(installation.evacuationSubstationId) ??
           installation.evacuationSubstationName
         : installation.evacuationSubstationName;
+      const evacuatingParkNames =
+        installation.type === 'substation'
+          ? evacuatingBySetId.get(installation.id) ?? []
+          : [];
       const instDevices = devices.filter(
         (d) => d.installationId === installation.id
       );
@@ -127,6 +141,7 @@ export class InstallationRepository {
       return {
         installation,
         evacuationResolvedName,
+        evacuatingParkNames,
         visibleDevicesCount,
         hiddenDevicesCount,
         groupsCount,
@@ -164,6 +179,7 @@ export class InstallationRepository {
       releasedPowerMw: validated.releasedPowerMw,
       turbineCount: validated.turbineCount,
       turbineTechnologists: validated.turbineTechnologists,
+      turbineTechAssignments: validated.turbineTechAssignments,
       isHeaderSubstation: validated.isHeaderSubstation,
       evacuationSubstationId: validated.evacuationSubstationId,
       evacuationSubstationName: validated.evacuationSubstationName,
@@ -507,6 +523,66 @@ export class InstallationRepository {
         });
       }
     );
+  }
+  async findDuplicateByNameOrCode(
+    name: string,
+    code?: string,
+    excludeId?: string
+  ): Promise<Installation | undefined> {
+    const normName = normalizeForSearch(name);
+    const normCode = code ? normalizeForSearch(code) : '';
+    const all = await this.database.installations.toArray();
+    return all.find((inst) => {
+      if (excludeId && inst.id === excludeId) return false;
+      if (normName && normalizeForSearch(inst.name) === normName) return true;
+      if (
+        normCode &&
+        inst.code &&
+        normalizeForSearch(inst.code) === normCode
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * Sincroniza bidireccionalmente qué parques renovables evacúan en una Subestación (`SET`).
+   */
+  async setParksEvacuatingIntoSubstation(
+    substationId: string,
+    selectedParkIds: string[]
+  ): Promise<void> {
+    this.database.assertWritable();
+    const wanted = new Set(selectedParkIds);
+    const all = await this.database.installations.toArray();
+    const now = nowIso();
+    const updates: Installation[] = [];
+
+    for (const inst of all) {
+      if (inst.id === substationId || inst.type === 'substation') continue;
+      if (wanted.has(inst.id) && inst.evacuationSubstationId !== substationId) {
+        updates.push({
+          ...inst,
+          evacuationSubstationId: substationId,
+          evacuationSubstationName: undefined,
+          updatedAt: now,
+        });
+      } else if (
+        !wanted.has(inst.id) &&
+        inst.evacuationSubstationId === substationId
+      ) {
+        updates.push({
+          ...inst,
+          evacuationSubstationId: undefined,
+          updatedAt: now,
+        });
+      }
+    }
+
+    if (updates.length > 0) {
+      await this.database.installations.bulkPut(updates);
+    }
   }
 }
 

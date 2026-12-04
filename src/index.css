@@ -60,3 +60,14 @@
   width: 100% !important;
   height: 100% !important;
 }
+
+/* Fondo transparente en la capa interna de ReactFlow para que el contenedor controle el color en web y la exportación PDF Claro aplique fondo neutro #e2e8f0 sin parpadeo ni fondo negro */
+.pspnet-diagram-canvas .react-flow,
+.pspnet-diagram-canvas .react-flow.dark,
+.pspnet-diagram-canvas .react-flow__pane,
+.pspnet-diagram-canvas .react-flow__renderer,
+.pspnet-diagram-canvas .react-flow__viewport {
+  --xy-background-color: transparent !important;
+  --xy-background-color-default: transparent !important;
+  background-color: transparent !important;
+}

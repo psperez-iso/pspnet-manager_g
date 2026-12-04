@@ -256,6 +256,16 @@ export function parseWorkbookBuffer(buffer: ArrayBuffer): ParsedWorkbookSheet[] 
   const results: ParsedWorkbookSheet[] = [];
 
   for (const sheetName of workbook.SheetNames) {
+    const normSheet = normalizeForSearch(sheetName);
+    if (
+      normSheet.includes('leyenda') ||
+      normSheet.includes('manual') ||
+      normSheet.includes('instruccion') ||
+      normSheet.includes('ayuda')
+    ) {
+      // Ignorar por completo la pestaña informativa de leyendas y manual de uso
+      continue;
+    }
     const ws = workbook.Sheets[sheetName];
     if (!ws) continue;
 
@@ -714,6 +724,28 @@ export function downloadSampleExcelTemplate(mode: ImportTargetMode): void {
     ];
     const ws = XLSX.utils.json_to_sheet(sample);
     XLSX.utils.book_append_sheet(wb, ws, 'Aerogeneradores');
+
+    const manualRows = [
+      ['MANUAL DE USO Y LEYENDA — PLANTILLA DE AEROGENERADORES (PSPnet Manager)'],
+      ['Nota importante: Esta segunda pestaña («Leyenda_y_Manual») es meramente informativa y la aplicación la ignora automáticamente al importar.'],
+      [],
+      ['COLUMNA', 'OBLIGATORIO', 'DESCRIPCIÓN Y VALORES ADMITIDOS', 'EJEMPLO'],
+      ['Nº Máquina', 'SÍ (Único)', 'Identificador único del aerogenerador dentro del parque. No se permiten dos máquinas con el mismo número.', 'AE01, AE02, WTG-01'],
+      ['Tecnólogo', 'Recomendado', 'Fabricante principal del aerogenerador (Gamesa, Vestas, GE, Nordex, Acciona, Enercon, Alstom, Ecotecnia, Ingeteam…).', 'Gamesa'],
+      ['Modelo', 'Opcional', 'Modelo comercial o potencia unitaria de la turbina.', 'G87-2.0MW / V90'],
+      ['Tipo de PLC', 'Opcional', 'Familia o modelo del autómata principal de control.', 'Bachmann M1 / Siemens S7'],
+      ['Versión SW', 'Opcional', 'Versión actual del software de control cargado en máquina.', 'v4.12.0'],
+      ['Versión Alarmas', 'Opcional', 'Versión del mapa/fichero de alarmas.', 'ALM_2026_R1'],
+      ['Observaciones', 'Opcional', 'Comentarios libres de operación, mantenimiento o vigilancia ambiental.', 'Avifauna Auto'],
+      [],
+      ['PASOS PARA IMPORTAR CORRECTAMENTE:'],
+      ['1. Rellena tus máquinas en la primera pestaña («Aerogeneradores») respetando la fila 1 de cabeceras.'],
+      ['2. Guarda el archivo .xlsx y entra en PSPnet Manager -> Importaciones -> selecciona el Parque destino (o créalo en estado «En preparación»).'],
+      ['3. Sube el archivo Excel, revisa la previsualización asistida y pulsa «Confirmar e Importar».'],
+    ];
+    const wsManual = XLSX.utils.aoa_to_sheet(manualRows);
+    XLSX.utils.book_append_sheet(wb, wsManual, 'Leyenda_y_Manual');
+
     XLSX.writeFile(wb, `Plantilla_PSPnet_Aerogeneradores_${stamp}.xlsx`);
     return;
   }
@@ -744,5 +776,29 @@ export function downloadSampleExcelTemplate(mode: ImportTargetMode): void {
   ];
   const ws = XLSX.utils.json_to_sheet(sampleNet);
   XLSX.utils.book_append_sheet(wb, ws, 'Inventario_Red_v2');
+
+  const manualNetRows = [
+    ['MANUAL DE USO Y LEYENDA — PLANTILLA DE INVENTARIO DE RED Y DIRECCIONAMIENTO (PSPnet Manager)'],
+    ['Nota importante: Esta segunda pestaña («Leyenda_y_Manual») es sólo de consulta y la aplicación la ignora por completo al cargar el archivo.'],
+    [],
+    ['COLUMNA', 'OBLIGATORIO', 'SIGNIFICADO TÉCNICO Y FORMATO RECOMENDADO', 'EJEMPLO'],
+    ['Armario', 'Opcional', 'Nombre del armario, bastidor, caseta o CT donde se aloja el equipo. Si no existe en el parque, se crea automáticamente.', 'Armario Isotrol / Armario Teleco'],
+    ['Dispositivo', 'SÍ', 'Nombre identificativo del equipo en la planta y en los esquemas.', 'Switch Principal / Router / UCS'],
+    ['Tipo', 'Recomendado', 'Rol técnico: Router, Firewall, Switch, Servidor, Hypervisor, VM, SCADA, PPC, UCS, RTU, PLC, NPort, Contador, Inversor, Tracker, Meteo, SAI…', 'Switch'],
+    ['Proveedor', 'Opcional', 'Fabricante del hardware o sistema (Cisco, Fortinet, Moxa, Ingeteam, Gamesa, Hirschmann…).', 'Cisco'],
+    ['IP Corp', 'Opcional', 'Dirección IPv4 corporativa / NAT / Telecontrol. Admite sufijo CIDR (/28) o máscara aparte.', '10.205.33.8/28'],
+    ['Gateway', 'Opcional', 'Puerta de enlace IPv4 predeterminada del segmento.', '10.205.33.1'],
+    ['IP Local', 'Opcional', 'Dirección IPv4 de red local de planta. Admite sufijo CIDR (/24).', '192.168.1.10/24'],
+    ['VLAN', 'Opcional', 'Identificador numérico de VLAN (1 – 4094).', '205'],
+    ['Observaciones', 'Opcional', 'Notas técnicas adicionales, ubicación en U o referencias de puerto.', 'Switch Multi-VLAN'],
+    [],
+    ['CÓMO USAR ESTA PLANTILLA:'],
+    ['1. Introduce un dispositivo por fila en la primera pestaña («Inventario_Red_v2»). No modifiques ni borres esta pestaña de ayuda si deseas conservarla.'],
+    ['2. Si un Switch trabaja con dos redes distintas, puedes rellenar «IP Corp» e «IP Local» (o añadir más IPs luego desde Inventario -> IPs / Puertos).'],
+    ['3. Al importar en PSPnet Manager, toda instalación nueva se crea por defecto en estado «En preparación» y te avisará si el nombre ya existe.'],
+  ];
+  const wsManualNet = XLSX.utils.aoa_to_sheet(manualNetRows);
+  XLSX.utils.book_append_sheet(wb, wsManualNet, 'Leyenda_y_Manual');
+
   XLSX.writeFile(wb, `Plantilla_PSPnet_Red_v2_${stamp}.xlsx`);
 }

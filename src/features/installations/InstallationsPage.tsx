@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_AVIFAUNA_TECHNOLOGISTS,
   DEFAULT_INSTALLATION_COLUMNS,
   INSTALLATION_COLUMN_KEYS,
   INSTALLATION_COLUMN_LABELS,
@@ -59,6 +60,7 @@ import {
   exportTableToExcelWithContext,
   exportTableToPdfWithContext,
 } from '../../utils/contextualReportExport';
+import { normalizeForSearch } from '../../utils/sanitize';
 import { useAppContext } from '../../app/AppContext';
 
 const INST_EXPORT_COLUMNS = [
@@ -113,10 +115,11 @@ export const InstallationsPage: React.FC = () => {
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState<ValidationStatus>('in_preparation');
 
-  // Subestación de cabecera y SET de evacuación asociada
+  // Subestación de cabecera, SET de evacuación asociada y parques que evacúan en esta SET
   const [isHeaderSubstation, setIsHeaderSubstation] = useState(false);
   const [evacuationSubstationId, setEvacuationSubstationId] = useState('');
   const [evacuationSubstationName, setEvacuationSubstationName] = useState('');
+  const [evacuatingParkIds, setEvacuatingParkIds] = useState<string[]>([]);
 
   // Potencias
   const [nominalPowerMw, setNominalPowerMw] = useState('');
@@ -127,6 +130,9 @@ export const InstallationsPage: React.FC = () => {
   const [selectedTechnologists, setSelectedTechnologists] = useState<string[]>(
     []
   );
+  const [turbineTechAssignments, setTurbineTechAssignments] = useState<
+    Record<string, string>
+  >({});
   const [customTechInput, setCustomTechInput] = useState('');
 
   const [avifaunaEnabled, setAvifaunaEnabled] = useState(false);
@@ -135,14 +141,16 @@ export const InstallationsPage: React.FC = () => {
   >('specific');
   const [avifaunaAutoList, setAvifaunaAutoList] = useState('');
   const [avifaunaManualList, setAvifaunaManualList] = useState('');
+  const [avifaunaAutoTech, setAvifaunaAutoTech] = useState('');
 
   const [chiropteraEnabled, setChiropteraEnabled] = useState(false);
   const [chiropteraAll, setChiropteraAll] = useState(true);
   const [chiropteraAutoList, setChiropteraAutoList] = useState('');
+  const [chiropteraTech, setChiropteraTech] = useState('');
 
-  // Ventana emergente de checks para elegir aeros de Avifauna Auto / Manual / Quirópteros
+  // Ventana emergente de checks para elegir aeros de Avifauna Auto / Manual / Quirópteros / Tecnólogo específico
   const [checklistTarget, setChecklistTarget] = useState<
-    'avifauna_auto' | 'avifauna_manual' | 'chiroptera' | null
+    'avifauna_auto' | 'avifauna_manual' | 'chiroptera' | `tech:${string}` | null
   >(null);
 
   // Solar Fotovoltaica: CTs -> Inversores -> StringBox -> Trackers -> Paneles solares
@@ -197,7 +205,7 @@ export const InstallationsPage: React.FC = () => {
     [] as string[]
   );
 
-  // Subestaciones disponibles para asociar evacuación
+  // Subestaciones disponibles para asociar evacuación y parques disponibles cuando se crea/edita una SET
   const substationCandidates = useMemo(
     () =>
       allInstallations.filter(
@@ -207,6 +215,46 @@ export const InstallationsPage: React.FC = () => {
       ),
     [allInstallations, editingInstallation]
   );
+
+  const nonSubstationParks = useMemo(
+    () =>
+      allInstallations.filter(
+        (i) =>
+          i.type !== 'substation' &&
+          (!editingInstallation || i.id !== editingInstallation.id)
+      ),
+    [allInstallations, editingInstallation]
+  );
+
+  const availableFaunaTechOptions = useMemo(() => {
+    const removedSet = new Set(settings?.removedDefaultFaunaTechnologists ?? []);
+    const defaults = DEFAULT_AVIFAUNA_TECHNOLOGISTS.filter(
+      (t) => !removedSet.has(t)
+    );
+    return Array.from(
+      new Set([...defaults, ...(settings?.customFaunaTechnologists ?? [])])
+    );
+  }, [
+    settings?.customFaunaTechnologists,
+    settings?.removedDefaultFaunaTechnologists,
+  ]);
+
+  // Aviso inmediato si ya existe otra instalación con el mismo nombre o código
+  const duplicateInstallationWarning = useMemo(() => {
+    const nName = normalizeForSearch(name);
+    const nCode = normalizeForSearch(code);
+    if (!nName && !nCode) return undefined;
+    return allInstallations.find((inst) => {
+      if (editingInstallation && inst.id === editingInstallation.id) {
+        return false;
+      }
+      if (nName && normalizeForSearch(inst.name) === nName) return true;
+      if (nCode && inst.code && normalizeForSearch(inst.code) === nCode) {
+        return true;
+      }
+      return false;
+    });
+  }, [allInstallations, code, editingInstallation, name]);
 
   const summaries = useMemo(() => {
     const arr = [...rawSummaries];
@@ -270,18 +318,22 @@ export const InstallationsPage: React.FC = () => {
     setIsHeaderSubstation(false);
     setEvacuationSubstationId('');
     setEvacuationSubstationName('');
+    setEvacuatingParkIds([]);
     setNominalPowerMw('');
     setReleasedPowerMw('');
     setTurbineCount('');
     setSelectedTechnologists([]);
+    setTurbineTechAssignments({});
     setCustomTechInput('');
     setAvifaunaEnabled(false);
     setAvifaunaScope('specific');
     setAvifaunaAutoList('');
     setAvifaunaManualList('');
+    setAvifaunaAutoTech('');
     setChiropteraEnabled(false);
     setChiropteraAll(true);
     setChiropteraAutoList('');
+    setChiropteraTech('');
     setPvCtCount('');
     setPvInvertersCount('');
     setPvStringBoxesCount('');
@@ -303,6 +355,11 @@ export const InstallationsPage: React.FC = () => {
     setIsHeaderSubstation(Boolean(inst.isHeaderSubstation));
     setEvacuationSubstationId(inst.evacuationSubstationId ?? '');
     setEvacuationSubstationName(inst.evacuationSubstationName ?? '');
+    setEvacuatingParkIds(
+      allInstallations
+        .filter((other) => other.evacuationSubstationId === inst.id)
+        .map((other) => other.id)
+    );
     setNominalPowerMw(
       inst.nominalPowerMw !== undefined ? String(inst.nominalPowerMw) : ''
     );
@@ -317,6 +374,7 @@ export const InstallationsPage: React.FC = () => {
       t === 'Siemens Gamesa' ? 'Gamesa' : t
     );
     setSelectedTechnologists(Array.from(new Set(normalizedTechs)));
+    setTurbineTechAssignments({ ...(inst.turbineTechAssignments ?? {}) });
     setCustomTechInput('');
 
     setAvifaunaEnabled(Boolean(inst.avifaunaConfig?.enabled));
@@ -329,10 +387,12 @@ export const InstallationsPage: React.FC = () => {
     );
     setAvifaunaAutoList(inst.avifaunaConfig?.autoTurbinesList ?? '');
     setAvifaunaManualList(inst.avifaunaConfig?.manualTurbinesList ?? '');
+    setAvifaunaAutoTech(inst.avifaunaConfig?.autoTechnologist ?? '');
 
     setChiropteraEnabled(Boolean(inst.chiropteraConfig?.enabled));
     setChiropteraAll(inst.chiropteraConfig?.allTurbinesAuto ?? true);
     setChiropteraAutoList(inst.chiropteraConfig?.autoTurbinesList ?? '');
+    setChiropteraTech(inst.chiropteraConfig?.technologist ?? '');
 
     setPvCtCount(
       inst.pvConfig?.ctCount !== undefined ? String(inst.pvConfig.ctCount) : ''
@@ -410,10 +470,18 @@ export const InstallationsPage: React.FC = () => {
     setSubmitting(true);
     try {
       const customFields = customFieldRowsToRecord(customRows);
+      if (duplicateInstallationWarning) {
+        throw new Error(
+          `Ya existe una instalación llamada «${duplicateInstallationWarning.name}»${duplicateInstallationWarning.code ? ` (${duplicateInstallationWarning.code})` : ''}. Revisa el nombre o código antes de guardar.`
+        );
+      }
       const nomMw =
         nominalPowerMw.trim() !== '' ? Number(nominalPowerMw) : undefined;
+      // Si es una Subestación (SET), NO lleva Potencia Liberada
       const relMw =
-        releasedPowerMw.trim() !== '' ? Number(releasedPowerMw) : undefined;
+        type !== 'substation' && releasedPowerMw.trim() !== ''
+          ? Number(releasedPowerMw)
+          : undefined;
       const tCount =
         type === 'wind' && turbineCount.trim() !== ''
           ? Number(turbineCount)
@@ -442,6 +510,10 @@ export const InstallationsPage: React.FC = () => {
             }
           : undefined;
 
+      const hasAutoAvifauna =
+        avifaunaScope === 'all_auto' ||
+        (avifaunaScope === 'specific' && avifaunaAutoList.trim().length > 0);
+
       const avifaunaConfig =
         type === 'wind' && avifaunaEnabled
           ? {
@@ -452,6 +524,9 @@ export const InstallationsPage: React.FC = () => {
                 avifaunaScope === 'specific' ? avifaunaAutoList.trim() : '',
               manualTurbinesList:
                 avifaunaScope === 'specific' ? avifaunaManualList.trim() : '',
+              autoTechnologist: hasAutoAvifauna
+                ? avifaunaAutoTech.trim() || undefined
+                : undefined,
             }
           : { enabled: false, autoTurbinesList: '', manualTurbinesList: '' };
 
@@ -461,8 +536,18 @@ export const InstallationsPage: React.FC = () => {
               enabled: true,
               allTurbinesAuto: chiropteraAll,
               autoTurbinesList: chiropteraAll ? '' : chiropteraAutoList.trim(),
+              technologist: chiropteraTech.trim() || undefined,
             }
           : { enabled: false, autoTurbinesList: '' };
+
+      const cleanedTechAssignments: Record<string, string> = {};
+      if (type === 'wind' && selectedTechnologists.length > 1) {
+        for (const tName of selectedTechnologists) {
+          if (turbineTechAssignments[tName]?.trim()) {
+            cleanedTechAssignments[tName] = turbineTechAssignments[tName].trim();
+          }
+        }
+      }
 
       const payload = {
         name,
@@ -473,17 +558,19 @@ export const InstallationsPage: React.FC = () => {
         isHeaderSubstation:
           type === 'substation' ? isHeaderSubstation : false,
         evacuationSubstationId:
-          type === 'substation' && isHeaderSubstation
-            ? undefined
-            : evacuationSubstationId || undefined,
+          type === 'substation' ? undefined : evacuationSubstationId || undefined,
         evacuationSubstationName:
-          type === 'substation' && isHeaderSubstation
+          type === 'substation'
             ? undefined
             : evacuationSubstationName.trim() || undefined,
         nominalPowerMw: nomMw,
         releasedPowerMw: relMw,
         turbineCount: tCount,
         turbineTechnologists: type === 'wind' ? selectedTechnologists : [],
+        turbineTechAssignments:
+          Object.keys(cleanedTechAssignments).length > 0
+            ? cleanedTechAssignments
+            : undefined,
         pvConfig,
         avifaunaConfig,
         chiropteraConfig,
@@ -491,10 +578,25 @@ export const InstallationsPage: React.FC = () => {
         customFields,
       };
 
+      let savedSubstationId: string | null = null;
       if (editingInstallation) {
-        await installationRepository.update(editingInstallation.id, payload);
+        const upd = await installationRepository.update(
+          editingInstallation.id,
+          payload
+        );
+        if (upd.type === 'substation') savedSubstationId = upd.id;
       } else {
-        await installationRepository.create(payload);
+        const res = await installationRepository.create(payload);
+        if (res.installation.type === 'substation') {
+          savedSubstationId = res.installation.id;
+        }
+      }
+
+      if (savedSubstationId) {
+        await installationRepository.setParksEvacuatingIntoSubstation(
+          savedSubstationId,
+          evacuatingParkIds
+        );
       }
       setModalOpen(false);
     } catch (err) {
@@ -654,13 +756,30 @@ export const InstallationsPage: React.FC = () => {
             )}
 
             {inst.type === 'wind' && (
-              <div className="text-[11px] text-slate-600 dark:text-slate-300">
-                <strong>
-                  {inst.turbineCount ?? item.turbinesCount} aeros
-                </strong>
-                {inst.turbineTechnologists?.length
-                  ? ` · ${inst.turbineTechnologists.join(', ')}`
-                  : ''}
+              <div className="space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                <div>
+                  <strong>
+                    {inst.turbineCount ?? item.turbinesCount} aeros
+                  </strong>
+                  {inst.turbineTechnologists?.length
+                    ? ` · ${inst.turbineTechnologists.join(', ')}`
+                    : ''}
+                </div>
+                {inst.turbineTechAssignments &&
+                  Object.keys(inst.turbineTechAssignments).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {Object.entries(inst.turbineTechAssignments).map(
+                        ([tName, listStr]) => (
+                          <span
+                            key={tName}
+                            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          >
+                            {tName}: {listStr}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  )}
               </div>
             )}
 
@@ -691,13 +810,29 @@ export const InstallationsPage: React.FC = () => {
 
       case 'evacuationSubstation':
         return (
-          <div className="text-xs text-slate-700 dark:text-slate-300">
-            {inst.isHeaderSubstation ? (
-              <span className="font-semibold text-purple-600 dark:text-purple-400">
-                Subestación de cabecera
-              </span>
+          <div className="space-y-0.5 text-xs text-slate-700 dark:text-slate-300">
+            {inst.type === 'substation' ? (
+              <>
+                {inst.isHeaderSubstation && (
+                  <span className="block font-semibold text-purple-600 dark:text-purple-400">
+                    SET de cabecera
+                  </span>
+                )}
+                {item.evacuatingParkNames.length > 0 ? (
+                  <span className="block text-[11px]">
+                    Evacúan aquí:{' '}
+                    <strong>{item.evacuatingParkNames.join(', ')}</strong>
+                  </span>
+                ) : (
+                  !inst.isHeaderSubstation && (
+                    <span className="text-slate-400">Sin parques asociados</span>
+                  )
+                )}
+              </>
             ) : item.evacuationResolvedName ? (
-              <span>Evacúa en: <strong>{item.evacuationResolvedName}</strong></span>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-800 dark:text-purple-300">
+                Evacúa en: <strong>{item.evacuationResolvedName}</strong>
+              </span>
             ) : (
               <span className="text-slate-400">—</span>
             )}
@@ -1187,20 +1322,22 @@ export const InstallationsPage: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                    Potencia Liberada (MW)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={releasedPowerMw}
-                    onChange={(e) => setReleasedPowerMw(e.target.value)}
-                    placeholder="Ej. 48.5"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                  />
-                </div>
+                {type !== 'substation' && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                      Potencia Liberada (MW)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={releasedPowerMw}
+                      onChange={(e) => setReleasedPowerMw(e.target.value)}
+                      placeholder="Ej. 48.5"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                )}
 
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 dark:text-slate-300">
@@ -1235,24 +1372,71 @@ export const InstallationsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Bloque de Subestación de Cabecera / Subestación SET donde evacúa */}
+              {duplicateInstallationWarning && (
+                <div className="rounded-xl border border-amber-500/50 bg-amber-500/15 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  Aviso: Ya existe en la base de datos una instalación con ese nombre o código («{duplicateInstallationWarning.name}»).
+                </div>
+              )}
+
+              {/* Bloque de Subestación SET (parques que evacúan en ella) vs Planta Renovable (SET donde evacúa) */}
               <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5">
                 {type === 'substation' ? (
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={isHeaderSubstation}
-                      onChange={(e) => setIsHeaderSubstation(e.target.checked)}
-                      className="h-4 w-4 rounded text-purple-600"
-                    />
-                    <span>
-                      Es una Subestación (SET) de Cabecera independiente (sin parque renovable propio, recibe evacuación de otras plantas)
-                    </span>
-                  </label>
-                ) : null}
+                  <div className="space-y-3">
+                    <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={isHeaderSubstation}
+                        onChange={(e) =>
+                          setIsHeaderSubstation(e.target.checked)
+                        }
+                        className="h-4 w-4 rounded text-purple-600"
+                      />
+                      <span>
+                        Es una Subestación (SET) de Cabecera (recibe evacuación de parques)
+                      </span>
+                    </label>
 
-                {(type !== 'substation' || !isHeaderSubstation) && (
-                  <div className="mt-1 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <span className="block font-semibold text-slate-700 dark:text-slate-300">
+                        Parques renovables que evacúan en esta SET ({evacuatingParkIds.length} seleccionados):
+                      </span>
+                      {nonSubstationParks.length === 0 ? (
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Aún no hay parques creados; podrás asociarlos aquí o desde la ficha de cada parque.
+                        </p>
+                      ) : (
+                        <div className="mt-1.5 grid max-h-36 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
+                          {nonSubstationParks.map((pk) => {
+                            const checked = evacuatingParkIds.includes(pk.id);
+                            return (
+                              <label
+                                key={pk.id}
+                                className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-purple-500/10"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setEvacuatingParkIds((prev) =>
+                                      prev.includes(pk.id)
+                                        ? prev.filter((id) => id !== pk.id)
+                                        : [...prev, pk.id]
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded text-purple-600"
+                                />
+                                <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                                  {pk.name}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300">
                         SET asociada donde evacúa (registrada en la app)
@@ -1267,7 +1451,8 @@ export const InstallationsPage: React.FC = () => {
                         <option value="">Ninguna / Indicar nombre manual</option>
                         {substationCandidates.map((sub) => (
                           <option key={sub.id} value={sub.id}>
-                            {sub.name} {sub.isHeaderSubstation ? '(SET Cabecera)' : ''}
+                            {sub.name}{' '}
+                            {sub.isHeaderSubstation ? '(SET Cabecera)' : ''}
                           </option>
                         ))}
                       </select>
@@ -1468,6 +1653,43 @@ export const InstallationsPage: React.FC = () => {
                           Añadir
                         </button>
                       </div>
+
+                      {/* Si el parque tiene 2 o más tecnólogos seleccionados, permitir asignar qué aeros pertenecen a cada uno */}
+                      {selectedTechnologists.length > 1 && (
+                        <div className="mt-3 space-y-2 rounded-xl border border-emerald-500/35 bg-white p-3 dark:bg-slate-950/70">
+                          <span className="block text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                            Reparto de aerogeneradores por tecnólogo:
+                          </span>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {selectedTechnologists.map((tName) => (
+                              <div
+                                key={tName}
+                                className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900"
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                                    {tName}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setChecklistTarget(`tech:${tName}`)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-slate-950 hover:bg-emerald-400"
+                                  >
+                                    <ListChecks className="h-3 w-3" />
+                                    <span>Asignar aeros…</span>
+                                  </button>
+                                </div>
+                                <p className="mt-1 font-mono text-[10px] text-slate-600 dark:text-slate-400">
+                                  {turbineTechAssignments[tName] ||
+                                    'Sin aeros asignados aún'}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1558,6 +1780,31 @@ export const InstallationsPage: React.FC = () => {
                             </div>
                           </div>
                         )}
+
+                        {/* Tecnólogo de Avifauna cuando hay aeros en Automático */}
+                        {(avifaunaScope === 'all_auto' ||
+                          (avifaunaScope === 'specific' &&
+                            avifaunaAutoList.trim().length > 0)) && (
+                          <div className="pt-1">
+                            <label className="block text-[11px] font-bold text-sky-800 dark:text-sky-300">
+                              Tecnólogo del sistema de Avifauna Automática
+                            </label>
+                            <select
+                              value={avifaunaAutoTech}
+                              onChange={(e) =>
+                                setAvifaunaAutoTech(e.target.value)
+                              }
+                              className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                            >
+                              <option value="">— Seleccionar tecnólogo Avifauna —</option>
+                              {availableFaunaTechOptions.map((ft) => (
+                                <option key={ft} value={ft}>
+                                  {ft}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1610,6 +1857,24 @@ export const InstallationsPage: React.FC = () => {
                             </button>
                           </div>
                         )}
+
+                        <div className="pt-1">
+                          <label className="block text-[11px] font-bold text-purple-800 dark:text-purple-300">
+                            Tecnólogo independiente de Quirópteros
+                          </label>
+                          <select
+                            value={chiropteraTech}
+                            onChange={(e) => setChiropteraTech(e.target.value)}
+                            className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          >
+                            <option value="">— Seleccionar tecnólogo Quirópteros —</option>
+                            {availableFaunaTechOptions.map((ft) => (
+                              <option key={ft} value={ft}>
+                                {ft}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1661,7 +1926,7 @@ export const InstallationsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Ventana emergente de checks para elegir aeros de Avifauna Auto / Manual / Quirópteros */}
+      {/* Ventana emergente de checks para elegir aeros de Avifauna Auto / Manual / Quirópteros / Tecnólogo */}
       <TurbineChecklistPickerModal
         open={checklistTarget !== null}
         title={
@@ -1669,14 +1934,18 @@ export const InstallationsPage: React.FC = () => {
             ? 'Seleccionar aerogeneradores con Avifauna AUTOMÁTICA'
             : checklistTarget === 'avifauna_manual'
               ? 'Seleccionar aerogeneradores con Avifauna MANUAL'
-              : 'Seleccionar aerogeneradores con Quirópteros'
+              : checklistTarget?.startsWith('tech:')
+                ? `Asignar aerogeneradores al tecnólogo «${checklistTarget.slice(5)}»`
+                : 'Seleccionar aerogeneradores con Quirópteros'
         }
         subtitle={
           checklistTarget === 'avifauna_auto'
             ? 'Los aeros ya marcados en Avifauna Manual aparecen bloqueados para evitar duplicidad.'
             : checklistTarget === 'avifauna_manual'
               ? 'Los aeros ya marcados en Avifauna Automática aparecen bloqueados para evitar duplicidad.'
-              : 'Marca los aerogeneradores equipados con sistema de Quirópteros.'
+              : checklistTarget?.startsWith('tech:')
+                ? 'Los aeros ya asignados a otro tecnólogo del parque aparecen bloqueados con candado.'
+                : 'Marca los aerogeneradores equipados con sistema de Quirópteros.'
         }
         totalTurbineCount={Number(turbineCount) || 25}
         existingTurbineCodes={editingParkTurbines}
@@ -1685,24 +1954,41 @@ export const InstallationsPage: React.FC = () => {
             ? avifaunaAutoList
             : checklistTarget === 'avifauna_manual'
               ? avifaunaManualList
-              : chiropteraAutoList
+              : checklistTarget?.startsWith('tech:')
+                ? turbineTechAssignments[checklistTarget.slice(5)] ?? ''
+                : chiropteraAutoList
         }
         lockedListString={
           checklistTarget === 'avifauna_auto'
             ? avifaunaManualList
             : checklistTarget === 'avifauna_manual'
               ? avifaunaAutoList
-              : ''
+              : checklistTarget?.startsWith('tech:')
+                ? Object.entries(turbineTechAssignments)
+                    .filter(
+                      ([k]) =>
+                        k !== checklistTarget.slice(5) &&
+                        selectedTechnologists.includes(k)
+                    )
+                    .map(([, v]) => v)
+                    .filter(Boolean)
+                    .join(', ')
+                : ''
         }
         lockedReasonLabel={
           checklistTarget === 'avifauna_auto'
             ? 'Avifauna Manual'
-            : 'Avifauna Automática'
+            : checklistTarget === 'avifauna_manual'
+              ? 'Avifauna Automática'
+              : 'otro tecnólogo'
         }
         onAccept={(nextStr) => {
           if (checklistTarget === 'avifauna_auto') setAvifaunaAutoList(nextStr);
           else if (checklistTarget === 'avifauna_manual') {
             setAvifaunaManualList(nextStr);
+          } else if (checklistTarget?.startsWith('tech:')) {
+            const tKey = checklistTarget.slice(5);
+            setTurbineTechAssignments((prev) => ({ ...prev, [tKey]: nextStr }));
           } else if (checklistTarget === 'chiroptera') {
             setChiropteraAutoList(nextStr);
           }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -7,6 +7,8 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  PenLine,
+  Redo2,
   RefreshCw,
   Search,
   Settings,
@@ -15,8 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../../storage/db';
-import { appActionUndoService } from '../../storage/appActionUndoService';
-import { deletionUndoManager } from '../../storage/repositories/deletionUndoService';
+import {
+  appActionUndoService,
+  type AppRevertCheckpoint,
+} from '../../storage/appActionUndoService';
 import { storageMaintenanceRepository } from '../../storage/repositories/storageMaintenanceRepository';
 import {
   compareSnapshotJsonWithLocalDb,
@@ -33,6 +37,12 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const location = useLocation();
   const isHomePage = location.pathname === '/';
 
+  // Flag estrictamente en memoria de la sesión actual (al cerrar y volver a abrir la app vale false):
+  // Vale true únicamente si en esta sesión hemos partido de (o alcanzado) un estado 100% sincronizado (0 diferencias).
+  const wasSyncedInThisSessionRef = useRef<boolean>(false);
+  const [workingFromSyncedBase, setWorkingFromSyncedBase] =
+    useState<boolean>(false);
+
   const [health, setHealth] = useState<GlobalSyncHealthResult>({
     synced: true,
     reason: 'synced_with_last_export',
@@ -45,42 +55,33 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const [checking, setChecking] = useState(false);
   const [showDetailsPopover, setShowDetailsPopover] = useState(false);
 
-  // Ventana emergente profesional «Ver más» con el informe comparativo detallado
   const [showDetailedModal, setShowDetailedModal] = useState(false);
   const [detailFilterQuery, setDetailFilterQuery] = useState('');
   const [detailStateFilter, setDetailStateFilter] = useState<
     'all' | 'only_in_app' | 'only_in_json' | 'modified'
   >('all');
 
-  // Mensaje "SINCRONIZADO · archivo.json" que se desvanece tras 5 segundos
   const [syncBadgeText, setSyncBadgeText] = useState<string | null>(null);
   const [syncBadgeFading, setSyncBadgeFading] = useState(false);
 
-  // Pila global acotada de revertir cambios y borrados en cualquier parte de la app
-  const [canRevertAction, setCanRevertAction] = useState<string | null>(
-    appActionUndoService.getLatest()?.label ??
-      deletionUndoManager.getLatest()?.label ??
-      null
+  // Pilas de Deshacer y Revertir (Rehacer) con ventana emergente de confirmación
+  const [latestUndo, setLatestUndo] = useState<AppRevertCheckpoint | null>(
+    appActionUndoService.getLatestUndo()
   );
+  const [latestRedo, setLatestRedo] = useState<AppRevertCheckpoint | null>(
+    appActionUndoService.getLatestRedo()
+  );
+  const [confirmHistoryModal, setConfirmHistoryModal] = useState<{
+    mode: 'undo' | 'redo';
+    checkpoint: AppRevertCheckpoint;
+  } | null>(null);
 
   useEffect(() => {
-    const updateUndoLabel = () => {
-      const act = appActionUndoService.getLatest();
-      const del = deletionUndoManager.getLatest();
-      if (act && del) {
-        setCanRevertAction(
-          act.createdAt >= del.deletedAt ? act.label : `Borrado: ${del.label}`
-        );
-      } else {
-        setCanRevertAction(act?.label ?? (del ? `Borrado: ${del.label}` : null));
-      }
+    const updateStacks = () => {
+      setLatestUndo(appActionUndoService.getLatestUndo());
+      setLatestRedo(appActionUndoService.getLatestRedo());
     };
-    const u1 = appActionUndoService.subscribe(updateUndoLabel);
-    const u2 = deletionUndoManager.subscribe(updateUndoLabel);
-    return () => {
-      u1();
-      u2();
-    };
+    return appActionUndoService.subscribe(updateStacks);
   }, []);
 
   const triggerFiveSecondSyncedBanner = (fileName: string) => {
@@ -108,6 +109,19 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     try {
       const res = await evaluateGlobalSyncHealth(interactive);
       setHealth(res);
+
+      if (res.synced) {
+        wasSyncedInThisSessionRef.current = true;
+        setWorkingFromSyncedBase(false);
+      } else if (
+        wasSyncedInThisSessionRef.current &&
+        res.reason !== 'folder_permission_needed'
+      ) {
+        setWorkingFromSyncedBase(true);
+      } else {
+        setWorkingFromSyncedBase(false);
+      }
+
       if (res.availableFolderFiles.length > 0) {
         setSelectedFolderFileName(res.availableFolderFiles[0].fileName);
       }
@@ -146,16 +160,17 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     return () => window.clearInterval(timerId);
   }, [runCheck, settings?.autoSyncCheckEnabled, settings?.autoSyncIntervalMinutes]);
 
-  const handleGlobalUndoClick = async () => {
-    if (readOnly) return;
-    const act = appActionUndoService.getLatest();
-    const del = deletionUndoManager.getLatest();
-    if (act && (!del || act.createdAt >= del.deletedAt)) {
-      await appActionUndoService.revertLatest();
-    } else if (del) {
-      await deletionUndoManager.undoLatest();
+  const handleApplyHistoryAction = async () => {
+    if (!confirmHistoryModal || readOnly) return;
+    const { mode } = confirmHistoryModal;
+    setConfirmHistoryModal(null);
+    if (mode === 'undo') {
+      await appActionUndoService.undoLatest();
+    } else {
+      await appActionUndoService.redoLatest();
     }
     await refreshSettings();
+    await runCheck(false);
   };
 
   const handleImportSelectedFolderJson = async () => {
@@ -170,6 +185,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     );
     await storageMaintenanceRepository.importFullSnapshot(chosen.rawText);
     await refreshSettings();
+    wasSyncedInThisSessionRef.current = true;
+    setWorkingFromSyncedBase(false);
     triggerFiveSecondSyncedBanner(chosen.fileName);
     setShowDetailsPopover(false);
     await runCheck(false);
@@ -188,6 +205,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       );
       await storageMaintenanceRepository.importFullSnapshot(cmp.rawJsonText);
       await refreshSettings();
+      wasSyncedInThisSessionRef.current = true;
+      setWorkingFromSyncedBase(false);
       triggerFiveSecondSyncedBanner(file.name);
       setShowDetailsPopover(false);
       await runCheck(false);
@@ -199,6 +218,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const handleSaveToFolderNow = async () => {
     const saved = await exportSnapshotDirectlyToLinkedFolder();
     await refreshSettings();
+    wasSyncedInThisSessionRef.current = true;
+    setWorkingFromSyncedBase(false);
     triggerFiveSecondSyncedBanner(saved);
     setShowDetailsPopover(false);
     await runCheck(false);
@@ -218,14 +239,18 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     ).includes(q);
   });
 
+  const isOrangeWorking = !health.synced && workingFromSyncedBase;
+
   return (
     <div className="relative flex flex-wrap items-center justify-end gap-2.5">
-      {/* Botón global en todas las pantallas para Deshacer / Revertir el último cambio */}
-      {canRevertAction && !readOnly && (
+      {/* Botones globales en toda la app: Deshacer cambio y Revertir cambio (con modal previo de confirmación) */}
+      {latestUndo && !readOnly && (
         <button
           type="button"
-          onClick={() => void handleGlobalUndoClick()}
-          title={`Revertir cambio: ${canRevertAction}`}
+          onClick={() =>
+            setConfirmHistoryModal({ mode: 'undo', checkpoint: latestUndo })
+          }
+          title={`Ver detalle y deshacer: ${latestUndo.label}`}
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
         >
           <Undo2 className="h-3.5 w-3.5 text-amber-500" />
@@ -233,7 +258,41 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </button>
       )}
 
-      {/* Etiqueta "SINCRONIZADO · fichero.json" que se desvanece suavemente a los 5 segundos */}
+      {latestRedo && !readOnly && (
+        <button
+          type="button"
+          onClick={() =>
+            setConfirmHistoryModal({ mode: 'redo', checkpoint: latestRedo })
+          }
+          title={`Ver detalle y revertir cambio deshecho: ${latestRedo.label}`}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
+        >
+          <Redo2 className="h-3.5 w-3.5" />
+          <span>Revertir cambio</span>
+        </button>
+      )}
+
+      {/* En Inicio: texto de última copia JSON ubicado ENTRE Deshacer/Revertir y el botón de Sincronización */}
+      {isHomePage && (
+        <span className="hidden text-[11px] text-slate-500 lg:inline dark:text-slate-400">
+          Última copia JSON registrada (hora España):{' '}
+          <strong className="text-slate-700 dark:text-slate-200">
+            {settings?.lastBackupAt
+              ? formatDateTimeEs(settings.lastBackupAt)
+              : 'Ninguna todavía'}
+          </strong>
+        </span>
+      )}
+
+      {/* Aviso en tonos naranjas a la izquierda cuando se está editando partiendo de un sistema previamente sincronizado */}
+      {isOrangeWorking && (
+        <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+          <PenLine className="h-3 w-3 shrink-0" />
+          <span>Editando sobre sistema sincronizado</span>
+        </span>
+      )}
+
+      {/* Etiqueta "SINCRONIZADO · fichero.json" que se desvanece a los 5 segundos */}
       {syncBadgeText && (
         <span
           className={`rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition-opacity duration-1000 dark:text-emerald-300 ${
@@ -244,38 +303,34 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </span>
       )}
 
-      {/* Botón Semáforo de Sincronización */}
+      {/* Botón Semáforo 3 estados: Verde = Sincronizado | Naranja = Editando sobre base sincronizada | Rojo = Desincronizado */}
       <button
         type="button"
         onClick={() => void runCheck(true)}
-        title={health.message}
+        title={
+          isOrangeWorking
+            ? `Trabajando sobre sistema previamente sincronizado. ${health.message}`
+            : health.message
+        }
         className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-bold shadow-sm transition ${
           health.synced
             ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-            : 'bg-red-600 text-white hover:bg-red-500'
+            : isOrangeWorking
+              ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+              : 'bg-red-600 text-white hover:bg-red-500'
         }`}
       >
         {checking ? (
           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
         ) : health.synced ? (
           <CheckCircle2 className="h-3.5 w-3.5" />
+        ) : isOrangeWorking ? (
+          <PenLine className="h-3.5 w-3.5" />
         ) : (
           <AlertCircle className="h-3.5 w-3.5" />
         )}
         <span>Sincronización</span>
       </button>
-
-      {/* En la pantalla de Inicio, mostrar a la DERECHA del botón de sincronización la fecha de la última copia JSON */}
-      {isHomePage && (
-        <span className="hidden text-[11px] text-slate-500 xl:inline dark:text-slate-400">
-          Última copia JSON registrada (hora España):{' '}
-          <strong className="text-slate-700 dark:text-slate-200">
-            {settings?.lastBackupAt
-              ? formatDateTimeEs(settings.lastBackupAt)
-              : 'Ninguna todavía'}
-          </strong>
-        </span>
-      )}
 
       {showDetailsPopover && (
         <div className="absolute top-10 right-0 z-50 w-96 max-w-[92vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-slate-700 dark:bg-[#131d27]">
@@ -284,12 +339,16 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               className={`font-bold ${
                 health.synced
                   ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-red-600 dark:text-red-400'
+                  : isOrangeWorking
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-red-600 dark:text-red-400'
               }`}
             >
               {health.synced
                 ? 'Sincronizado (0 discrepancias)'
-                : 'No sincronizado — Motivo y discrepancias'}
+                : isOrangeWorking
+                  ? 'Modificando sobre base sincronizada'
+                  : 'No sincronizado — Motivo y discrepancias'}
             </span>
             <button
               type="button"
@@ -301,11 +360,19 @@ export const GlobalSyncHeaderBar: React.FC = () => {
           </div>
 
           <p className="mt-1.5 leading-relaxed font-medium text-slate-700 dark:text-slate-200">
-            {health.message}
+            {isOrangeWorking
+              ? `Partiste de un sistema 100 % sincronizado con el backup en esta sesión y estás realizando modificaciones locales. ${health.message}`
+              : health.message}
           </p>
 
           {health.discrepancyLines.length > 0 && (
-            <div className="mt-2 rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-800 dark:text-red-200">
+            <div
+              className={`mt-2 rounded-xl border p-2.5 text-[11px] ${
+                isOrangeWorking
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                  : 'border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-200'
+              }`}
+            >
               <ul className="space-y-1">
                 {health.discrepancyLines.map((line, idx) => (
                   <li key={idx}>{line}</li>
@@ -319,7 +386,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                     setShowDetailsPopover(false);
                     setShowDetailedModal(true);
                   }}
-                  className="mt-2 inline-flex items-center gap-1 font-bold text-red-700 underline hover:text-red-900 dark:text-red-300 dark:hover:text-white"
+                  className="mt-2 inline-flex items-center gap-1 font-bold underline"
                 >
                   <span>Ver más (auditoría elemento a elemento)</span>
                   <ExternalLink className="h-3 w-3" />
@@ -393,6 +460,83 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               <Settings className="h-3 w-3" />
               <span>Configurar carpeta de backups en Administración</span>
             </Link>
+          </div>
+        </div>
+      )}
+
+      {/* VENTANA EMERGENTE DE DETALLE PARA DESHACER O REVERTIR CAMBIO */}
+      {confirmHistoryModal && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                {confirmHistoryModal.mode === 'undo' ? (
+                  <Undo2 className="h-5 w-5 text-amber-500" />
+                ) : (
+                  <Redo2 className="h-5 w-5 text-sky-500" />
+                )}
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {confirmHistoryModal.mode === 'undo'
+                    ? 'Confirmar Deshacer Cambio'
+                    : 'Confirmar Revertir Cambio Deshecho'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmHistoryModal(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs">
+              <p className="text-slate-600 dark:text-slate-300">
+                {confirmHistoryModal.mode === 'undo'
+                  ? 'Vas a deshacer la siguiente operación volviendo al punto anterior:'
+                  : 'Vas a volver a aplicar el siguiente cambio que habías deshecho:'}
+              </p>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-900/70">
+                <div className="font-bold text-slate-900 dark:text-white">
+                  {confirmHistoryModal.checkpoint.label}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Fecha registrada (España):{' '}
+                  <strong>
+                    {formatDateTimeEs(confirmHistoryModal.checkpoint.createdAt)}
+                  </strong>
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                  Estado destino: {confirmHistoryModal.checkpoint.countsSummary}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setConfirmHistoryModal(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleApplyHistoryAction()}
+                className={`rounded-xl px-5 py-2 text-xs font-bold ${
+                  confirmHistoryModal.mode === 'undo'
+                    ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    : 'bg-sky-600 text-white hover:bg-sky-500'
+                }`}
+              >
+                Aplicar
+              </button>
+            </div>
           </div>
         </div>
       )}

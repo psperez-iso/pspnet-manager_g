@@ -12,7 +12,11 @@ import {
 import { db, type PSPnetDatabase } from '../db';
 import { appActionUndoService } from '../appActionUndoService';
 import { deletionUndoManager } from './deletionUndoService';
-import { syncWindTurbinesToInstallation } from './windFarmSyncHelper';
+import {
+  computeFirstFreeTurbineCode,
+  normalizeTurbineUniqueKey,
+  syncWindTurbinesToInstallation,
+} from './windFarmSyncHelper';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
@@ -42,6 +46,8 @@ export type UpdateWindTurbinePatch = Partial<
     | 'alarmsVersion'
     | 'avifaunaMode'
     | 'hasChiroptera'
+    | 'avifaunaTechnologist'
+    | 'chiropteraTechnologist'
     | 'faunaTechnologist'
     | 'notes'
   >
@@ -79,7 +85,7 @@ export class WindTurbineRepository {
       if (!q) return true;
       const instName = instMap.get(t.installationId) ?? '';
       return normalizeForSearch(
-        `${instName} ${t.turbineNumber} ${t.technologist} ${t.model} ${t.plcType} ${t.swVersion} ${t.alarmsVersion} ${t.faunaTechnologist ?? ''} ${t.notes}`
+        `${instName} ${t.turbineNumber} ${t.technologist} ${t.model} ${t.plcType} ${t.swVersion} ${t.alarmsVersion} ${t.avifaunaTechnologist ?? ''} ${t.chiropteraTechnologist ?? ''} ${t.faunaTechnologist ?? ''} ${t.notes}`
       ).includes(q);
     });
 
@@ -124,6 +130,20 @@ export class WindTurbineRepository {
           throw new Error('El parque seleccionado no existe.');
         }
 
+        const existingSiblings = await this.database.windTurbines
+          .where('installationId')
+          .equals(inst.id)
+          .toArray();
+        const wantedKey = normalizeTurbineUniqueKey(validated.turbineNumber);
+        const dup = existingSiblings.find(
+          (s) => normalizeTurbineUniqueKey(s.turbineNumber) === wantedKey
+        );
+        if (dup) {
+          throw new Error(
+            `El número de aerogenerador «${validated.turbineNumber}» ya existe en «${inst.name}» (${dup.turbineNumber}). El número de aero debe ser único.`
+          );
+        }
+
         await markPendingReviewIfValidated(
           this.database,
           inst.id,
@@ -142,6 +162,8 @@ export class WindTurbineRepository {
           alarmsVersion: validated.alarmsVersion ?? '',
           avifaunaMode: validated.avifaunaMode ?? 'none',
           hasChiroptera: Boolean(validated.hasChiroptera),
+          avifaunaTechnologist: validated.avifaunaTechnologist,
+          chiropteraTechnologist: validated.chiropteraTechnologist,
           faunaTechnologist: validated.faunaTechnologist,
           notes: validated.notes ?? '',
           createdAt: now,
@@ -187,6 +209,23 @@ export class WindTurbineRepository {
           throw new Error('El número de máquina no puede quedar vacío.');
         }
 
+        const targetInstId = patch.installationId ?? existing.installationId;
+        const siblings = await this.database.windTurbines
+          .where('installationId')
+          .equals(targetInstId)
+          .toArray();
+        const wantedKey = normalizeTurbineUniqueKey(nextNum);
+        const dup = siblings.find(
+          (s) =>
+            s.id !== id &&
+            normalizeTurbineUniqueKey(s.turbineNumber) === wantedKey
+        );
+        if (dup) {
+          throw new Error(
+            `Ya existe otro aerogenerador con el número «${dup.turbineNumber}» en este parque.`
+          );
+        }
+
         await markPendingReviewIfValidated(
           this.database,
           existing.installationId,
@@ -221,6 +260,14 @@ export class WindTurbineRepository {
             patch.hasChiroptera !== undefined
               ? patch.hasChiroptera
               : existing.hasChiroptera,
+          avifaunaTechnologist:
+            'avifaunaTechnologist' in patch
+              ? sanitizeText(patch.avifaunaTechnologist) || undefined
+              : existing.avifaunaTechnologist,
+          chiropteraTechnologist:
+            'chiropteraTechnologist' in patch
+              ? sanitizeText(patch.chiropteraTechnologist) || undefined
+              : existing.chiropteraTechnologist,
           faunaTechnologist:
             'faunaTechnologist' in patch
               ? sanitizeText(patch.faunaTechnologist) || undefined
@@ -278,13 +325,26 @@ export class WindTurbineRepository {
           `Duplicación de ${safeCount} aerogenerador(es)`
         );
 
+        const existingInPark = await this.database.windTurbines
+          .where('installationId')
+          .equals(existing.installationId)
+          .toArray();
+        const usedCodes = existingInPark.map((t) => t.turbineNumber);
+
         const now = nowIso();
         for (let i = 0; i < safeCount; i += 1) {
           const numStr = String(startVal + i).padStart(padLen, '0');
-          const nextCode =
+          let nextCode =
             autoIncrementNumber && safeCount >= 1
               ? `${prefix}${numStr}`
-              : existing.turbineNumber;
+              : computeFirstFreeTurbineCode(usedCodes);
+          const usedKeys = new Set(
+            usedCodes.map((c) => normalizeTurbineUniqueKey(c))
+          );
+          if (usedKeys.has(normalizeTurbineUniqueKey(nextCode))) {
+            nextCode = computeFirstFreeTurbineCode(usedCodes);
+          }
+          usedCodes.push(nextCode);
 
           const clone: WindTurbine = {
             ...existing,
@@ -356,6 +416,20 @@ export class WindTurbineRepository {
     );
 
     return deleted;
+  }
+  async getNextFreeTurbineNumber(installationId: string): Promise<string> {
+    if (!installationId || installationId === 'all') return 'AE01';
+    const [inst, list] = await Promise.all([
+      this.database.installations.get(installationId),
+      this.database.windTurbines
+        .where('installationId')
+        .equals(installationId)
+        .toArray(),
+    ]);
+    return computeFirstFreeTurbineCode(
+      list.map((t) => t.turbineNumber),
+      inst?.turbineCount ?? 25
+    );
   }
 }
 

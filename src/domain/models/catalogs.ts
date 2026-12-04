@@ -92,12 +92,83 @@ export const INSTALLATION_COLUMN_LABELS: Record<InstallationColumnKey, string> =
 export const DEFAULT_INSTALLATION_COLUMNS: InstallationColumnKey[] = [
   'park',
   'powerTech',
+  'evacuationSubstation',
   'statusInventory',
 ];
+
+export const REALISTIC_ICON_KEYS = [
+  'real_router_box',
+  'real_wifi_router',
+  'real_firewall_brick',
+  'real_switch_rack',
+  'real_server_towers',
+  'real_workstation_pc',
+  'real_plc_controller',
+  'real_nport_converter',
+  'real_meter_panel',
+  'real_ups_tower',
+  'real_solar_inverter',
+  'real_wind_turbine_3d',
+  'real_weather_mast',
+  'real_cloud_wan',
+  'real_cluster_stack',
+] as const;
+
+export type RealisticIconKey = (typeof REALISTIC_ICON_KEYS)[number];
+
+export const REALISTIC_ICON_LABELS: Record<RealisticIconKey, string> = {
+  real_router_box: 'Router Chasis Sobremesa LED',
+  real_wifi_router: 'Router / Módem con Antenas',
+  real_firewall_brick: 'Muro Cortafuegos 3D (Firewall)',
+  real_switch_rack: 'Switch Rack RJ45 Azul Metálico',
+  real_server_towers: 'Torres de Servidor Duales LED',
+  real_workstation_pc: 'Estación PC + Monitor Panorámico',
+  real_plc_controller: 'Autómata / PLC / RTU Industrial',
+  real_nport_converter: 'Conversor Serie / Fibra NPort',
+  real_meter_panel: 'Contador Digital de Cuadro',
+  real_ups_tower: 'Torre SAI / UPS con Display',
+  real_solar_inverter: 'Inversor Fotovoltaico Industrial',
+  real_wind_turbine_3d: 'Aerogenerador 3D Tri-pala',
+  real_weather_mast: 'Estación Meteorológica',
+  real_cloud_wan: 'Nube WAN / Operador / Satélite',
+  real_cluster_stack: 'Conjunto Agrupado de Equipos',
+};
+
+export const DEFAULT_REALISTIC_ROLE_ICONS: Record<DeviceRole, RealisticIconKey> = {
+  router: 'real_router_box',
+  firewall: 'real_firewall_brick',
+  switch: 'real_switch_rack',
+  server: 'real_server_towers',
+  hypervisor: 'real_server_towers',
+  vm: 'real_server_towers',
+  scada: 'real_workstation_pc',
+  hmi: 'real_workstation_pc',
+  ppc: 'real_plc_controller',
+  technologist: 'real_server_towers',
+  bmc_irmc: 'real_router_box',
+  ucs: 'real_plc_controller',
+  rtu: 'real_plc_controller',
+  plc: 'real_plc_controller',
+  plc_rtu_ucs: 'real_plc_controller',
+  nport_gateway: 'real_nport_converter',
+  meter: 'real_meter_panel',
+  inverter: 'real_solar_inverter',
+  tracker: 'real_plc_controller',
+  weather_station: 'real_weather_mast',
+  ups: 'real_ups_tower',
+  vsat_modem: 'real_wifi_router',
+  pc: 'real_workstation_pc',
+  device_cluster: 'real_cluster_stack',
+  reserve: 'real_router_box',
+  other: 'real_router_box',
+};
 
 export const DASHBOARD_WIDGET_IDS = [
   // KPIs numéricos (fila superior)
   'kpi_installations',
+  'kpi_wind_parks',
+  'kpi_pv_parks',
+  'kpi_substations',
   'kpi_devices',
   'kpi_turbines',
   'kpi_avifauna',
@@ -120,6 +191,9 @@ export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
 
 export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetId[] = [
   'kpi_installations',
+  'kpi_wind_parks',
+  'kpi_pv_parks',
+  'kpi_substations',
   'kpi_devices',
   'kpi_turbines',
   'kpi_avifauna',

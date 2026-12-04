@@ -51,7 +51,8 @@ const TURBINE_EXPORT_COLS = [
   { id: 'swVersion', label: 'Versión SW' },
   { id: 'alarmsVersion', label: 'Versión Alarmas' },
   { id: 'avifauna', label: 'Avifauna / Quirópteros' },
-  { id: 'faunaTech', label: 'Tecnólogo Avifauna/Quiróp.' },
+  { id: 'aviTech', label: 'Tecnólogo Avifauna Auto' },
+  { id: 'chiroTech', label: 'Tecnólogo Quirópteros' },
   { id: 'notes', label: 'Observaciones' },
 ];
 
@@ -85,7 +86,8 @@ export const WindTurbinesPage: React.FC = () => {
     'none'
   );
   const [formChiroptera, setFormChiroptera] = useState(false);
-  const [formFaunaTech, setFormFaunaTech] = useState('');
+  const [formAviTech, setFormAviTech] = useState('');
+  const [formChiroTech, setFormChiroTech] = useState('');
   const [newFaunaTechInput, setNewFaunaTechInput] = useState('');
   const [formNotes, setFormNotes] = useState('');
 
@@ -157,7 +159,8 @@ export const WindTurbinesPage: React.FC = () => {
   const handleAddFaunaTech = async () => {
     const clean = newFaunaTechInput.trim();
     if (!clean) return;
-    setFormFaunaTech(clean);
+    if (formAvifauna === 'auto' && !formAviTech) setFormAviTech(clean);
+    else if (formChiroptera && !formChiroTech) setFormChiroTech(clean);
     const curCustom = settings?.customFaunaTechnologists ?? [];
     const curRemoved = settings?.removedDefaultFaunaTechnologists ?? [];
     await updateVisualPreferences({
@@ -170,7 +173,8 @@ export const WindTurbinesPage: React.FC = () => {
   };
 
   const handleRemoveFaunaTech = async (techToRemove: string) => {
-    if (formFaunaTech === techToRemove) setFormFaunaTech('');
+    if (formAviTech === techToRemove) setFormAviTech('');
+    if (formChiroTech === techToRemove) setFormChiroTech('');
     const isDefault = (
       DEFAULT_AVIFAUNA_TECHNOLOGISTS as readonly string[]
     ).includes(techToRemove);
@@ -235,15 +239,17 @@ export const WindTurbinesPage: React.FC = () => {
     }
   };
 
-  // Al abrir "Nuevo aerogenerador", el tecnólogo sale SIEMPRE VACÍO ('') como se ha solicitado
-  const openCreateModal = () => {
+  // Al abrir "Nuevo aerogenerador", el tecnólogo sale vacío y el Nº de máquina toma el PRIMER HUECO LIBRE sin duplicar (ej. AE05 si faltaba el 5, y luego AE11)
+  const openCreateModal = async () => {
     setEditingTurbine(null);
     const initialInst =
       selectedInstallationId !== 'all'
         ? selectedInstallationId
         : selectableInstallations[0]?.id ?? '';
+    const nextFreeCode =
+      await windTurbineRepository.getNextFreeTurbineNumber(initialInst);
     setFormInstId(initialInst);
-    setFormNumber('AE01');
+    setFormNumber(nextFreeCode);
     setFormTech('');
     setFormModel('');
     setFormPlc('');
@@ -251,7 +257,8 @@ export const WindTurbinesPage: React.FC = () => {
     setFormAlarms('');
     setFormAvifauna('none');
     setFormChiroptera(false);
-    setFormFaunaTech('');
+    setFormAviTech('');
+    setFormChiroTech('');
     setNewFaunaTechInput('');
     setFormNotes('');
     setErrorMsg(null);
@@ -269,7 +276,14 @@ export const WindTurbinesPage: React.FC = () => {
     setFormAlarms(t.alarmsVersion);
     setFormAvifauna(t.avifaunaMode ?? 'none');
     setFormChiroptera(Boolean(t.hasChiroptera));
-    setFormFaunaTech(t.faunaTechnologist ?? '');
+    setFormAviTech(
+      t.avifaunaTechnologist ??
+        (t.avifaunaMode === 'auto' ? t.faunaTechnologist ?? '' : '')
+    );
+    setFormChiroTech(
+      t.chiropteraTechnologist ??
+        (t.hasChiroptera ? t.faunaTechnologist ?? '' : '')
+    );
     setNewFaunaTechInput('');
     setFormNotes(t.notes);
     setErrorMsg(null);
@@ -291,7 +305,11 @@ export const WindTurbinesPage: React.FC = () => {
           alarmsVersion: formAlarms,
           avifaunaMode: formAvifauna,
           hasChiroptera: formChiroptera,
-          faunaTechnologist: formFaunaTech,
+          avifaunaTechnologist:
+            formAvifauna === 'auto' ? formAviTech || undefined : undefined,
+          chiropteraTechnologist: formChiroptera
+            ? formChiroTech || undefined
+            : undefined,
           notes: formNotes,
         });
         setFeedback(
@@ -308,7 +326,11 @@ export const WindTurbinesPage: React.FC = () => {
           alarmsVersion: formAlarms,
           avifaunaMode: formAvifauna,
           hasChiroptera: formChiroptera,
-          faunaTechnologist: formFaunaTech || undefined,
+          avifaunaTechnologist:
+            formAvifauna === 'auto' ? formAviTech || undefined : undefined,
+          chiropteraTechnologist: formChiroptera
+            ? formChiroTech || undefined
+            : undefined,
           notes: formNotes,
         });
         setFeedback(
@@ -383,7 +405,12 @@ export const WindTurbinesPage: React.FC = () => {
         swVersion: t.swVersion,
         alarmsVersion: t.alarmsVersion,
         avifauna: aviParts.join(' + '),
-        faunaTech: t.faunaTechnologist ?? '',
+        aviTech:
+          t.avifaunaTechnologist ??
+          (t.avifaunaMode === 'auto' ? t.faunaTechnologist ?? '' : ''),
+        chiroTech:
+          t.chiropteraTechnologist ??
+          (t.hasChiroptera ? t.faunaTechnologist ?? '' : ''),
         notes: t.notes,
       };
     });
@@ -442,7 +469,7 @@ export const WindTurbinesPage: React.FC = () => {
           <button
             type="button"
             disabled={readOnly || selectableInstallations.length === 0}
-            onClick={openCreateModal}
+            onClick={() => void openCreateModal()}
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm hover:bg-emerald-400 disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
@@ -748,24 +775,27 @@ export const WindTurbinesPage: React.FC = () => {
                             <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
                               {renderIconBySpec('bird_avifauna', 'h-3 w-3')}
                               <span>
-                                {t.avifaunaMode === 'auto' ? 'Auto' : 'Manual'}
+                                Avifauna {t.avifaunaMode === 'auto' ? 'Auto' : 'Manual'}
+                                {t.avifaunaMode === 'auto' &&
+                                (t.avifaunaTechnologist || t.faunaTechnologist)
+                                  ? ` · ${t.avifaunaTechnologist ?? t.faunaTechnologist}`
+                                  : ''}
                               </span>
                             </span>
                           )}
                           {t.hasChiroptera && (
                             <span className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
                               {renderIconBySpec('bat_chiroptera', 'h-3 w-3')}
-                              <span>Quiróp.</span>
-                            </span>
-                          )}
-                          {t.faunaTechnologist && (
-                            <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              ({t.faunaTechnologist})
+                              <span>
+                                Quirópteros
+                                {t.chiropteraTechnologist || t.faunaTechnologist
+                                  ? ` · ${t.chiropteraTechnologist ?? t.faunaTechnologist}`
+                                  : ''}
+                              </span>
                             </span>
                           )}
                           {(!t.avifaunaMode || t.avifaunaMode === 'none') &&
-                            !t.hasChiroptera &&
-                            !t.faunaTechnologist && (
+                            !t.hasChiroptera && (
                               <span className="text-slate-400">—</span>
                             )}
                         </div>
@@ -851,7 +881,17 @@ export const WindTurbinesPage: React.FC = () => {
                   <select
                     required
                     value={formInstId}
-                    onChange={(e) => setFormInstId(e.target.value)}
+                    onChange={async (e) => {
+                      const nextId = e.target.value;
+                      setFormInstId(nextId);
+                      if (!editingTurbine) {
+                        const nextFree =
+                          await windTurbineRepository.getNextFreeTurbineNumber(
+                            nextId
+                          );
+                        setFormNumber(nextFree);
+                      }
+                    }}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   >
                     {selectableInstallations.map((inst) => (
@@ -977,64 +1017,92 @@ export const WindTurbinesPage: React.FC = () => {
                   </label>
                 </div>
 
-                {/* Tecnólogo del dispositivo de Avifauna / Quirópteros (con añadir y eliminar) */}
-                <div className="sm:col-span-2 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3">
-                  <label className="block font-bold text-slate-800 dark:text-slate-200">
-                    Tecnólogo del equipo de Avifauna / Quirópteros
-                  </label>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {availableFaunaTechnologists.map((ft) => {
-                      const active = formFaunaTech === ft;
-                      return (
-                        <span
-                          key={ft}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
-                            active
-                              ? 'border-sky-500 bg-sky-500 text-white'
-                              : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                          }`}
+                {/* Tecnólogos INDEPENDIENTES para Avifauna Automática y Quirópteros */}
+                {(formAvifauna === 'auto' || formChiroptera) && (
+                  <div className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3.5 sm:col-span-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {formAvifauna === 'auto' && (
+                        <div>
+                          <label className="block font-bold text-sky-800 dark:text-sky-300">
+                            Tecnólogo de Avifauna Automática
+                          </label>
+                          <select
+                            value={formAviTech}
+                            onChange={(e) => setFormAviTech(e.target.value)}
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          >
+                            <option value="">— Seleccionar tecnólogo Avifauna —</option>
+                            {availableFaunaTechnologists.map((ft) => (
+                              <option key={ft} value={ft}>
+                                {ft}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {formChiroptera && (
+                        <div>
+                          <label className="block font-bold text-purple-800 dark:text-purple-300">
+                            Tecnólogo de Quirópteros
+                          </label>
+                          <select
+                            value={formChiroTech}
+                            onChange={(e) => setFormChiroTech(e.target.value)}
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          >
+                            <option value="">— Seleccionar tecnólogo Quirópteros —</option>
+                            {availableFaunaTechnologists.map((ft) => (
+                              <option key={ft} value={ft}>
+                                {ft}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold text-slate-500">
+                        Gestionar catálogo de tecnólogos ambientales (pulsar papelera para quitar):
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {availableFaunaTechnologists.map((ft) => (
+                          <span
+                            key={ft}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            <span>{ft}</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveFaunaTech(ft)}
+                              title={`Quitar «${ft}» del listado`}
+                              className="rounded p-0.5 text-red-500 hover:bg-red-500/15"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          type="text"
+                          value={newFaunaTechInput}
+                          onChange={(e) => setNewFaunaTechInput(e.target.value)}
+                          placeholder="Incluir nuevo tecnólogo ambiental…"
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleAddFaunaTech()}
+                          className="rounded-lg bg-slate-200 px-3 py-1 font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200"
                         >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFormFaunaTech(active ? '' : ft)
-                            }
-                          >
-                            {ft}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleRemoveFaunaTech(ft)}
-                            title={`Quitar «${ft}» de la lista`}
-                            className={`rounded p-0.5 ${
-                              active
-                                ? 'text-white/80 hover:text-white'
-                                : 'text-red-500 hover:bg-red-500/15'
-                            }`}
-                          >
-                            <Trash2 className="h-2.5 w-2.5" />
-                          </button>
-                        </span>
-                      );
-                    })}
+                          Incluir
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-2 flex gap-2">
-                    <input
-                      type="text"
-                      value={newFaunaTechInput}
-                      onChange={(e) => setNewFaunaTechInput(e.target.value)}
-                      placeholder="Incluir otro tecnólogo de avifauna/quirópteros…"
-                      className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleAddFaunaTech()}
-                      className="rounded-lg bg-slate-200 px-3 py-1 font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      Incluir
-                    </button>
-                  </div>
-                </div>
+                )}
 
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 dark:text-slate-300">
@@ -1048,6 +1116,12 @@ export const WindTurbinesPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {errorMsg && (
+                <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-700 dark:text-red-300">
+                  {errorMsg}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                 <button

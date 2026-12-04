@@ -38,6 +38,9 @@ import { useAppContext } from '../../app/AppContext';
 
 export type InventorySummaryModalKind =
   | 'installations'
+  | 'wind_parks'
+  | 'pv_parks'
+  | 'substations'
   | 'validated'
   | 'diagrams'
   | 'turbines'
@@ -87,6 +90,15 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
       return {
         instMap: new Map(installations.map((i) => [i.id, i.name])),
         installations: installations.filter((i) => instFilter(i.id)),
+        windParks: installations.filter(
+          (i) => i.type === 'wind' && instFilter(i.id)
+        ),
+        pvParks: installations.filter(
+          (i) => i.type === 'pv' && instFilter(i.id)
+        ),
+        substations: installations.filter(
+          (i) => i.type === 'substation' && instFilter(i.id)
+        ),
         validatedInsts: installations.filter(
           (i) => i.status === 'validated' && instFilter(i.id)
         ),
@@ -119,6 +131,9 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
 
   const titles: Record<Exclude<InventorySummaryModalKind, null>, string> = {
     installations: `Resumen de Instalaciones (${data.installations.length})`,
+    wind_parks: `Listado de Parques Eólicos (${data.windParks.length})`,
+    pv_parks: `Listado de Parques Fotovoltaicos (${data.pvParks.length})`,
+    substations: `Listado de Subestaciones SET (${data.substations.length})`,
     validated: `Instalaciones Validadas (${data.validatedInsts.length})`,
     diagrams: `Esquemas de Comunicaciones (${data.diagrams.length})`,
     turbines: `Resumen de Aerogeneradores (${data.turbines.length})`,
@@ -136,9 +151,20 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
   } => {
     switch (activeKind) {
       case 'installations':
+      case 'wind_parks':
+      case 'pv_parks':
+      case 'substations':
       case 'validated': {
         const list =
-          activeKind === 'validated' ? data.validatedInsts : data.installations;
+          activeKind === 'validated'
+            ? data.validatedInsts
+            : activeKind === 'wind_parks'
+              ? data.windParks
+              : activeKind === 'pv_parks'
+                ? data.pvParks
+                : activeKind === 'substations'
+                  ? data.substations
+                  : data.installations;
         const filtered = list.filter((i) =>
           !q ? true : normalizeForSearch(`${i.name} ${i.location}`).includes(q)
         );
@@ -146,7 +172,13 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
           filePrefix:
             activeKind === 'validated'
               ? 'PSPnet_Instalaciones_Validadas'
-              : 'PSPnet_Resumen_Instalaciones',
+              : activeKind === 'wind_parks'
+                ? 'PSPnet_Parques_Eolicos'
+                : activeKind === 'pv_parks'
+                  ? 'PSPnet_Parques_Fotovoltaicos'
+                  : activeKind === 'substations'
+                    ? 'PSPnet_Subestaciones_SET'
+                    : 'PSPnet_Resumen_Instalaciones',
           columns: [
             { id: 'name', label: 'Instalación' },
             { id: 'type', label: 'Tipología' },
@@ -369,7 +401,19 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
       <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            {activeKind === 'installations' && <Wind className="h-5 w-5 text-emerald-500" />}
+            {(activeKind === 'installations' || activeKind === 'wind_parks') && (
+              <Wind className="h-5 w-5 text-emerald-500" />
+            )}
+            {activeKind === 'pv_parks' && (
+              <span className="text-amber-500">
+                {renderIconBySpec('solar_panel', 'h-5 w-5')}
+              </span>
+            )}
+            {activeKind === 'substations' && (
+              <span className="text-purple-500">
+                {renderIconBySpec('substation_set', 'h-5 w-5')}
+              </span>
+            )}
             {activeKind === 'validated' && <ShieldCheck className="h-5 w-5 text-amber-500" />}
             {activeKind === 'diagrams' && <NetworkIcon className="h-5 w-5 text-purple-500" />}
             {activeKind === 'turbines' && (
@@ -427,12 +471,22 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
         </div>
 
         <div className="mt-4 text-xs">
-          {/* INSTALACIONES / VALIDADAS */}
-          {(activeKind === 'installations' || activeKind === 'validated') && (
+          {/* INSTALACIONES / EÓLICOS / FV / SET / VALIDADAS */}
+          {(activeKind === 'installations' ||
+            activeKind === 'wind_parks' ||
+            activeKind === 'pv_parks' ||
+            activeKind === 'substations' ||
+            activeKind === 'validated') && (
             <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
               {(activeKind === 'validated'
                 ? data.validatedInsts
-                : data.installations
+                : activeKind === 'wind_parks'
+                  ? data.windParks
+                  : activeKind === 'pv_parks'
+                    ? data.pvParks
+                    : activeKind === 'substations'
+                      ? data.substations
+                      : data.installations
               )
                 .filter((i) =>
                   !q

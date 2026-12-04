@@ -33,6 +33,10 @@ export async function exportDiagramSinglePageLandscapePdf(params: {
     backgroundColor: canvasBackdropHex,
     style: {
       backgroundColor: canvasBackdropHex,
+      backgroundImage: 'none',
+      borderRadius: '0px',
+      border: 'none',
+      boxShadow: 'none',
     },
     filter: (node: unknown) => {
       if (!(node instanceof Element)) {

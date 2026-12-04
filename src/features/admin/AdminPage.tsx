@@ -24,11 +24,15 @@ import {
 import { useAppContext } from '../../app/AppContext';
 import {
   DEFAULT_INSTALLATION_TYPE_COLORS,
+  DEFAULT_REALISTIC_ROLE_ICONS,
   INSTALLATION_TYPES,
   INSTALLATION_TYPE_LABELS,
+  REALISTIC_ICON_KEYS,
+  REALISTIC_ICON_LABELS,
   SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
   type InstallationType,
+  type RealisticIconKey,
 } from '../../domain/models/catalogs';
 import type {
   CustomDeviceTypeDefinition,
@@ -65,6 +69,10 @@ import {
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
+import {
+  RealisticDeviceIllustration,
+  resolveRealisticIconSpec,
+} from '../../components/ui/RealisticNetworkIcons';
 import {
   AppColorPalettePicker,
   useAppUsedColors,
@@ -105,6 +113,9 @@ export const AdminPage: React.FC = () => {
 
   const [editableRules, setEditableRules] = useState<SubnetColorRule[]>([]);
   const [editingRoleModal, setEditingRoleModal] = useState<
+    DeviceRole | string | null
+  >(null);
+  const [editingRealisticRole, setEditingRealisticRole] = useState<
     DeviceRole | string | null
   >(null);
   const [creatingNewCustomType, setCreatingNewCustomType] = useState(false);
@@ -1123,12 +1134,12 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Colores editables por Tipología de Instalación (PE, PFV, SET, CC, BESS, Hidro...) */}
+        {/* Colores editables por Tipología de Instalación con paleta de colores usados por el sistema + color libre */}
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
           <span className="block font-bold text-slate-900 dark:text-white">
-            Colores de icono según Tipología de Instalación
+            Colores de icono según Tipología de Instalación (colores del sistema o libre)
           </span>
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {INSTALLATION_TYPES.map((instType: InstallationType) => {
               const currentHex =
                 settings?.installationTypeColors?.[instType] ??
@@ -1136,9 +1147,9 @@ export const AdminPage: React.FC = () => {
               return (
                 <div
                   key={instType}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-950"
+                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-950"
                 >
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <InstallationTypeBadge
                       type={instType}
                       typeColors={settings?.installationTypeColors}
@@ -1147,19 +1158,18 @@ export const AdminPage: React.FC = () => {
                       {INSTALLATION_TYPE_LABELS[instType]}
                     </span>
                   </div>
-                  <input
-                    type="color"
+                  <AppColorPalettePicker
+                    compact
                     disabled={readOnly}
                     value={currentHex}
-                    onChange={(e) =>
+                    onChange={(hex) =>
                       void updateVisualPreferences({
                         installationTypeColors: {
                           ...(settings?.installationTypeColors ?? {}),
-                          [instType]: e.target.value,
+                          [instType]: hex,
                         },
                       })
                     }
-                    className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-slate-700"
                   />
                 </div>
               );
@@ -1310,6 +1320,175 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* Modal edición de icono existente */}
+            {/* NUEVO APARTADO: Iconos Realistas exclusivos del Esquema de Red Simple */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Shapes className="h-5 w-5 text-sky-500" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Iconos Realistas de Dispositivos (Modo Esquema Simple)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Se emplean únicamente en la vista «Simple» de Esquemas (sin recuadro exterior). Puedes elegir entre las ilustraciones 3D integradas o subir tu propia imagen PNG/SVG/WebP.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => {
+              void updateVisualPreferences({
+                realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
+              });
+              setFeedback('Iconos realistas del esquema simple restaurados.');
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Restaurar realistas</span>
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {[
+            ...SELECTABLE_DEVICE_ROLES,
+            ...(settings?.customDeviceTypes ?? []).map((ct) => ct.key),
+          ].map((roleKey) => {
+            const currentSpec = resolveRealisticIconSpec(
+              roleKey,
+              settings?.realisticRoleIcons
+            );
+            const label = getRoleDisplayLabel(
+              roleKey,
+              settings?.roleCustomLabels,
+              settings?.customDeviceTypes
+            );
+            return (
+              <button
+                key={`real-${roleKey}`}
+                type="button"
+                disabled={readOnly}
+                onClick={() => setEditingRealisticRole(roleKey)}
+                className="flex flex-col items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-center transition hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900/50"
+              >
+                <RealisticDeviceIllustration
+                  spec={currentSpec}
+                  className="h-12 w-16"
+                />
+                <span className="line-clamp-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                  {label}
+                </span>
+                <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                  Cambiar icono…
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Modal selector/editor de Icono Realista para un tipo de dispositivo */}
+      {editingRealisticRole !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Elegir icono realista para «
+                {getRoleDisplayLabel(
+                  editingRealisticRole,
+                  settings?.roleCustomLabels,
+                  settings?.customDeviceTypes
+                )}
+                »
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingRealisticRole(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
+                const active =
+                  resolveRealisticIconSpec(
+                    editingRealisticRole,
+                    settings?.realisticRoleIcons
+                  ) === rKey;
+                return (
+                  <button
+                    key={rKey}
+                    type="button"
+                    onClick={() => {
+                      void updateVisualPreferences({
+                        realisticRoleIcons: {
+                          ...(settings?.realisticRoleIcons ?? {}),
+                          [editingRealisticRole]: rKey,
+                        },
+                      });
+                      setEditingRealisticRole(null);
+                    }}
+                    className={`flex flex-col items-center gap-2 rounded-xl border p-3 text-center text-xs transition ${
+                      active
+                        ? 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/30'
+                        : 'border-slate-200 hover:border-sky-400 dark:border-slate-800'
+                    }`}
+                  >
+                    <RealisticDeviceIllustration
+                      spec={rKey}
+                      className="h-12 w-16"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {REALISTIC_ICON_LABELS[rKey]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 font-bold text-white hover:bg-sky-500">
+                <ImagePlus className="h-4 w-4" />
+                <span>Subir imagen realista personalizada (PNG / SVG / WebP)…</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file || !editingRealisticRole) return;
+                    const dataUrl = await readAndResizeIconImageFile(file, 160);
+                    await updateVisualPreferences({
+                      realisticRoleIcons: {
+                        ...(settings?.realisticRoleIcons ?? {}),
+                        [editingRealisticRole]: dataUrl,
+                      },
+                    });
+                    setEditingRealisticRole(null);
+                  }}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setEditingRealisticRole(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <RoleIconPickerModal
         open={editingRoleModal !== null}
         role={editingRoleModal}

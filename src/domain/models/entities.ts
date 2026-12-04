@@ -19,12 +19,14 @@ export interface AvifaunaInstallationConfig {
   allTurbinesManual?: boolean;
   autoTurbinesList: string;
   manualTurbinesList: string;
+  autoTechnologist?: string;
 }
 
 export interface ChiropteraInstallationConfig {
   enabled: boolean;
   allTurbinesAuto?: boolean;
   autoTurbinesList: string;
+  technologist?: string;
 }
 
 export interface PvInstallationConfig {
@@ -46,6 +48,8 @@ export interface Installation {
   releasedPowerMw?: number;
   turbineCount?: number;
   turbineTechnologists?: string[];
+  /** Asignación de qué aerogeneradores pertenecen a cada tecnólogo cuando hay varios en el mismo parque */
+  turbineTechAssignments?: Record<string, string>;
   isHeaderSubstation?: boolean;
   evacuationSubstationId?: string;
   evacuationSubstationName?: string;
@@ -70,6 +74,10 @@ export interface WindTurbine {
   alarmsVersion: string;
   avifaunaMode?: 'none' | 'auto' | 'manual';
   hasChiroptera?: boolean;
+  /** Tecnólogo independiente para el sistema de Avifauna Automática */
+  avifaunaTechnologist?: string;
+  /** Tecnólogo independiente para el sistema de Quirópteros */
+  chiropteraTechnologist?: string;
   faunaTechnologist?: string;
   notes: string;
   createdAt: string;
@@ -373,6 +381,7 @@ export interface AppSettings {
   showInventoryIcons?: boolean;
   inventoryColumns?: InventoryColumnKey[];
   roleDefaultIcons?: RoleIconMapping;
+  realisticRoleIcons?: RoleIconMapping;
   roleCustomLabels?: Record<string, string>;
   roleTextColors?: Record<string, string>;
   customDeviceTypes?: CustomDeviceTypeDefinition[];

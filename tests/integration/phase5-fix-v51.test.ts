@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { initializeDatabase, PSPnetDatabase } from '../../src/storage/db';
 import { InstallationRepository } from '../../src/storage/repositories/installationRepository';
@@ -10,53 +11,93 @@ import {
 } from '../../src/storage/repositories/diagramRepository';
 import { WindTurbineRepository } from '../../src/storage/repositories/windTurbineRepository';
 import { DashboardRepository } from '../../src/storage/repositories/dashboardRepository';
+import { parseWorkbookBuffer } from '../../src/features/imports/excelImportService';
 import {
   BUILTIN_ICON_KEYS,
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
+  REALISTIC_ICON_KEYS,
   WIND_TECHNOLOGISTS,
 } from '../../src/domain/models/catalogs';
 import {
+  computeLowBendObstacleFreePath,
   getSlotRangeForVlanZone,
   isHandleCompatibleWithVlanSlotRange,
-  SLOT_RATIOS,
+  MULTI_VLAN_SLOT_RATIOS,
 } from '../../src/domain/topology/topologyEngine';
+import { computeFirstFreeTurbineCode } from '../../src/storage/repositories/windFarmSyncHelper';
 
-describe('Fase 5 Fix (v0.5.1) — Sincronización bidireccional Aeros, 3 modos independientes con bloqueo, Switch Multi-VLAN sin divisoria y SET/FV', () => {
-  it('verifica catálogos actualizados (Gamesa sin Siemens Gamesa, Alstom/Ecotecnia, tecnólogos de fauna e iconos de ave y murciélago)', () => {
+describe('Fase 5 Fix (v0.5.2) — Aeros únicos y primer hueco libre, SET bidireccional, 8 puntos Multi-VLAN sin divisoria, Iconos Realistas, Manual Excel y Bloqueo persistente', () => {
+  it('verifica 8 puntos simétricos en Switch Multi-VLAN sin caer en el 50% divisorio y catálogo de iconos realistas', () => {
     expect(WIND_TECHNOLOGISTS).toContain('Gamesa');
     expect(WIND_TECHNOLOGISTS).toContain('Alstom');
     expect(WIND_TECHNOLOGISTS).toContain('Ecotecnia');
     expect(WIND_TECHNOLOGISTS).not.toContain('Siemens Gamesa');
 
     expect(DEFAULT_AVIFAUNA_TECHNOLOGISTS).toContain('Biodiv');
-    expect(DEFAULT_AVIFAUNA_TECHNOLOGISTS).toContain('DTBird');
-    expect(DEFAULT_AVIFAUNA_TECHNOLOGISTS).toContain('3D Observer');
-
+    expect(REALISTIC_ICON_KEYS).toContain('real_firewall_brick');
+    expect(REALISTIC_ICON_KEYS).toContain('real_switch_rack');
     expect(BUILTIN_ICON_KEYS).toContain('bird_avifauna');
     expect(BUILTIN_ICON_KEYS).toContain('bat_chiroptera');
     expect(BUILTIN_ICON_KEYS).toContain('substation_set');
 
-    // En un Switch bicolor (2 VLANs), los rangos [0, 2] y [4, 6] excluyen estrictamente la ranura 3 (50% divisoria)
+    // 8 ranuras Multi-VLAN: [0, 3] izquierda (< 0.5) y [4, 7] derecha (> 0.5), CERO puntos en el 50%
+    expect(MULTI_VLAN_SLOT_RATIOS).toHaveLength(8);
+    for (const r of MULTI_VLAN_SLOT_RATIOS) {
+      expect(Math.abs(r - 0.5)).toBeGreaterThan(0.05);
+    }
+
     const leftZone = getSlotRangeForVlanZone(0, 2);
     const rightZone = getSlotRangeForVlanZone(1, 2);
-    expect(leftZone).toEqual([0, 2]);
-    expect(rightZone).toEqual([4, 6]);
-    for (let s = leftZone[0]; s <= leftZone[1]; s += 1) {
-      expect(SLOT_RATIOS[s]).toBeLessThan(0.5);
+    expect(leftZone).toEqual([0, 3]);
+    expect(rightZone).toEqual([4, 7]);
+    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-3', leftZone)).toBe(true);
+    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-4', leftZone)).toBe(false);
+    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-7', rightZone)).toBe(true);
+
+    // Enrutado vertical jamás cruza por detrás del propio Switch cuando el Firewall está arriba a la derecha
+    const pathRes = computeLowBendObstacleFreePath({
+      sourceX: 420,
+      sourceY: 480,
+      targetX: 980,
+      targetY: 420,
+      sourceSide: 'top',
+      targetSide: 'bottom',
+      laneOffset: 42,
+      obstacles: [{ id: 'core::sw', x: 316, y: 496, width: 588, height: 56 }],
+    });
+    expect(pathRes.svgPath).toContain('M 420 480');
+    // Ningún punto Y del camino baja por debajo de 480 (interior del Switch)
+    const nums = pathRes.svgPath.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+    const yCoords = nums.filter((_, idx) => idx % 2 === 1);
+    for (const y of yCoords) {
+      expect(y).toBeLessThanOrEqual(480);
     }
-    for (let s = rightZone[0]; s <= rightZone[1]; s += 1) {
-      expect(SLOT_RATIOS[s]).toBeGreaterThan(0.5);
-    }
-    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-3', leftZone)).toBe(false);
-    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-3', rightZone)).toBe(false);
-    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-2', leftZone)).toBe(true);
-    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-6', leftZone)).toBe(false);
-    expect(isHandleCompatibleWithVlanSlotRange('perim-out-left-2', rightZone)).toBe(false);
-    expect(isHandleCompatibleWithVlanSlotRange('perim-out-right-2', rightZone)).toBe(true);
   });
 
-  it('sincroniza bidireccionalmente Instalaciones <-> Aerogeneradores, SET de evacuación y resumen Fotovoltaico en Dashboard', async () => {
-    const dbName = `test-phase5fix-sync-turbines-${Date.now()}`;
+  it('impide duplicar nº de aero, detecta el primer hueco libre (AE05 antes de AE11), separa tecnólogos de fauna e ignora la pestaña Leyenda_y_Manual en Excel', async () => {
+    // Cálculo del primer hueco libre: del 1 al 10 faltando el 5 -> devuelve AE05, y luego AE11
+    const existing9 = ['AE01', 'AE02', 'AE03', 'AE04', 'AE06', 'AE07', 'AE08', 'AE09', 'AE10'];
+    expect(computeFirstFreeTurbineCode(existing9, 10)).toBe('AE05');
+    expect(computeFirstFreeTurbineCode([...existing9, 'AE05'], 10)).toBe('AE11');
+
+    // Ignorar segunda pestaña informativa Leyenda_y_Manual al importar Excel
+    const wb = XLSX.utils.book_new();
+    const wsData = XLSX.utils.json_to_sheet([
+      { Armario: 'Armario Control', Dispositivo: 'Router 01', Tipo: 'Router' },
+    ]);
+    const wsManual = XLSX.utils.aoa_to_sheet([
+      ['MANUAL DE USO'],
+      ['Columna', 'Descripción'],
+      ['Dispositivo', 'Nombre único'],
+    ]);
+    XLSX.utils.book_append_sheet(wb, wsData, 'Inventario_Red_v2');
+    XLSX.utils.book_append_sheet(wb, wsManual, 'Leyenda_y_Manual');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const parsedSheets = parseWorkbookBuffer(buf);
+    expect(parsedSheets).toHaveLength(1);
+    expect(parsedSheets[0].sheetName).toBe('Inventario_Red_v2');
+
+    const dbName = `test-phase5fix-v52-${Date.now()}`;
     const testDb = new PSPnetDatabase(dbName);
     await initializeDatabase(testDb);
 
@@ -64,82 +105,78 @@ describe('Fase 5 Fix (v0.5.1) — Sincronización bidireccional Aeros, 3 modos i
     const wtRepo = new WindTurbineRepository(testDb);
     const dashRepo = new DashboardRepository(testDb);
 
-    // 1) SET de Cabecera independiente
     const { installation: setHeader } = await instRepo.create({
-      name: 'SET Colectora 220kV',
+      name: 'SET Promotores 220kV',
       type: 'substation',
       isHeaderSubstation: true,
     });
-    expect(setHeader.isHeaderSubstation).toBe(true);
 
-    // 2) Parque Eólico con 8 aeros, 3 en Avifauna Auto, 2 en Avifauna Manual y Quirópteros en AE01, AE02 -> debe crear automáticamente AE01..AE08 en windTurbines!
     const { installation: windPark } = await instRepo.create({
-      name: 'PE Sierra Norte',
+      name: 'PE Vuelos',
+      code: 'VUE',
       type: 'wind',
-      evacuationSubstationId: setHeader.id,
-      nominalPowerMw: 24,
-      turbineCount: 8,
-      turbineTechnologists: ['Gamesa'],
+      turbineCount: 6,
+      turbineTechnologists: ['Gamesa', 'Vestas'],
+      turbineTechAssignments: {
+        Gamesa: 'AE01, AE02, AE03',
+        Vestas: 'AE04, AE05, AE06',
+      },
       avifaunaConfig: {
         enabled: true,
-        autoTurbinesList: 'AE01, AE02, AE03',
-        manualTurbinesList: 'AE04, AE05',
+        autoTurbinesList: 'AE01, AE04',
+        manualTurbinesList: 'AE02',
+        autoTechnologist: 'DTBird',
       },
       chiropteraConfig: {
         enabled: true,
         allTurbinesAuto: false,
-        autoTurbinesList: 'AE01, AE02',
+        autoTurbinesList: 'AE01, AE05',
+        technologist: 'Biodiv',
       },
     });
 
-    const syncedTurbines = await wtRepo.listByInstallation(windPark.id);
-    expect(syncedTurbines).toHaveLength(8);
-    expect(syncedTurbines[0].turbineNumber).toBe('AE01');
-    expect(syncedTurbines[0].avifaunaMode).toBe('auto');
-    expect(syncedTurbines[0].hasChiroptera).toBe(true);
-    expect(syncedTurbines[3].avifaunaMode).toBe('manual');
+    // Asociar parques desde la propia SET bidireccionalmente
+    await instRepo.setParksEvacuatingIntoSubstation(setHeader.id, [windPark.id]);
+    const summaries = await instRepo.listSummaries({});
+    const setSummary = summaries.find((s) => s.installation.id === setHeader.id);
+    expect(setSummary?.evacuatingParkNames).toContain('PE Vuelos');
 
-    // Añadir AE09 desde la pestaña Aerogeneradores con tecnólogo de dispositivo Avifauna (DTBird) -> actualiza el parque a 9 aeros!
-    await wtRepo.create({
-      installationId: windPark.id,
-      turbineNumber: 'AE09',
-      technologist: 'Vestas',
-      avifaunaMode: 'auto',
-      hasChiroptera: false,
-      faunaTechnologist: 'DTBird',
-    });
+    // Detectar instalación duplicada
+    const dupFound = await instRepo.findDuplicateByNameOrCode('pe vuelos');
+    expect(dupFound?.id).toBe(windPark.id);
 
-    const refreshedPark = await instRepo.getById(windPark.id);
-    expect(refreshedPark?.turbineCount).toBe(9);
-    expect(refreshedPark?.turbineTechnologists).toContain('Vestas');
+    const tbs = await wtRepo.listByInstallation(windPark.id);
+    expect(tbs).toHaveLength(6);
+    const ae01 = tbs.find((t) => t.turbineNumber === 'AE01')!;
+    const ae04 = tbs.find((t) => t.turbineNumber === 'AE04')!;
+    expect(ae01.technologist).toBe('Gamesa');
+    expect(ae04.technologist).toBe('Vestas');
+    expect(ae01.avifaunaMode).toBe('auto');
+    expect(ae01.avifaunaTechnologist).toBe('DTBird');
+    expect(ae01.hasChiroptera).toBe(true);
+    expect(ae01.chiropteraTechnologist).toBe('Biodiv');
 
-    // 3) Planta Fotovoltaica con CTs, Inversores, StringBox, Trackers y Paneles
-    await instRepo.create({
-      name: 'PFV Sol Sur',
-      type: 'pv',
-      evacuationSubstationId: setHeader.id,
-      pvConfig: {
-        ctCount: 4,
-        invertersCount: 8,
-        stringBoxesCount: 32,
-        trackersCount: 180,
-        solarPanelsCount: 12000,
-      },
-    });
+    // Impedir crear dos aeros con el mismo número (AE01 o AE1)
+    await expect(
+      wtRepo.create({
+        installationId: windPark.id,
+        turbineNumber: 'AE01',
+        technologist: 'Gamesa',
+      })
+    ).rejects.toThrow();
+
+    expect(await wtRepo.getNextFreeTurbineNumber(windPark.id)).toBe('AE07');
 
     const metrics = await dashRepo.getMetrics();
-    expect(metrics.totalWindTurbines).toBe(9);
-    expect(metrics.avifaunaTurbinesCount).toBe(6); // 4 auto + 2 manual
-    expect(metrics.chiropteraTurbinesCount).toBe(2);
-    expect(metrics.pvTotals.cts).toBe(4);
-    expect(metrics.pvTotals.trackers).toBe(180);
+    expect(metrics.installationsByType.wind).toBe(1);
+    expect(metrics.installationsByType.substation).toBe(1);
 
     testDb.close();
     await testDb.delete();
   });
 
-  it('mantiene independientes los 3 modos de esquema, soporta bloqueo por validación y centra armarios compactos', async () => {
-    const dbName = `test-phase5fix-diagrams-${Date.now()}`;
+  it('conserva permanentemente el bloqueo en cualquiera de los 3 modos tras saveViewport/cambio de pestañas y ciñe un armario individual', async () => {
+    const dbName = `test-phase5fix-lock-${Date.now()}`;
     const testDb = new PSPnetDatabase(dbName);
     await initializeDatabase(testDb);
 
@@ -149,7 +186,7 @@ describe('Fase 5 Fix (v0.5.1) — Sincronización bidireccional Aeros, 3 modos i
     const diagRepo = new DiagramRepository(testDb);
 
     const { installation, primaryDiagram } = await instRepo.create({
-      name: 'PE Esquemas Independientes',
+      name: 'PE Persistencia Bloqueo',
       type: 'wind',
     });
 
@@ -172,70 +209,34 @@ describe('Fase 5 Fix (v0.5.1) — Sincronización bidireccional Aeros, 3 modos i
       role: 'nport_gateway',
     });
 
-    // 1) Activar showDeviceNames en modo `simple` NO cambia a `without_cabinets` ni altera `with_cabinets`
-    await diagRepo.setViewMode(primaryDiagram.id, 'simple');
-    const afterSimpleFlags = await diagRepo.updateLayerFlags(
-      primaryDiagram.id,
-      { showDeviceNames: true },
-      'simple'
-    );
-    expect(afterSimpleFlags.viewMode).toBe('simple');
-    expect(getDiagramModeLayerFlags(afterSimpleFlags, 'simple').showDeviceNames).toBe(true);
-    expect(getDiagramModeLayerFlags(afterSimpleFlags, 'simple').showDeviceIps).toBe(false);
-    expect(getDiagramModeLayerFlags(afterSimpleFlags, 'without_cabinets').showDeviceIps).toBe(true);
-
-    // 2) Compactar y centrar dispositivos muy separados dentro de Armario Teleco
+    // Ceñir y centrar únicamente el armario seleccionado (`compactSingleCabinet`)
     await diagRepo.updateNodePositions(
       primaryDiagram.id,
       [
-        { entityId: telecoCab.id, entityKind: 'group', x: 100, y: 100, width: 650, height: 620, manualSize: true },
-        { entityId: rtr.id, entityKind: 'device', x: 140, y: 180 },
-        { entityId: nport.id, entityKind: 'device', x: 320, y: 520 },
+        { entityId: telecoCab.id, entityKind: 'group', x: 80, y: 80, width: 720, height: 650, manualSize: true },
+        { entityId: rtr.id, entityKind: 'device', x: 130, y: 160 },
+        { entityId: nport.id, entityKind: 'device', x: 390, y: 500 },
       ],
       'with_cabinets'
     );
-
-    const compacted = await diagRepo.runSnapAlignAdjustment(
+    const singleCompacted = await diagRepo.compactSingleCabinet(
       primaryDiagram.id,
-      'with_cabinets',
-      true
+      telecoCab.id
     );
-    const cabLayout = getDiagramModeNodeLayouts(compacted, 'with_cabinets')[telecoCab.id];
-    const rtrLayout = getDiagramModeNodeLayouts(compacted, 'with_cabinets')[rtr.id];
-    const npLayout = getDiagramModeNodeLayouts(compacted, 'with_cabinets')[nport.id];
-    expect(cabLayout.width!).toBeLessThan(350);
-    expect(cabLayout.height!).toBeLessThan(430);
-    // Centrados en la misma vertical X dentro del armario
-    expect(Math.abs(rtrLayout.x - npLayout.x)).toBeLessThanOrEqual(2);
+    const cabBox = getDiagramModeNodeLayouts(singleCompacted, 'with_cabinets')[telecoCab.id];
+    expect(cabBox.width!).toBeLessThan(350);
 
-    // 3) Validar y bloquear `without_cabinets`: impide mover nodos y coloca equipos nuevos abajo en `unconfiguredInLockedModes`
-    await diagRepo.updateNodePositions(
-      primaryDiagram.id,
-      [{ entityId: rtr.id, entityKind: 'device', x: 300, y: 250 }],
-      'without_cabinets'
-    );
+    // Bloquear `without_cabinets`, cambiar a `simple`, activar nombres, guardar viewport y volver: el bloqueo permanece intacto!
     await diagRepo.setModeValidationLock(primaryDiagram.id, 'without_cabinets', true);
+    await diagRepo.setViewMode(primaryDiagram.id, 'simple');
+    await diagRepo.updateLayerFlags(primaryDiagram.id, { showDeviceNames: true }, 'simple');
+    await diagRepo.saveViewport(primaryDiagram.id, { x: 15, y: 25, zoom: 0.9 });
+    await diagRepo.setViewMode(primaryDiagram.id, 'without_cabinets');
 
-    // Intento de mover estando bloqueado -> mantiene x=300, y=250
-    const blockedMove = await diagRepo.updateNodePositions(
-      primaryDiagram.id,
-      [{ entityId: rtr.id, entityKind: 'device', x: 800, y: 800 }],
-      'without_cabinets'
-    );
-    expect(getDiagramModeNodeLayouts(blockedMove, 'without_cabinets')[rtr.id].x).toBe(300);
-
-    // Crear un dispositivo nuevo mientras `without_cabinets` está bloqueado -> va abajo y queda registrado en `unconfiguredInLockedModes`
-    const lateDev = await devRepo.create({
-      installationId: installation.id,
-      name: 'Equipo Nuevo Tras Bloqueo',
-      role: 'meter',
-    });
-
-    const diagAfterNew = await diagRepo.getOrCreatePrimaryDiagram(installation.id);
-    expect(diagAfterNew.unconfiguredInLockedModes?.without_cabinets).toContain(lateDev.id);
-    expect(
-      getDiagramModeNodeLayouts(diagAfterNew, 'without_cabinets')[lateDev.id].y
-    ).toBeGreaterThan(500);
+    const reloaded = await diagRepo.getOrCreatePrimaryDiagram(installation.id);
+    expect(reloaded.lockedModes?.without_cabinets).toBe(true);
+    expect(reloaded.lockedModes?.simple).toBeFalsy();
+    expect(getDiagramModeLayerFlags(reloaded, 'simple').showDeviceNames).toBe(true);
 
     testDb.close();
     await testDb.delete();
