@@ -68,22 +68,29 @@ export function resolveRootHostDeviceId(
  * - Tramo izquierdo (VLAN 1 de 2): ranuras [0, 3] -> 9%, 20%, 31%, 42%
  * - Tramo derecho  (VLAN 2 de 2): ranuras [4, 7] -> 58%, 69%, 80%, 91%
  */
-export const PERIMETER_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+export const PERIMETER_SLOTS = [0, 1, 2, 3, 4, 5, 6] as const;
 export type PerimeterSide = 'top' | 'bottom' | 'left' | 'right';
-export const SLOT_RATIOS = [0.09, 0.2, 0.31, 0.42, 0.58, 0.69, 0.8, 0.91];
+export const SLOT_RATIOS = [0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88];
 
+/**
+ * Devuelve el rango de ranuras válidas para cada tramo coloreado de un Switch Multi-VLAN,
+ * excluyendo SIEMPRE la frontera del 50% (`slot 3`) en Switches bicolores (2 VLANs):
+ * - Zona 0 (izquierda): [0, 2] -> 12%, 25%, 38%
+ * - Zona 1 (derecha):   [4, 6] -> 62%, 75%, 88%
+ * Y en Switches de 3 VLANs (fronteras en 33.3% y 66.6%):
+ * - Zona 0: [0, 1] (12%, 25%), Zona 1: [3, 3] (50%), Zona 2: [5, 6] (75%, 88%)
+ */
 export function getSlotRangeForVlanZone(
   zoneIndex: number,
   totalZones: number
 ): [number, number] {
-  if (totalZones <= 1) return [0, 7];
+  if (totalZones <= 1) return [0, 6];
   if (totalZones === 2) {
-    return zoneIndex === 0 ? [0, 3] : [4, 7];
+    return zoneIndex === 0 ? [0, 2] : [4, 6];
   }
-  // 3 zonas: evita 33.3% (hueco entre 0.31 y 0.42 -> usamos [0,1], [3,4], [6,7])
   if (zoneIndex === 0) return [0, 1];
-  if (zoneIndex === 1) return [3, 4];
-  return [6, 7];
+  if (zoneIndex === 1) return [3, 3];
+  return [5, 6];
 }
 
 export function parseHandleSideAndSlot(
@@ -1190,7 +1197,7 @@ export function isHandleCompatibleWithVlanSlotRange(
   handleId: string,
   allowedRange?: [number, number]
 ): boolean {
-  if (!allowedRange || (allowedRange[0] === 0 && allowedRange[1] === 7)) {
+  if (!allowedRange || (allowedRange[0] === 0 && allowedRange[1] === 6)) {
     return true;
   }
   const parsed = parseHandleSideAndSlot(handleId);
@@ -1324,11 +1331,11 @@ export function chooseDistributedHandlesForEdges(params: {
   ): { handle: string; side: PerimeterSide; slot: number } => {
     // Si tiene restricción de tramo VLAN en un Switch, filtrar los fallback laterales para no cruzar nunca al extremo de otra VLAN!
     const validFallbacks = fallbackSides.filter((side) => {
-      if (!preferredSlotRange || (preferredSlotRange[0] === 0 && preferredSlotRange[1] === 7)) {
+      if (!preferredSlotRange || (preferredSlotRange[0] === 0 && preferredSlotRange[1] === 6)) {
         return true;
       }
       if (side === 'left') return preferredSlotRange[0] === 0;
-      if (side === 'right') return preferredSlotRange[1] === 7;
+      if (side === 'right') return preferredSlotRange[1] === 6;
       return true;
     });
 
@@ -1367,11 +1374,11 @@ export function chooseDistributedHandlesForEdges(params: {
     // Si alguno de los dos es un Switch Multi-VLAN con tramo asignado, priorizar SIEMPRE arriba/abajo sobre ese tramo coloreado (salvo que esté a la misma altura en su propio extremo exterior)
     const hasSrcZone = Boolean(
       edge.preferredSourceSlotRange &&
-        !(edge.preferredSourceSlotRange[0] === 0 && edge.preferredSourceSlotRange[1] === 7)
+        !(edge.preferredSourceSlotRange[0] === 0 && edge.preferredSourceSlotRange[1] === 6)
     );
     const hasTgtZone = Boolean(
       edge.preferredTargetSlotRange &&
-        !(edge.preferredTargetSlotRange[0] === 0 && edge.preferredTargetSlotRange[1] === 7)
+        !(edge.preferredTargetSlotRange[0] === 0 && edge.preferredTargetSlotRange[1] === 6)
     );
 
     const clearlySideBySide =

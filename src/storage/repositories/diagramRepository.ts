@@ -934,16 +934,17 @@ export class DiagramRepository {
 
           const sameInstallation =
             sourceDev.installationId === targetDiagram.installationId;
+          const newId = generateId();
 
           const newDev: Device = {
             ...sourceDev,
-            id: generateId(),
+            id: newId,
             installationId: targetDiagram.installationId,
             groupId: sameInstallation ? sourceDev.groupId : undefined,
             parentDeviceId: undefined,
             clusterParentId: undefined,
             natFirewallDeviceId: undefined,
-            name: `${sourceDev.name} (copia)`,
+            name: sourceDev.name,
             serialNumber: undefined,
             isHidden: false,
             customFields: { ...sourceDev.customFields },
@@ -954,11 +955,30 @@ export class DiagramRepository {
           await this.database.devices.add(newDev);
           createdDevices.push(newDev);
 
-          nextLayouts[newDev.id] = {
-            entityId: newDev.id,
+          const srcIfaces = await this.database.interfaces
+            .where('deviceId')
+            .equals(sourceDev.id)
+            .toArray();
+          for (const iface of srcIfaces) {
+            await this.database.interfaces.add({
+              ...iface,
+              id: generateId(),
+              installationId: targetDiagram.installationId,
+              deviceId: newId,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+
+          const baseLayout = nextLayouts[sourceDev.id];
+          const baseX = baseLayout?.x ?? 200 + item.offsetX;
+          const baseY = baseLayout?.y ?? 180 + item.offsetY;
+
+          nextLayouts[newId] = {
+            entityId: newId,
             entityKind: 'device',
-            x: Math.round(200 + item.offsetX + offsetDelta.dx),
-            y: Math.round(180 + item.offsetY + offsetDelta.dy),
+            x: Math.round(baseX + offsetDelta.dx),
+            y: Math.round(baseY + offsetDelta.dy),
             hidden: false,
           };
         }

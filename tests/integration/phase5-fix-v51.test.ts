@@ -36,15 +36,19 @@ describe('Fase 5 Fix (v0.5.1) — Sincronización bidireccional Aeros, 3 modos i
     expect(BUILTIN_ICON_KEYS).toContain('bat_chiroptera');
     expect(BUILTIN_ICON_KEYS).toContain('substation_set');
 
-    // Ninguna ranura cae jamás en la línea divisoria del 50% (0.5) de un Switch bicolor
-    for (const r of SLOT_RATIOS) {
-      expect(Math.abs(r - 0.5)).toBeGreaterThan(0.05);
-    }
-
+    // En un Switch bicolor (2 VLANs), los rangos [0, 2] y [4, 6] excluyen estrictamente la ranura 3 (50% divisoria)
     const leftZone = getSlotRangeForVlanZone(0, 2);
     const rightZone = getSlotRangeForVlanZone(1, 2);
-    expect(leftZone).toEqual([0, 3]);
-    expect(rightZone).toEqual([4, 7]);
+    expect(leftZone).toEqual([0, 2]);
+    expect(rightZone).toEqual([4, 6]);
+    for (let s = leftZone[0]; s <= leftZone[1]; s += 1) {
+      expect(SLOT_RATIOS[s]).toBeLessThan(0.5);
+    }
+    for (let s = rightZone[0]; s <= rightZone[1]; s += 1) {
+      expect(SLOT_RATIOS[s]).toBeGreaterThan(0.5);
+    }
+    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-3', leftZone)).toBe(false);
+    expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-3', rightZone)).toBe(false);
     expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-2', leftZone)).toBe(true);
     expect(isHandleCompatibleWithVlanSlotRange('perim-out-bottom-6', leftZone)).toBe(false);
     expect(isHandleCompatibleWithVlanSlotRange('perim-out-left-2', rightZone)).toBe(false);

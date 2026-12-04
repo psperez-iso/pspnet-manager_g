@@ -146,9 +146,9 @@ export interface VlanBusNodeData extends Record<string, unknown> {
   ) => void;
 }
 
-const SLOT_PERCENTAGES = ['9%', '20%', '31%', '42%', '58%', '69%', '80%', '91%'];
+const SLOT_PERCENTAGES = ['12%', '25%', '38%', '50%', '62%', '75%', '88%'];
 
-function renderPerimeterHandles(editMode: boolean) {
+function renderPerimeterHandles(editMode: boolean, hideCenterDividerSlot = false) {
   const visibilityCls = editMode
     ? '!h-2.5 !w-2.5 !border !border-white opacity-75 hover:opacity-100 hover:scale-125 transition'
     : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
@@ -172,6 +172,10 @@ function renderPerimeterHandles(editMode: boolean) {
 
       {PERIMETER_SLOTS.map((slot) => {
         const pct = SLOT_PERCENTAGES[slot];
+        const topBotCls =
+          hideCenterDividerSlot && slot === 3
+            ? '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0'
+            : visibilityCls;
         return (
           <React.Fragment key={slot}>
             <Handle
@@ -179,28 +183,28 @@ function renderPerimeterHandles(editMode: boolean) {
               position={Position.Top}
               id={`perim-in-top-${slot}`}
               style={{ left: pct }}
-              className={`${visibilityCls} !bg-emerald-500`}
+              className={`${topBotCls} !bg-emerald-500`}
             />
             <Handle
               type="source"
               position={Position.Top}
               id={`perim-out-top-${slot}`}
               style={{ left: pct }}
-              className={`${visibilityCls} !bg-sky-500`}
+              className={`${topBotCls} !bg-sky-500`}
             />
             <Handle
               type="target"
               position={Position.Bottom}
               id={`perim-in-bottom-${slot}`}
               style={{ left: pct }}
-              className={`${visibilityCls} !bg-emerald-500`}
+              className={`${topBotCls} !bg-emerald-500`}
             />
             <Handle
               type="source"
               position={Position.Bottom}
               id={`perim-out-bottom-${slot}`}
               style={{ left: pct }}
-              className={`${visibilityCls} !bg-sky-500`}
+              className={`${topBotCls} !bg-sky-500`}
             />
             <Handle
               type="target"
@@ -340,7 +344,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             }}
           />
 
-          {renderPerimeterHandles(d.editMode)}
+          {renderPerimeterHandles(d.editMode, multiZones.length === 2)}
 
           {/* Barra dividida por tramos coloreados según cada VLAN configurada en el Switch (ej. VLAN ENEL verde a la izq. | VLAN ISOTROL naranja a la dcha.) */}
           <div className="flex h-full w-full items-stretch overflow-hidden rounded-2xl">
