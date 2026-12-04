@@ -2,8 +2,10 @@ import type {
   BuiltinIconKey,
   ConnectionMediumType,
   ConnectionValidationState,
+  DashboardWidgetId,
   DeviceRole,
   GroupType,
+  InstallationColumnKey,
   InstallationType,
   InterfaceKind,
   InventoryColumnKey,
@@ -245,8 +247,11 @@ export interface Diagram {
   autoAdjustRouting?: boolean;
   nodeLayouts: Record<string, NodeLayoutEntry>;
   nodeLayoutsNoCabinets?: Record<string, NodeLayoutEntry>;
+  nodeLayoutsSimple?: Record<string, NodeLayoutEntry>;
   busSegments: BusSegmentVisual[];
   edgeLayouts: Record<string, EdgeLayoutEntry>;
+  edgeLayoutsNoCabinets?: Record<string, EdgeLayoutEntry>;
+  edgeLayoutsSimple?: Record<string, EdgeLayoutEntry>;
   auxTableConfig: {
     visible: boolean;
     x: number;
@@ -255,17 +260,11 @@ export interface Diagram {
     height?: number;
     columns: string[];
   };
-  layerFlags: {
-    simpleMode?: boolean;
-    showDeviceNames?: boolean;
-    showDeviceIps?: boolean;
-    showLineLabels?: boolean;
-    showVlans: boolean;
-    showInterfaces: boolean;
-    showSuggestedLinks: boolean;
-    showNatIps: boolean;
-    showUnconnectedDevices?: boolean;
-  };
+  layerFlags: DiagramLayerFlags;
+  layerFlagsNoCabinets?: DiagramLayerFlags;
+  layerFlagsSimple?: DiagramLayerFlags;
+  lockedModes?: Partial<Record<DiagramCabinetViewMode, boolean>>;
+  unconfiguredInLockedModes?: Partial<Record<DiagramCabinetViewMode, string[]>>;
   createdAt: string;
   updatedAt: string;
 }
