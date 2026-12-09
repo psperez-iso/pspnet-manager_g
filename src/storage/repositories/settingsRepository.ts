@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type {
   AppSettings,
   CustomDeviceTypeDefinition,
+  CustomRealisticIconDefinition,
   MigrationHistoryEntry,
   RoleIconMapping,
   SubnetColorRule,
