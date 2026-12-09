@@ -362,6 +362,12 @@ export interface RoleIconMapping {
   [role: string]: BuiltinIconKey | string;
 }
 
+export interface CustomRealisticIconDefinition {
+  key: string;
+  label: string;
+  imageDataUrl: string;
+}
+
 export interface CustomDeviceTypeDefinition {
   key: string;
   label: string;
@@ -382,6 +388,11 @@ export interface AppSettings {
   inventoryColumns?: InventoryColumnKey[];
   roleDefaultIcons?: RoleIconMapping;
   realisticRoleIcons?: RoleIconMapping;
+  realisticCatalogCustomLabels?: Record<string, string>;
+  realisticCatalogCustomImages?: Record<string, string>;
+  customRealisticIcons?: CustomRealisticIconDefinition[];
+  turbineVisibleFilters?: string[];
+  overviewIpColumnsOrder?: string[];
   roleCustomLabels?: Record<string, string>;
   roleTextColors?: Record<string, string>;
   customDeviceTypes?: CustomDeviceTypeDefinition[];

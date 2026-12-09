@@ -1277,6 +1277,8 @@ const TopologyCanvasInner: React.FC<{
         ),
         roleDefaultIcons: roleIcons,
         realisticRoleIcons: appSettings?.realisticRoleIcons,
+        realisticCatalogCustomImages: appSettings?.realisticCatalogCustomImages,
+        customRealisticIcons: appSettings?.customRealisticIcons,
         isSimpleDiagramMode: isSimpleView,
         roleCustomLabels,
         customDeviceTypes,

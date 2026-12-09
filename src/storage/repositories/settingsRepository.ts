@@ -101,6 +101,11 @@ export class SettingsRepository {
     inventoryColumns?: InventoryColumnKey[];
     roleDefaultIcons?: RoleIconMapping;
     realisticRoleIcons?: RoleIconMapping;
+    realisticCatalogCustomLabels?: Record<string, string>;
+    realisticCatalogCustomImages?: Record<string, string>;
+    customRealisticIcons?: CustomRealisticIconDefinition[];
+    turbineVisibleFilters?: string[];
+    overviewIpColumnsOrder?: string[];
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
     customDeviceTypes?: CustomDeviceTypeDefinition[];
@@ -157,6 +162,21 @@ export class SettingsRepository {
                   ...parsed.realisticRoleIcons,
                 },
               }
+            : {}),
+          ...(parsed.realisticCatalogCustomLabels !== undefined
+            ? { realisticCatalogCustomLabels: parsed.realisticCatalogCustomLabels }
+            : {}),
+          ...(parsed.realisticCatalogCustomImages !== undefined
+            ? { realisticCatalogCustomImages: parsed.realisticCatalogCustomImages }
+            : {}),
+          ...(parsed.customRealisticIcons !== undefined
+            ? { customRealisticIcons: parsed.customRealisticIcons }
+            : {}),
+          ...(parsed.turbineVisibleFilters !== undefined
+            ? { turbineVisibleFilters: parsed.turbineVisibleFilters }
+            : {}),
+          ...(parsed.overviewIpColumnsOrder !== undefined
+            ? { overviewIpColumnsOrder: parsed.overviewIpColumnsOrder }
             : {}),
           ...(parsed.roleCustomLabels !== undefined
             ? { roleCustomLabels: parsed.roleCustomLabels }

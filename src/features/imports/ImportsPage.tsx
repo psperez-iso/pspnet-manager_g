@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  ListChecks,
   Network,
   Plus,
   ShieldAlert,
@@ -20,27 +21,28 @@ import {
 } from '../../domain/models/catalogs';
 import { db } from '../../storage/db';
 import { installationRepository } from '../../storage/repositories/installationRepository';
+import { normalizeTurbineUniqueKey } from '../../storage/repositories/windFarmSyncHelper';
 import {
-  buildImportPreview,
-  CANONICAL_IMPORT_FIELD_LABELS,
-  commitImportPreviewToDatabase,
-  downloadSampleExcelTemplate,
-  guessCanonicalFieldFromHeader,
   parseWorkbookBuffer,
-  type CanonicalImportField,
   type ParsedWorkbookSheet,
 } from './excelImportService';
 import {
   applyInstallationsDiffPlan,
   applyNetworkSmartDiffPlan,
+  applyTurbinesSmartDiffPlan,
   buildInstallationsDiffPlan,
   buildNetworkSmartDiffPlan,
+  buildTurbinesSmartDiffPlan,
   detectTemplateKindFromSheet,
   downloadInstallationsTemplateExcel,
   downloadNetworkSmartTemplateExcel,
+  downloadTurbinesSmartTemplateExcel,
+  type DiffChangeEntry,
+  type DuplicateResolutionMode,
   type InstallationTemplateKind,
   type SmartDiffPlan,
 } from './smartTemplatesService';
+import { TurbineChecklistPickerModal } from '../installations/TurbineChecklistPickerModal';
 import { renderIconBySpec } from '../../components/ui/DeviceIconBadge';
 import { generateChallengeCode } from '../../utils/id';
 import { normalizeForSearch } from '../../utils/sanitize';
@@ -51,6 +53,11 @@ type ImportSectionMode =
   | 'installations_template'
   | 'wind_turbines';
 
+type TemplateDownloadTarget =
+  | { family: 'network' }
+  | { family: 'turbines' }
+  | { family: 'installations'; kind: InstallationTemplateKind };
+
 export const ImportsPage: React.FC = () => {
   const { readOnly } = useAppContext();
 
@@ -60,7 +67,8 @@ export const ImportsPage: React.FC = () => {
     []
   );
 
-  // Instalaciones ordenadas alfabéticamente por nombre para todos los desplegables
+  const allTurbines = useLiveQuery(() => db.windTurbines.toArray(), [], []);
+
   const installations = useMemo(
     () =>
       [...rawInstallations].sort((a, b) =>
@@ -69,17 +77,17 @@ export const ImportsPage: React.FC = () => {
     [rawInstallations]
   );
 
-  const savedTemplates = useLiveQuery(
-    () => db.importTemplates.toArray(),
-    [],
-    []
+  const windInstallations = useMemo(
+    () => installations.filter((i) => i.type === 'wind'),
+    [installations]
   );
 
-  // Modal de descarga de Plantilla de Red (Vacía vs Rellena de una instalación existente)
-  const [netDownloadModalOpen, setNetDownloadModalOpen] = useState(false);
-  const [netDownloadSourceInstId, setNetDownloadSourceInstId] =
+  // Modal unificado de descarga para TODAS las plantillas (Vacía o Rellena eligiendo en desplegable)
+  const [downloadModalTarget, setDownloadModalTarget] =
+    useState<TemplateDownloadTarget | null>(null);
+  const [downloadSourceSelection, setDownloadSourceSelection] =
     useState<string>('empty');
-  const [downloadingNet, setDownloadingNet] = useState(false);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
 
   // Configuración de carga
   const [importSection, setImportSection] =
@@ -97,11 +105,8 @@ export const ImportsPage: React.FC = () => {
   const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
   const [sheets, setSheets] = useState<ParsedWorkbookSheet[]>([]);
   const [selectedSheetIdx, setSelectedSheetIdx] = useState<number>(0);
-  const [columnMapping, setColumnMapping] = useState<
-    Record<string, CanonicalImportField>
-  >({});
 
-  // Ventana emergente de diferencias (Altas / Modificaciones / Eliminaciones + Código aleatorio si hay bajas)
+  // Ventana emergente de análisis previo, control de duplicados, reparto multi-tecnólogo y diferencias
   const [diffModalPlan, setDiffModalPlan] = useState<SmartDiffPlan | null>(
     null
   );
@@ -109,47 +114,65 @@ export const ImportsPage: React.FC = () => {
   const [deleteChallengeCode, setDeleteChallengeCode] = useState('');
   const [typedChallengeCode, setTypedChallengeCode] = useState('');
 
+  // Selector de aeros por tecnólogo dentro del análisis de Plantilla de Instalaciones Eólicas
+  const [multiTechChecklistState, setMultiTechChecklistState] = useState<{
+    entryKey: string;
+    techName: string;
+  } | null>(null);
+
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
+  const selectableTargetParks =
+    importSection === 'wind_turbines' && windInstallations.length > 0
+      ? windInstallations
+      : installations;
+
   const effectiveDestinationMode =
-    installations.length === 0 ? 'new' : destinationMode;
-  const effectiveInstId = targetInstId || installations[0]?.id || '';
+    selectableTargetParks.length === 0 ? 'new' : destinationMode;
+  const effectiveInstId =
+    selectableTargetParks.some((i) => i.id === targetInstId)
+      ? targetInstId
+      : selectableTargetParks[0]?.id || '';
   const activeSheet: ParsedWorkbookSheet | undefined = sheets[selectedSheetIdx];
 
-  // Si en modo "Nueva instalación" escribe un nombre que ya existe, la app lo detecta para ofrecer sincronizar sobre esa existente
   const matchedExistingByNewName = useMemo(() => {
     const norm = normalizeForSearch(newInstName);
     if (!norm) return undefined;
     return installations.find((i) => normalizeForSearch(i.name) === norm);
   }, [installations, newInstName]);
 
-  const applyAutoMapping = (
-    sheet: ParsedWorkbookSheet,
-    sec: ImportSectionMode
-  ) => {
-    if (sec === 'installations_template') return;
-    const targetMode =
-      sec === 'wind_turbines' ? 'wind_turbines' : 'network_inventory';
-    const map: Record<string, CanonicalImportField> = {};
-    for (const h of sheet.headers) {
-      map[h] = guessCanonicalFieldFromHeader(h, targetMode);
-    }
-    setColumnMapping(map);
+  const openDownloadTemplateModal = (target: TemplateDownloadTarget) => {
+    setDownloadSourceSelection('empty');
+    setDownloadModalTarget(target);
   };
 
-  const handleDownloadNetworkTemplateConfirm = async () => {
-    setDownloadingNet(true);
+  const handleConfirmTemplateDownload = async () => {
+    if (!downloadModalTarget) return;
+    setDownloadingExcel(true);
     try {
-      await downloadNetworkSmartTemplateExcel(
-        netDownloadSourceInstId === 'empty'
-          ? undefined
-          : netDownloadSourceInstId
-      );
-      setNetDownloadModalOpen(false);
+      if (downloadModalTarget.family === 'network') {
+        await downloadNetworkSmartTemplateExcel(
+          downloadSourceSelection === 'empty'
+            ? undefined
+            : downloadSourceSelection
+        );
+      } else if (downloadModalTarget.family === 'turbines') {
+        await downloadTurbinesSmartTemplateExcel(
+          downloadSourceSelection === 'empty'
+            ? undefined
+            : downloadSourceSelection
+        );
+      } else {
+        await downloadInstallationsTemplateExcel(
+          downloadModalTarget.kind,
+          downloadSourceSelection
+        );
+      }
+      setDownloadModalTarget(null);
     } finally {
-      setDownloadingNet(false);
+      setDownloadingExcel(false);
     }
   };
 
@@ -175,18 +198,25 @@ export const ImportsPage: React.FC = () => {
         firstSheet.headers
       );
 
-      let nextSec: ImportSectionMode = importSection;
       if (detected.family === 'installations') {
-        nextSec = 'installations_template';
         setImportSection('installations_template');
         setInstTemplateKind(detected.kind);
       } else if (detected.family === 'turbines') {
-        nextSec = 'wind_turbines';
         setImportSection('wind_turbines');
+        const cleanFile = normalizeForSearch(
+          file.name.replace(/\.(xlsx|xls|csv)$/i, '').replace(/_/g, ' ')
+        );
+        const foundWind = windInstallations.find(
+          (inst) =>
+            cleanFile.includes(normalizeForSearch(inst.name)) &&
+            normalizeForSearch(inst.name).length >= 3
+        );
+        if (foundWind) {
+          setDestinationMode('existing');
+          setTargetInstId(foundWind.id);
+        }
       } else {
-        nextSec = 'network_template';
         setImportSection('network_template');
-        // Intentar deducir la instalación a partir del nombre del fichero (ej. Plantilla_Red_PE_Saso_Plano_...)
         const cleanFile = normalizeForSearch(
           file.name.replace(/\.(xlsx|xls|csv)$/i, '').replace(/_/g, ' ')
         );
@@ -202,7 +232,7 @@ export const ImportsPage: React.FC = () => {
           setNewInstName(
             file.name
               .replace(/\.(xlsx|xls|csv)$/i, '')
-              .replace(/^Plantilla_Red_/i, '')
+              .replace(/^Plantilla_(Red|Aerogeneradores)_/i, '')
               .replace(/_\d{4}-\d{2}-\d{2}.*$/, '')
               .replace(/_/g, ' ')
               .trim()
@@ -213,7 +243,6 @@ export const ImportsPage: React.FC = () => {
       setLoadedFileName(file.name);
       setSheets(parsedSheets);
       setSelectedSheetIdx(0);
-      applyAutoMapping(firstSheet, nextSec);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -225,7 +254,6 @@ export const ImportsPage: React.FC = () => {
     }
   };
 
-  // Abrir análisis diferencial antes de aplicar Plantilla de Red o Plantilla de Instalaciones
   const handleAnalyzeAndReviewChanges = async () => {
     if (!activeSheet) return;
     setErrorMsg(null);
@@ -236,54 +264,10 @@ export const ImportsPage: React.FC = () => {
           activeSheet.rows,
           instTemplateKind
         );
-        if (
-          plan.added.length === 0 &&
-          plan.modified.length === 0 &&
-          plan.deleted.length === 0
-        ) {
-          setFeedback(
-            'La plantilla coincide al 100 % con las instalaciones actuales: no hay cambios pendientes que aplicar.'
-          );
+        if (plan.entries.length === 0 && plan.deleted.length === 0) {
+          setFeedback('La plantilla no contiene filas de instalaciones para procesar.');
           return;
         }
-        const hasDels = plan.deleted.length > 0;
-        setApplyDeletionsInDiff(hasDels);
-        setDeleteChallengeCode(hasDels ? generateChallengeCode(5) : '');
-        setTypedChallengeCode('');
-        setDiffModalPlan(plan);
-        return;
-      }
-
-      if (importSection === 'network_template') {
-        const resolvedExistingId =
-          effectiveDestinationMode === 'existing'
-            ? effectiveInstId
-            : matchedExistingByNewName?.id;
-
-        if (!resolvedExistingId && !newInstName.trim()) {
-          throw new Error(
-            'Indica el nombre de la nueva instalación que deseas crear para cargar la plantilla.'
-          );
-        }
-
-        const plan = await buildNetworkSmartDiffPlan({
-          rows: activeSheet.rows,
-          targetInstallationId: resolvedExistingId || undefined,
-          newInstallationName: newInstName.trim(),
-        });
-
-        if (
-          plan.added.length === 0 &&
-          plan.modified.length === 0 &&
-          plan.deleted.length === 0
-        ) {
-          setFeedback(
-            `Sin diferencias detectadas en «${plan.targetInstallationName}»: todos los equipos e IPs ya coinciden con la plantilla.`
-          );
-          return;
-        }
-
-        // Por defecto conservar equipos que no vengan en una plantilla parcial salvo que haya acción ELIMINAR o el usuario active sincronización de bajas
         setApplyDeletionsInDiff(false);
         setDeleteChallengeCode(generateChallengeCode(5));
         setTypedChallengeCode('');
@@ -291,50 +275,300 @@ export const ImportsPage: React.FC = () => {
         return;
       }
 
-      // Modo Aerogeneradores clásico
-      setImporting(true);
-      let destinationId = effectiveInstId;
-      if (effectiveDestinationMode === 'new') {
-        if (matchedExistingByNewName) {
-          destinationId = matchedExistingByNewName.id;
-        } else {
-          const created = await installationRepository.create({
-            name: newInstName.trim() || 'Nuevo Parque Eólico',
-            type: 'wind',
-            status: 'in_preparation',
-          });
-          destinationId = created.installation.id;
-        }
+      const resolvedExistingId =
+        effectiveDestinationMode === 'existing'
+          ? effectiveInstId
+          : matchedExistingByNewName?.id;
+
+      if (!resolvedExistingId && !newInstName.trim()) {
+        throw new Error(
+          'Indica el nombre de la nueva instalación que deseas crear para cargar la plantilla.'
+        );
       }
-      const previewRows = buildImportPreview({
+
+      if (importSection === 'wind_turbines') {
+        const plan = await buildTurbinesSmartDiffPlan({
+          rows: activeSheet.rows,
+          targetInstallationId: resolvedExistingId || undefined,
+          newInstallationName: newInstName.trim(),
+        });
+        if (plan.entries.length === 0 && plan.deleted.length === 0) {
+          setFeedback('La plantilla no contiene filas de aerogeneradores para procesar.');
+          return;
+        }
+        setApplyDeletionsInDiff(false);
+        setDeleteChallengeCode(generateChallengeCode(5));
+        setTypedChallengeCode('');
+        setDiffModalPlan(plan);
+        return;
+      }
+
+      const plan = await buildNetworkSmartDiffPlan({
         rows: activeSheet.rows,
-        columnMapping,
-        mode: 'wind_turbines',
+        targetInstallationId: resolvedExistingId || undefined,
+        newInstallationName: newInstName.trim(),
       });
-      const res = await commitImportPreviewToDatabase({
-        installationId: destinationId,
-        mode: 'wind_turbines',
-        previewRows,
-        columnMapping,
-      });
-      setSheets([]);
-      setLoadedFileName(null);
-      setFeedback(
-        `Importados correctamente ${res.createdTurbines} aerogeneradores.`
-      );
+
+      if (plan.entries.length === 0 && plan.deleted.length === 0) {
+        setFeedback(
+          `Sin diferencias detectadas en «${plan.targetInstallationName}»: todos los equipos e IPs ya coinciden con la plantilla.`
+        );
+        return;
+      }
+
+      setApplyDeletionsInDiff(false);
+      setDeleteChallengeCode(generateChallengeCode(5));
+      setTypedChallengeCode('');
+      setDiffModalPlan(plan);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo analizar la plantilla.'
+        err instanceof Error ? err.message : 'No se pudo analizar la plantilla.'
       );
-    } finally {
-      setImporting(false);
     }
   };
 
+  // Corregir en vivo el nombre de una instalación o número de aerogenerador duplicado dentro de la ventana de análisis
+  const handleInlineRenameDuplicateEntry = (
+    entryKey: string,
+    nextIdentifierRaw: string
+  ) => {
+    if (!diffModalPlan) return;
+    const trimmed = nextIdentifierRaw.trim();
+
+    setDiffModalPlan((prev) => {
+      if (!prev) return null;
+      const updatedEntries = prev.entries.map((entry) => {
+        if (entry.key !== entryKey) return entry;
+
+        if (prev.domain === 'installations') {
+          const normNext = normalizeForSearch(trimmed);
+          const collidesDb =
+            Boolean(normNext) &&
+            installations.some((i) => normalizeForSearch(i.name) === normNext);
+          const collidesOtherRow =
+            Boolean(normNext) &&
+            prev.entries.some(
+              (other) =>
+                other.key !== entryKey &&
+                other.duplicateResolution !== 'skip_row' &&
+                normalizeForSearch(String(other.payload.name ?? other.title)) ===
+                  normNext
+            );
+
+          const baseErrors = entry.validationErrors.filter(
+            (e) => !e.includes('Nombre*')
+          );
+          if (trimmed.length < 2) {
+            baseErrors.push(
+              'Falta el campo obligatorio «Nombre*» (mínimo 2 caracteres).'
+            );
+          }
+
+          const stillDup = collidesDb || collidesOtherRow;
+          return {
+            ...entry,
+            title: trimmed,
+            action: 'add' as const,
+            targetEntityId: collidesDb
+              ? installations.find((i) => normalizeForSearch(i.name) === normNext)
+                  ?.id
+              : undefined,
+            duplicateKind: collidesOtherRow
+              ? ('duplicate_in_excel' as const)
+              : collidesDb
+                ? ('existing_in_db' as const)
+                : undefined,
+            duplicateResolution: stillDup
+              ? ('block_until_resolved' as const)
+              : undefined,
+            detail: stillDup
+              ? `«${trimmed}» sigue coincidiendo con un registro existente.`
+              : `Nombre corregido a «${trimmed}» (se creará como nueva instalación sin duplicar).`,
+            validationErrors: baseErrors,
+            payload: {
+              ...entry.payload,
+              name: trimmed,
+            },
+          };
+        }
+
+        if (prev.domain === 'turbines') {
+          const uKey = normalizeTurbineUniqueKey(trimmed);
+          const parkTbs = prev.targetInstallationId
+            ? allTurbines.filter(
+                (t) => t.installationId === prev.targetInstallationId
+              )
+            : [];
+          const matchedDb = parkTbs.find(
+            (t) => normalizeTurbineUniqueKey(t.turbineNumber) === uKey
+          );
+          const collidesOtherRow = prev.entries.some(
+            (other) =>
+              other.key !== entryKey &&
+              other.duplicateResolution !== 'skip_row' &&
+              normalizeTurbineUniqueKey(
+                String(other.payload.turbineNumber ?? other.title)
+              ) === uKey
+          );
+
+          const baseErrors = entry.validationErrors.filter(
+            (e) => !e.includes('Nº Máquina*')
+          );
+          if (!trimmed) baseErrors.push('Falta «Nº Máquina*».');
+
+          const stillDup = Boolean(matchedDb) || collidesOtherRow;
+          return {
+            ...entry,
+            title: trimmed,
+            action: 'add' as const,
+            targetEntityId: matchedDb?.id,
+            duplicateKind: collidesOtherRow
+              ? ('duplicate_in_excel' as const)
+              : matchedDb
+                ? ('existing_in_db' as const)
+                : undefined,
+            duplicateResolution: stillDup
+              ? ('block_until_resolved' as const)
+              : undefined,
+            detail: stillDup
+              ? `«${trimmed}» sigue estando ocupado en el parque o en el Excel.`
+              : `Código corregido a «${trimmed}» (se creará como nuevo aerogenerador único).`,
+            validationErrors: baseErrors,
+            payload: {
+              ...entry.payload,
+              turbineNumber: trimmed,
+            },
+          };
+        }
+
+        return entry;
+      });
+
+      return { ...prev, entries: updatedEntries };
+    });
+  };
+
+  const handleSetDuplicateResolution = (
+    entryKey: string,
+    resolution: DuplicateResolutionMode
+  ) => {
+    setDiffModalPlan((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        entries: prev.entries.map((e) =>
+          e.key === entryKey ? { ...e, duplicateResolution: resolution } : e
+        ),
+      };
+    });
+  };
+
+  const handleSetAllDbDuplicatesResolution = (
+    resolution: 'update_existing' | 'skip_row'
+  ) => {
+    setDiffModalPlan((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        entries: prev.entries.map((e) =>
+          e.duplicateKind === 'existing_in_db'
+            ? { ...e, duplicateResolution: resolution }
+            : e
+        ),
+      };
+    });
+  };
+
+  // Actualizar asignación de aeros por tecnólogo en una fila de Plantilla de Instalaciones Eólicas
+  const handleSaveMultiTechAssignmentInPlan = (
+    entryKey: string,
+    techName: string,
+    selectedCodesStr: string
+  ) => {
+    setDiffModalPlan((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        entries: prev.entries.map((e) => {
+          if (e.key !== entryKey) return e;
+          const curMap =
+            (e.payload.turbineTechAssignments as Record<string, string>) ?? {};
+          return {
+            ...e,
+            payload: {
+              ...e.payload,
+              turbineTechAssignments: {
+                ...curMap,
+                [techName]: selectedCodesStr,
+              },
+            },
+          };
+        }),
+      };
+    });
+  };
+
+  const planSummaryStats = useMemo(() => {
+    if (!diffModalPlan) {
+      return {
+        addCount: 0,
+        modCount: 0,
+        skipCount: 0,
+        unresolvedDuplicates: 0,
+        unresolvedErrors: 0,
+        dbDuplicatesCount: 0,
+      };
+    }
+    let addCount = 0;
+    let modCount = 0;
+    let skipCount = 0;
+    let unresolvedDuplicates = 0;
+    let unresolvedErrors = 0;
+    let dbDuplicatesCount = 0;
+
+    for (const e of diffModalPlan.entries) {
+      if (e.duplicateKind === 'existing_in_db') dbDuplicatesCount += 1;
+      if (e.duplicateResolution === 'skip_row') {
+        skipCount += 1;
+        continue;
+      }
+      if (e.duplicateResolution === 'block_until_resolved') {
+        unresolvedDuplicates += 1;
+      }
+      if (e.validationErrors.length > 0) {
+        unresolvedErrors += 1;
+      }
+      if (
+        e.duplicateKind === 'existing_in_db' &&
+        e.duplicateResolution === 'update_existing'
+      ) {
+        modCount += 1;
+      } else if (!e.duplicateKind && e.action === 'modify') {
+        modCount += 1;
+      } else if (!e.duplicateKind && e.action === 'add') {
+        addCount += 1;
+      }
+    }
+
+    return {
+      addCount,
+      modCount,
+      skipCount,
+      unresolvedDuplicates,
+      unresolvedErrors,
+      dbDuplicatesCount,
+    };
+  }, [diffModalPlan]);
+
   const handleConfirmApplyDiffPlan = async () => {
     if (!diffModalPlan) return;
+    if (
+      planSummaryStats.unresolvedDuplicates > 0 ||
+      planSummaryStats.unresolvedErrors > 0
+    ) {
+      return;
+    }
+
     const mustVerifyDeleteCode =
       applyDeletionsInDiff && diffModalPlan.deleted.length > 0;
     if (
@@ -353,7 +587,17 @@ export const ImportsPage: React.FC = () => {
           applyDeletionsInDiff
         );
         setFeedback(
-          `Plantilla de Instalaciones aplicada: +${res.created} creadas (En preparación), ~${res.updated} actualizadas, -${res.deleted} eliminadas.`
+          `Plantilla de Instalaciones aplicada: +${res.created} creadas con todos sus elementos, ~${res.updated} actualizadas, -${res.deleted} eliminadas${res.skipped > 0 ? ` (${res.skipped} omitidas)` : ''}.`
+        );
+      } else if (diffModalPlan.domain === 'turbines') {
+        const res = await applyTurbinesSmartDiffPlan({
+          plan: diffModalPlan,
+          applyDeletions: applyDeletionsInDiff,
+        });
+        setTargetInstId(res.installationId);
+        setDestinationMode('existing');
+        setFeedback(
+          `Plantilla de Aerogeneradores aplicada en «${diffModalPlan.targetInstallationName}»: +${res.added} nuevos, ~${res.modified} actualizados, -${res.deleted} eliminados${res.skipped > 0 ? ` (${res.skipped} omitidos)` : ''}.`
         );
       } else {
         const res = await applyNetworkSmartDiffPlan({
@@ -379,14 +623,22 @@ export const ImportsPage: React.FC = () => {
     }
   };
 
-  const turbinePreviewRows =
-    activeSheet && importSection === 'wind_turbines'
-      ? buildImportPreview({
-          rows: activeSheet.rows,
-          columnMapping,
-          mode: 'wind_turbines',
-        })
-      : [];
+  // Datos activos si el usuario abrió el selector de aeros por tecnólogo en el análisis
+  const activeMultiTechEntry: DiffChangeEntry | undefined =
+    multiTechChecklistState && diffModalPlan
+      ? diffModalPlan.entries.find(
+          (e) => e.key === multiTechChecklistState.entryKey
+        )
+      : undefined;
+
+  const downloadDropdownInstallations = useMemo(() => {
+    if (!downloadModalTarget) return [];
+    if (downloadModalTarget.family === 'turbines') return windInstallations;
+    if (downloadModalTarget.family === 'installations') {
+      return installations.filter((i) => i.type === downloadModalTarget.kind);
+    }
+    return installations;
+  }, [downloadModalTarget, installations, windInstallations]);
 
   return (
     <div className="space-y-6">
@@ -396,53 +648,22 @@ export const ImportsPage: React.FC = () => {
             Importaciones y Plantillas Inteligentes Excel
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Descarga plantillas con desplegables y manual integrado, o vuelve a cargarlas para crear, modificar o eliminar con auditoría previa de diferencias.
+            Todas las plantillas permiten descargarse vacías o rellenas con los datos actuales de la app, e incluyen control previo anti-duplicados, validación de campos y sincronización diferencial.
           </p>
         </div>
 
-        {/* Tarjetas rápidas de descarga de todas las plantillas oficiales */}
+        {/* 5 Tarjetas de descarga: TODAS abren el selector para elegir Vacía o Rellena */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           <button
             type="button"
-            onClick={() => {
-              setNetDownloadSourceInstId('empty');
-              setNetDownloadModalOpen(true);
-            }}
+            onClick={() => openDownloadTemplateModal({ family: 'network' })}
             className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left text-xs font-bold text-emerald-900 transition hover:bg-emerald-500/20 dark:text-emerald-200"
           >
             <Download className="h-4 w-4 shrink-0 text-emerald-500" />
             <div>
               <span className="block">Plantilla de Red</span>
               <span className="block text-[10px] font-normal opacity-80">
-                Vacía o rellena de un parque
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void downloadInstallationsTemplateExcel('wind')}
-            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-emerald-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
-          >
-            <Wind className="h-4 w-4 shrink-0 text-emerald-500" />
-            <div>
-              <span className="block">Instalaciones Eólica</span>
-              <span className="block text-[10px] font-normal text-slate-500">
-                MW, Aeros, Tecnólogo, Fauna
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void downloadInstallationsTemplateExcel('pv')}
-            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-amber-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
-          >
-            <Sun className="h-4 w-4 shrink-0 text-amber-500" />
-            <div>
-              <span className="block">Instalaciones Solar FV</span>
-              <span className="block text-[10px] font-normal text-slate-500">
-                MW, Nº CTs y Nº Trackers
+                Vacía o rellena por parque
               </span>
             </div>
           </button>
@@ -450,7 +671,48 @@ export const ImportsPage: React.FC = () => {
           <button
             type="button"
             onClick={() =>
-              void downloadInstallationsTemplateExcel('substation')
+              openDownloadTemplateModal({
+                family: 'installations',
+                kind: 'wind',
+              })
+            }
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-emerald-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+          >
+            <Wind className="h-4 w-4 shrink-0 text-emerald-500" />
+            <div>
+              <span className="block">Instalaciones Eólica</span>
+              <span className="block text-[10px] font-normal text-slate-500">
+                Vacía o rellena (MW, Aeros…)
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              openDownloadTemplateModal({
+                family: 'installations',
+                kind: 'pv',
+              })
+            }
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-amber-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+          >
+            <Sun className="h-4 w-4 shrink-0 text-amber-500" />
+            <div>
+              <span className="block">Instalaciones Solar FV</span>
+              <span className="block text-[10px] font-normal text-slate-500">
+                Vacía o rellena (CTs, Trackers)
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              openDownloadTemplateModal({
+                family: 'installations',
+                kind: 'substation',
+              })
             }
             className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-purple-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
           >
@@ -460,21 +722,21 @@ export const ImportsPage: React.FC = () => {
             <div>
               <span className="block">Instalaciones SET</span>
               <span className="block text-[10px] font-normal text-slate-500">
-                Subestaciones (Cabecera SI/NO)
+                Vacía o rellena (Cabecera SI/NO)
               </span>
             </div>
           </button>
 
           <button
             type="button"
-            onClick={() => downloadSampleExcelTemplate('wind_turbines')}
+            onClick={() => openDownloadTemplateModal({ family: 'turbines' })}
             className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
           >
             <Download className="h-4 w-4 shrink-0 text-sky-500" />
             <div>
               <span className="block">Plantilla Aeros</span>
               <span className="block text-[10px] font-normal text-slate-500">
-                Detalle PLC, SW y Alarmas
+                Vacía o rellena por parque
               </span>
             </div>
           </button>
@@ -522,11 +784,9 @@ export const ImportsPage: React.FC = () => {
             </label>
             <select
               value={importSection}
-              onChange={(e) => {
-                const next = e.target.value as ImportSectionMode;
-                setImportSection(next);
-                if (activeSheet) applyAutoMapping(activeSheet, next);
-              }}
+              onChange={(e) =>
+                setImportSection(e.target.value as ImportSectionMode)
+              }
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               <option value="network_template">
@@ -536,7 +796,7 @@ export const ImportsPage: React.FC = () => {
                 Plantilla de Instalaciones (Eólica, Fotovoltaica o SET)
               </option>
               <option value="wind_turbines">
-                Plantilla de Aerogeneradores individuales
+                Plantilla de Aerogeneradores (PLC, SW, Alarmas, Fauna)
               </option>
             </select>
           </div>
@@ -566,7 +826,7 @@ export const ImportsPage: React.FC = () => {
                 <label className="block font-bold text-slate-700 dark:text-slate-300">
                   2. Instalación destino *
                 </label>
-                {installations.length > 0 && (
+                {selectableTargetParks.length > 0 && (
                   <button
                     type="button"
                     onClick={() =>
@@ -589,7 +849,7 @@ export const ImportsPage: React.FC = () => {
                   onChange={(e) => setTargetInstId(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  {installations.map((inst) => (
+                  {selectableTargetParks.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.name}
                     </option>
@@ -606,7 +866,10 @@ export const ImportsPage: React.FC = () => {
                       className="col-span-2 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     />
                     <select
-                      value={newInstType}
+                      value={
+                        importSection === 'wind_turbines' ? 'wind' : newInstType
+                      }
+                      disabled={importSection === 'wind_turbines'}
                       onChange={(e) =>
                         setNewInstType(e.target.value as InstallationType)
                       }
@@ -621,7 +884,7 @@ export const ImportsPage: React.FC = () => {
                   </div>
                   {matchedExistingByNewName && (
                     <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
-                      «{matchedExistingByNewName.name}» ya existe: al continuar se analizarán las diferencias sobre esa instalación.
+                      «{matchedExistingByNewName.name}» ya existe: al continuar se analizarán las diferencias y duplicados sobre esa instalación.
                     </p>
                   )}
                 </div>
@@ -663,42 +926,13 @@ export const ImportsPage: React.FC = () => {
                 {activeSheet.rows.length} fila(s) detectadas en «{activeSheet.sheetName}»
               </span>
             </div>
-
-            {importSection === 'wind_turbines' && savedTemplates.length > 0 && (
-              <select
-                defaultValue=""
-                onChange={(e) => {
-                  const tpl = savedTemplates.find(
-                    (t) => t.id === e.target.value
-                  );
-                  if (tpl) {
-                    const nextMap: Record<string, CanonicalImportField> = {};
-                    for (const h of activeSheet.headers) {
-                      nextMap[h] =
-                        (tpl.columnMappings[h] as CanonicalImportField) ??
-                        guessCanonicalFieldFromHeader(h, 'wind_turbines');
-                    }
-                    setColumnMapping(nextMap);
-                  }
-                }}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="">Aplicar plantilla guardada…</option>
-                {savedTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            )}
           </div>
 
-          {/* Vista previa rápida de las filas del Excel */}
           <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
                 <tr>
-                  {activeSheet.headers.slice(0, 10).map((h) => (
+                  {activeSheet.headers.slice(0, 11).map((h) => (
                     <th key={h} className="px-3 py-2 whitespace-nowrap">
                       {h}
                     </th>
@@ -708,7 +942,7 @@ export const ImportsPage: React.FC = () => {
               <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
                 {activeSheet.rows.slice(0, 50).map((row, rIdx) => (
                   <tr key={rIdx}>
-                    {activeSheet.headers.slice(0, 10).map((h) => (
+                    {activeSheet.headers.slice(0, 11).map((h) => (
                       <td
                         key={h}
                         className="px-3 py-1.5 whitespace-nowrap text-slate-700 dark:text-slate-300"
@@ -721,41 +955,6 @@ export const ImportsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-
-          {importSection === 'wind_turbines' && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {activeSheet.headers.map((h) => (
-                <div
-                  key={h}
-                  className="rounded-xl border border-slate-200 p-2 text-xs dark:border-slate-800"
-                >
-                  <span className="block truncate font-mono font-bold">
-                    {h}
-                  </span>
-                  <select
-                    value={columnMapping[h] ?? 'ignore'}
-                    onChange={(e) =>
-                      setColumnMapping((prev) => ({
-                        ...prev,
-                        [h]: e.target.value as CanonicalImportField,
-                      }))
-                    }
-                    className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  >
-                    {(
-                      Object.keys(
-                        CANONICAL_IMPORT_FIELD_LABELS
-                      ) as CanonicalImportField[]
-                    ).map((fk) => (
-                      <option key={fk} value={fk}>
-                        {CANONICAL_IMPORT_FIELD_LABELS[fk]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </div>
-          )}
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
             <button
@@ -770,28 +969,19 @@ export const ImportsPage: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={
-                readOnly ||
-                importing ||
-                (importSection === 'wind_turbines' &&
-                  turbinePreviewRows.length === 0)
-              }
+              disabled={readOnly || importing}
               onClick={() => void handleAnalyzeAndReviewChanges()}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
               <Network className="h-4 w-4" />
-              <span>
-                {importSection === 'wind_turbines'
-                  ? `Importar ${turbinePreviewRows.length} aerogenerador(es)`
-                  : 'Analizar diferencias y revisar cambios…'}
-              </span>
+              <span>Analizar Excel (validar campos y duplicados)…</span>
             </button>
           </div>
         </section>
       )}
 
-      {/* VENTANA EMERGENTE 1: DESCARGAR PLANTILLA DE RED (VACÍA O RELLENA DE UNA INSTALACIÓN) */}
-      {netDownloadModalOpen && (
+      {/* VENTANA EMERGENTE UNIFICADA DE DESCARGA (VACÍA O RELLENA DE DESPLEGABLE) */}
+      {downloadModalTarget && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
           role="dialog"
@@ -800,11 +990,19 @@ export const ImportsPage: React.FC = () => {
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Descargar Plantilla de Red (.xlsx)
+                {downloadModalTarget.family === 'network'
+                  ? 'Descargar Plantilla de Red (.xlsx)'
+                  : downloadModalTarget.family === 'turbines'
+                    ? 'Descargar Plantilla de Aerogeneradores (.xlsx)'
+                    : downloadModalTarget.kind === 'wind'
+                      ? 'Descargar Plantilla Instalaciones Eólicas (.xlsx)'
+                      : downloadModalTarget.kind === 'pv'
+                        ? 'Descargar Plantilla Instalaciones Solar FV (.xlsx)'
+                        : 'Descargar Plantilla Instalaciones SET (.xlsx)'}
               </h3>
               <button
                 type="button"
-                onClick={() => setNetDownloadModalOpen(false)}
+                onClick={() => setDownloadModalTarget(null)}
                 className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
@@ -813,7 +1011,7 @@ export const ImportsPage: React.FC = () => {
 
             <div className="mt-4 space-y-3 text-xs">
               <p className="text-slate-600 dark:text-slate-300">
-                Elige si deseas descargar la plantilla vacía o ya rellena con los equipos e IPs actuales de una instalación de la aplicación:
+                Selecciona si deseas descargar la plantilla <strong>vacía</strong> o <strong>rellena</strong> con los datos actuales registrados en la aplicación:
               </p>
 
               <div>
@@ -821,16 +1019,21 @@ export const ImportsPage: React.FC = () => {
                   Contenido de la plantilla
                 </label>
                 <select
-                  value={netDownloadSourceInstId}
-                  onChange={(e) => setNetDownloadSourceInstId(e.target.value)}
+                  value={downloadSourceSelection}
+                  onChange={(e) => setDownloadSourceSelection(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  <option value="empty">
-                    — Plantilla de Red vacía (para nuevo parque) —
-                  </option>
-                  {installations.map((inst) => (
+                  <option value="empty">— Plantilla vacía —</option>
+                  {downloadModalTarget.family === 'installations' &&
+                    downloadDropdownInstallations.length > 0 && (
+                      <option value="all">
+                        ★ Todas las instalaciones registradas de este tipo (
+                        {downloadDropdownInstallations.length})
+                      </option>
+                    )}
+                  {downloadDropdownInstallations.map((inst) => (
                     <option key={inst.id} value={inst.id}>
-                      {inst.name} ({INSTALLATION_TYPE_LABELS[inst.type]})
+                      Rellena: {inst.name}
                     </option>
                   ))}
                 </select>
@@ -840,20 +1043,20 @@ export const ImportsPage: React.FC = () => {
             <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setNetDownloadModalOpen(false)}
+                onClick={() => setDownloadModalTarget(null)}
                 className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={downloadingNet}
-                onClick={() => void handleDownloadNetworkTemplateConfirm()}
+                disabled={downloadingExcel}
+                onClick={() => void handleConfirmTemplateDownload()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>
-                  {downloadingNet ? 'Generando Excel…' : 'Descargar .xlsx'}
+                  {downloadingExcel ? 'Generando Excel…' : 'Descargar .xlsx'}
                 </span>
               </button>
             </div>
@@ -861,28 +1064,24 @@ export const ImportsPage: React.FC = () => {
         </div>
       )}
 
-      {/* VENTANA EMERGENTE 2: REVISIÓN DIFERENCIAL (ALTAS, MODIFICACIONES Y ELIMINACIONES CON CÓDIGO RANDOM) */}
+      {/* VENTANA EMERGENTE DE ANÁLISIS PREVIO, ANTI-DUPLICADOS CON CORRECCIÓN EN VIVO, MULTI-TECNÓLOGO Y DIFERENCIAS */}
       {diffModalPlan && (
         <div
           className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Confirmar Cambios Detectados en la Plantilla
+                  Análisis Previo de Validación, Duplicados y Cambios del Excel
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Destino:{' '}
                   <strong className="text-slate-800 dark:text-slate-200">
                     {diffModalPlan.targetInstallationName}
-                  </strong>{' '}
-                  {diffModalPlan.domain === 'network' &&
-                    (!diffModalPlan.targetInstallationExists
-                      ? '(Se creará nueva en estado «En preparación»)'
-                      : '(Instalación ya existente en la app)')}
+                  </strong>
                 </p>
               </div>
               <button
@@ -896,26 +1095,35 @@ export const ImportsPage: React.FC = () => {
 
             <div className="mt-4 space-y-4 text-xs">
               {/* Resumen numérico */}
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
                   <span className="block text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                    Añadidos nuevos
+                    Nuevos válidos
                   </span>
                   <span className="text-xl font-extrabold text-emerald-800 dark:text-emerald-200">
-                    +{diffModalPlan.added.length}
+                    +{planSummaryStats.addCount}
                   </span>
                 </div>
                 <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
                   <span className="block text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                    Modificados
+                    Modificaciones
                   </span>
                   <span className="text-xl font-extrabold text-sky-800 dark:text-sky-200">
-                    ~{diffModalPlan.modified.length}
+                    ~{planSummaryStats.modCount}
+                  </span>
+                </div>
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                  <span className="block text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    Duplicados / Errores pendientes
+                  </span>
+                  <span className="text-xl font-extrabold text-amber-900 dark:text-amber-200">
+                    {planSummaryStats.unresolvedDuplicates +
+                      planSummaryStats.unresolvedErrors}
                   </span>
                 </div>
                 <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3">
                   <span className="block text-[11px] font-semibold text-red-700 dark:text-red-300">
-                    Eliminaciones detectadas
+                    Bajas detectadas
                   </span>
                   <span className="text-xl font-extrabold text-red-800 dark:text-red-200">
                     -{diffModalPlan.deleted.length}
@@ -923,11 +1131,45 @@ export const ImportsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Opción cuando la instalación ya existe y faltan elementos en el Excel */}
+              {/* Atajo rápido cuando se carga una plantilla rellena con registros ya existentes en la app */}
+              {planSummaryStats.dbDuplicatesCount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 p-3">
+                  <div className="space-y-0.5">
+                    <span className="block font-bold text-amber-900 dark:text-amber-200">
+                      Se han detectado {planSummaryStats.dbDuplicatesCount} registro(s) que ya existen en la aplicación.
+                    </span>
+                    <span className="block text-[11px] text-amber-800 dark:text-amber-300">
+                      Para evitar duplicados, puedes corregir su nombre/código abajo, omitirlos o autorizar actualizar los existentes (si cargaste una plantilla rellena editada):
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSetAllDbDuplicatesResolution('update_existing')
+                      }
+                      className="rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-sky-500"
+                    >
+                      Actualizar existentes (~)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSetAllDbDuplicatesResolution('skip_row')
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      Omitir todos los duplicados
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Control de bajas cuando faltan elementos respecto a la base actual */}
               {diffModalPlan.deleted.length > 0 && (
-                <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5">
-                  <span className="block font-bold text-amber-900 dark:text-amber-200">
-                    ¿Cómo deseas tratar los {diffModalPlan.deleted.length} elemento(s) ausentes o marcados para baja?
+                <div className="space-y-2 rounded-xl border border-red-500/35 bg-red-500/[0.06] p-3.5">
+                  <span className="block font-bold text-slate-900 dark:text-white">
+                    Hay {diffModalPlan.deleted.length} elemento(s) registrados en la app que no aparecen en esta plantilla (o marcados con ELIMINAR):
                   </span>
                   <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-4">
                     <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
@@ -936,9 +1178,7 @@ export const ImportsPage: React.FC = () => {
                         checked={!applyDeletionsInDiff}
                         onChange={() => setApplyDeletionsInDiff(false)}
                       />
-                      <span>
-                        Sólo añadir y actualizar (conservar elementos existentes)
-                      </span>
+                      <span>Conservar elementos existentes (no eliminar)</span>
                     </label>
                     <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-red-700 dark:text-red-300">
                       <input
@@ -952,52 +1192,199 @@ export const ImportsPage: React.FC = () => {
                         }}
                       />
                       <span>
-                        Eliminar también esos {diffModalPlan.deleted.length} elemento(s)
+                        Eliminar esos {diffModalPlan.deleted.length} elemento(s)
                       </span>
                     </label>
                   </div>
                 </div>
               )}
 
-              {/* Detalle línea a línea */}
-              <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                {diffModalPlan.added.map((it) => (
-                  <div
-                    key={it.key}
-                    className="flex items-start justify-between gap-2 rounded-lg bg-emerald-500/[0.07] px-2.5 py-1.5"
-                  >
-                    <div>
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300">
-                        <Plus className="h-3 w-3" /> {it.title}
-                      </span>
-                      <span className="block text-[11px] text-slate-600 dark:text-slate-300">
-                        {it.detail}
-                      </span>
-                    </div>
-                    <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">
-                      NUEVO
-                    </span>
-                  </div>
-                ))}
+              {/* Listado detallado fila por fila con validación, subsanación en vivo de duplicados y reparto multi-tecnólogo */}
+              <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+                {diffModalPlan.entries.map((it) => {
+                  const isSkipped = it.duplicateResolution === 'skip_row';
+                  const isBlockedDup =
+                    it.duplicateResolution === 'block_until_resolved';
+                  const isApprovedUpdate =
+                    it.duplicateKind === 'existing_in_db' &&
+                    it.duplicateResolution === 'update_existing';
+                  const windTechs =
+                    diffModalPlan.domain === 'installations' &&
+                    diffModalPlan.installationKind === 'wind'
+                      ? ((it.payload.turbineTechnologists as string[]) ?? [])
+                      : [];
+                  const windTurbineCount =
+                    Number(it.payload.turbineCount) || 0;
+                  const techAssignMap =
+                    (it.payload.turbineTechAssignments as Record<
+                      string,
+                      string
+                    >) ?? {};
 
-                {diffModalPlan.modified.map((it) => (
-                  <div
-                    key={it.key}
-                    className="flex items-start justify-between gap-2 rounded-lg bg-sky-500/[0.07] px-2.5 py-1.5"
-                  >
-                    <div>
-                      <span className="font-bold text-sky-700 dark:text-sky-300">
-                        ~ {it.title}
-                      </span>
-                      <span className="block text-[11px] text-slate-600 dark:text-slate-300">
-                        {it.detail}
-                      </span>
+                  return (
+                    <div
+                      key={it.key}
+                      className={`space-y-2 rounded-xl border p-3 ${
+                        isSkipped
+                          ? 'border-slate-200 bg-slate-100/70 opacity-60 dark:border-slate-800 dark:bg-slate-900/50'
+                          : isBlockedDup || it.validationErrors.length > 0
+                            ? 'border-amber-500/60 bg-amber-500/10'
+                            : isApprovedUpdate || it.action === 'modify'
+                              ? 'border-sky-500/40 bg-sky-500/[0.07]'
+                              : 'border-emerald-500/40 bg-emerald-500/[0.07]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[10px] text-slate-400">
+                              Fila {it.rowIndex}
+                            </span>
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {it.title}
+                            </span>
+                            {isSkipped ? (
+                              <span className="rounded bg-slate-500/20 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                                OMITIDO
+                              </span>
+                            ) : isBlockedDup ? (
+                              <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:text-red-300">
+                                DUPLICADO BLOQUEADO
+                              </span>
+                            ) : isApprovedUpdate || it.action === 'modify' ? (
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-200">
+                                MODIFICACIÓN (~)
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">
+                                <Plus className="h-2.5 w-2.5" /> NUEVO
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                            {it.detail}
+                          </p>
+                        </div>
+
+                        {/* Controles para subsanar o rechazar duplicados en Instalaciones y Aerogeneradores */}
+                        {(it.duplicateKind || isBlockedDup) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(diffModalPlan.domain === 'installations' ||
+                              diffModalPlan.domain === 'turbines') && (
+                              <input
+                                type="text"
+                                value={it.title}
+                                onChange={(e) =>
+                                  handleInlineRenameDuplicateEntry(
+                                    it.key,
+                                    e.target.value
+                                  )
+                                }
+                                title="Edita aquí el nombre o código para deshacer el duplicado"
+                                placeholder="Corregir nombre/código…"
+                                className="w-40 rounded-lg border border-amber-500 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-900 dark:bg-slate-950 dark:text-white"
+                              />
+                            )}
+
+                            {it.duplicateKind === 'existing_in_db' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSetDuplicateResolution(
+                                    it.key,
+                                    'update_existing'
+                                  )
+                                }
+                                className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                                  isApprovedUpdate
+                                    ? 'bg-sky-600 text-white'
+                                    : 'border border-sky-500/50 bg-sky-500/10 text-sky-800 dark:text-sky-300'
+                                }`}
+                              >
+                                Actualizar existente
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetDuplicateResolution(
+                                  it.key,
+                                  isSkipped
+                                    ? 'block_until_resolved'
+                                    : 'skip_row'
+                                )
+                              }
+                              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            >
+                              {isSkipped ? 'Reactivar fila' : 'Omitir fila'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Errores de validación de campos del Excel */}
+                      {it.validationErrors.length > 0 && !isSkipped && (
+                        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:text-red-300">
+                          {it.validationErrors.map((err, eIdx) => (
+                            <div key={eIdx}>• {err}</div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSetDuplicateResolution(it.key, 'skip_row')
+                            }
+                            className="mt-1 underline"
+                          >
+                            Descartar esta fila con error
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Si es Parque Eólico con VARIOS TECNÓLOGOS, permitir asignar qué aeros pertenecen a cada tecnólogo aquí mismo */}
+                      {!isSkipped &&
+                        windTechs.length > 1 &&
+                        windTurbineCount > 0 && (
+                          <div className="space-y-1.5 rounded-xl border border-emerald-500/35 bg-white/90 p-2.5 dark:bg-slate-950/75">
+                            <span className="block text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                              Varios tecnólogos detectados ({windTechs.join(', ')}) — Selecciona qué aeros pertenecen a cada uno:
+                            </span>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {windTechs.map((tName) => (
+                                <div
+                                  key={tName}
+                                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900"
+                                >
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                                      {tName}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setMultiTechChecklistState({
+                                          entryKey: it.key,
+                                          techName: tName,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-slate-950 hover:bg-emerald-400"
+                                    >
+                                      <ListChecks className="h-3 w-3" />
+                                      <span>Asignar aeros…</span>
+                                    </button>
+                                  </div>
+                                  <p className="mt-1 font-mono text-[10px] text-slate-600 dark:text-slate-400">
+                                    {techAssignMap[tName] ||
+                                      'Sin aeros asignados aún'}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                     </div>
-                    <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-200">
-                      MODIFICADO
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {diffModalPlan.deleted.map((it) => (
                   <div
@@ -1023,7 +1410,7 @@ export const ImportsPage: React.FC = () => {
                 ))}
               </div>
 
-              {/* Código aleatorio obligatorio cuando se van a ejecutar eliminaciones */}
+              {/* Código aleatorio obligatorio cuando se autorizan eliminaciones */}
               {applyDeletionsInDiff && diffModalPlan.deleted.length > 0 && (
                 <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3.5">
                   <div className="flex items-center gap-2 font-bold text-red-700 dark:text-red-300">
@@ -1048,31 +1435,87 @@ export const ImportsPage: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setDiffModalPlan(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                onClick={() => {
+                  setDiffModalPlan(null);
+                  setSheets([]);
+                  setLoadedFileName(null);
+                }}
+                className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-500/20 dark:text-red-300"
               >
-                Cancelar
+                Rechazar carga
               </button>
-              <button
-                type="button"
-                disabled={
-                  importing ||
-                  (applyDeletionsInDiff &&
-                    diffModalPlan.deleted.length > 0 &&
-                    typedChallengeCode.trim().toUpperCase() !==
-                      deleteChallengeCode)
-                }
-                onClick={() => void handleConfirmApplyDiffPlan()}
-                className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
-              >
-                {importing ? 'Aplicando cambios…' : 'Aceptar y Aplicar Cambios'}
-              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDiffModalPlan(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Volver a vista previa
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    importing ||
+                    planSummaryStats.unresolvedDuplicates > 0 ||
+                    planSummaryStats.unresolvedErrors > 0 ||
+                    (applyDeletionsInDiff &&
+                      diffModalPlan.deleted.length > 0 &&
+                      typedChallengeCode.trim().toUpperCase() !==
+                        deleteChallengeCode)
+                  }
+                  onClick={() => void handleConfirmApplyDiffPlan()}
+                  className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                >
+                  {importing
+                    ? 'Aplicando cambios…'
+                    : planSummaryStats.unresolvedDuplicates > 0
+                      ? `Resuelve ${planSummaryStats.unresolvedDuplicates} duplicado(s) primero`
+                      : 'Aceptar y Aplicar Cambios'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal de checks para repartir aerogeneradores entre varios tecnólogos durante el análisis del Excel eólico */}
+      {multiTechChecklistState && activeMultiTechEntry && (
+        <TurbineChecklistPickerModal
+          open
+          title={`Asignar aerogeneradores al tecnólogo «${multiTechChecklistState.techName}» (${activeMultiTechEntry.title})`}
+          subtitle="Los aerogeneradores ya asignados a otro tecnólogo de este mismo parque aparecen bloqueados con candado."
+          totalTurbineCount={Number(activeMultiTechEntry.payload.turbineCount) || 25}
+          existingTurbineCodes={[]}
+          selectedListString={
+            ((activeMultiTechEntry.payload.turbineTechAssignments as Record<
+              string,
+              string
+            >) ?? {})[multiTechChecklistState.techName] ?? ''
+          }
+          lockedListString={Object.entries(
+            (activeMultiTechEntry.payload.turbineTechAssignments as Record<
+              string,
+              string
+            >) ?? {}
+          )
+            .filter(([k]) => k !== multiTechChecklistState.techName)
+            .map(([, v]) => v)
+            .filter(Boolean)
+            .join(', ')}
+          lockedReasonLabel="otro tecnólogo"
+          onAccept={(nextStr) => {
+            handleSaveMultiTechAssignmentInPlan(
+              multiTechChecklistState.entryKey,
+              multiTechChecklistState.techName,
+              nextStr
+            );
+          }}
+          onClose={() => setMultiTechChecklistState(null)}
+        />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppSettings, CustomDeviceTypeDefinition, RoleIconMapping, ThemeMode } from '../domain/models/entities';
+import type { AppSettings, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, ThemeMode } from '../domain/models/entities';
 import type {
   DashboardWidgetId,
   InstallationColumnKey,
@@ -25,6 +25,11 @@ interface AppContextValue {
     inventoryColumns?: InventoryColumnKey[];
     roleDefaultIcons?: RoleIconMapping;
     realisticRoleIcons?: RoleIconMapping;
+    realisticCatalogCustomLabels?: Record<string, string>;
+    realisticCatalogCustomImages?: Record<string, string>;
+    customRealisticIcons?: CustomRealisticIconDefinition[];
+    turbineVisibleFilters?: string[];
+    overviewIpColumnsOrder?: string[];
     roleCustomLabels?: Record<string, string>;
     roleTextColors?: Record<string, string>;
     customDeviceTypes?: CustomDeviceTypeDefinition[];
@@ -120,6 +125,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       inventoryColumns?: InventoryColumnKey[];
       roleDefaultIcons?: RoleIconMapping;
       realisticRoleIcons?: RoleIconMapping;
+      realisticCatalogCustomLabels?: Record<string, string>;
+      realisticCatalogCustomImages?: Record<string, string>;
+      customRealisticIcons?: CustomRealisticIconDefinition[];
+      turbineVisibleFilters?: string[];
+      overviewIpColumnsOrder?: string[];
+    realisticCatalogCustomLabels?: Record<string, string>;
+    realisticCatalogCustomImages?: Record<string, string>;
+    customRealisticIcons?: CustomRealisticIconDefinition[];
+    turbineVisibleFilters?: string[];
+    overviewIpColumnsOrder?: string[];
       roleCustomLabels?: Record<string, string>;
       roleTextColors?: Record<string, string>;
       customDeviceTypes?: CustomDeviceTypeDefinition[];

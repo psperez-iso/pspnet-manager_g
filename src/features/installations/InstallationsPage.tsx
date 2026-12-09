@@ -857,23 +857,16 @@ export const InstallationsPage: React.FC = () => {
         return (
           <div className="space-y-0.5 text-xs text-slate-700 dark:text-slate-300">
             {inst.type === 'substation' ? (
-              <>
-                {inst.isHeaderSubstation && (
-                  <span className="block font-semibold text-purple-600 dark:text-purple-400">
-                    SET de cabecera
-                  </span>
-                )}
-                {item.evacuatingParkNames.length > 0 ? (
-                  <span className="block text-[11px]">
-                    Evacúan aquí:{' '}
-                    <strong>{item.evacuatingParkNames.join(', ')}</strong>
-                  </span>
-                ) : (
-                  !inst.isHeaderSubstation && (
-                    <span className="text-slate-400">Sin parques asociados</span>
-                  )
-                )}
-              </>
+              item.evacuatingParkNames.length > 0 ? (
+                <span className="block text-[11px]">
+                  Evacúan aquí:{' '}
+                  <strong>{item.evacuatingParkNames.join(', ')}</strong>
+                </span>
+              ) : inst.isHeaderSubstation ? (
+                <span className="text-slate-400">—</span>
+              ) : (
+                <span className="text-slate-400">Sin parques asociados</span>
+              )
             ) : item.evacuationResolvedName ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-purple-500/10 px-2 py-0.5 text-[11px] font-bold text-purple-800 dark:text-purple-300">
                 {item.evacuationResolvedName}

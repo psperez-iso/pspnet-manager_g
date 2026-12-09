@@ -75,6 +75,11 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     mode: 'undo' | 'redo';
     checkpoint: AppRevertCheckpoint;
   } | null>(null);
+  const [pendingJsonImport, setPendingJsonImport] = useState<{
+    fileName: string;
+    rawText: string;
+    sourceLabel: string;
+  } | null>(null);
 
   useEffect(() => {
     const updateStacks = () => {
@@ -173,23 +178,19 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     await runCheck(false);
   };
 
-  const handleImportSelectedFolderJson = async () => {
+  const requestConfirmImportSelectedFolderJson = () => {
     const chosen =
       health.availableFolderFiles.find(
         (f) => f.fileName === selectedFolderFileName
       ) ?? health.availableFolderFiles[0];
     if (!chosen) return;
-
-    await appActionUndoService.captureBeforeAction(
-      `Importación de copia «${chosen.fileName}»`
-    );
-    await storageMaintenanceRepository.importFullSnapshot(chosen.rawText);
-    await refreshSettings();
-    wasSyncedInThisSessionRef.current = true;
-    setWorkingFromSyncedBase(false);
-    triggerFiveSecondSyncedBanner(chosen.fileName);
     setShowDetailsPopover(false);
-    await runCheck(false);
+    setShowDetailedModal(false);
+    setPendingJsonImport({
+      fileName: chosen.fileName,
+      rawText: chosen.rawText,
+      sourceLabel: `carpeta vinculada «${health.folderName ?? 'Backups'}»`,
+    });
   };
 
   const handleManualPickJsonFromOtherDir = async (
@@ -200,19 +201,30 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     try {
       const text = await file.text();
       const cmp = await compareSnapshotJsonWithLocalDb(file.name, text);
-      await appActionUndoService.captureBeforeAction(
-        `Importación manual «${file.name}»`
-      );
-      await storageMaintenanceRepository.importFullSnapshot(cmp.rawJsonText);
-      await refreshSettings();
-      wasSyncedInThisSessionRef.current = true;
-      setWorkingFromSyncedBase(false);
-      triggerFiveSecondSyncedBanner(file.name);
       setShowDetailsPopover(false);
-      await runCheck(false);
+      setPendingJsonImport({
+        fileName: file.name,
+        rawText: cmp.rawJsonText,
+        sourceLabel: 'archivo seleccionado manualmente',
+      });
     } finally {
       e.target.value = '';
     }
+  };
+
+  const executeConfirmedJsonImport = async () => {
+    if (!pendingJsonImport) return;
+    const target = pendingJsonImport;
+    setPendingJsonImport(null);
+    await appActionUndoService.captureBeforeAction(
+      `Importación de copia «${target.fileName}»`
+    );
+    await storageMaintenanceRepository.importFullSnapshot(target.rawText);
+    await refreshSettings();
+    wasSyncedInThisSessionRef.current = true;
+    setWorkingFromSyncedBase(false);
+    triggerFiveSecondSyncedBanner(target.fileName);
+    await runCheck(false);
   };
 
   const handleSaveToFolderNow = async () => {
@@ -419,7 +431,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                 </select>
                 <button
                   type="button"
-                  onClick={() => void handleImportSelectedFolderJson()}
+                  onClick={requestConfirmImportSelectedFolderJson}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   <Upload className="h-3.5 w-3.5" />
@@ -460,6 +472,63 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               <Settings className="h-3 w-3" />
               <span>Configurar carpeta de backups en Administración</span>
             </Link>
+          </div>
+        </div>
+      )}
+
+      {/* VENTANA EMERGENTE DE CONFIRMACIÓN ANTES DE IMPORTAR CUALQUIER JSON */}
+      {pendingJsonImport && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Upload className="h-5 w-5 text-emerald-500" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Confirmar Importación de Copia JSON
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingJsonImport(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+              <p>
+                ¿Seguro que deseas importar y restaurar los datos desde{' '}
+                <strong className="font-mono text-slate-900 dark:text-white">
+                  {pendingJsonImport.fileName}
+                </strong>{' '}
+                ({pendingJsonImport.sourceLabel})?
+              </p>
+              <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] font-medium text-amber-900 dark:text-amber-200">
+                Los datos actuales de la app serán sustituidos por los de este archivo JSON (quedará un punto automático en «Deshacer cambio» por si deseas volver atrás).
+              </p>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setPendingJsonImport(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeConfirmedJsonImport()}
+                className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Sí, importar JSON
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -677,10 +746,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                 {!readOnly && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      setShowDetailedModal(false);
-                      await handleImportSelectedFolderJson();
-                    }}
+  onClick={requestConfirmImportSelectedFolderJson}
                     className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
                   >
                     Restaurar desde «{health.newestFileComparison.fileName}»

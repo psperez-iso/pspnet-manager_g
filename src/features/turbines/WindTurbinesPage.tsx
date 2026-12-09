@@ -11,7 +11,9 @@ import {
   FileText,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Wind,
   X,
@@ -64,6 +66,12 @@ export const WindTurbinesPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [techFilter, setTechFilter] = useState('all');
   const [plcFilter, setPlcFilter] = useState('all');
+  const [modelFilter, setModelFilter] = useState('all');
+  const [swFilter, setSwFilter] = useState('all');
+  const [alarmsFilter, setAlarmsFilter] = useState('all');
+  const [avifaunaFilter, setAvifaunaFilter] = useState('all');
+  const [chiropteraFilter, setChiropteraFilter] = useState('all');
+  const [filterPickerOpen, setFilterPickerOpen] = useState(false);
   const [sortField, setSortField] = useState<TurbineSortField>('number');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
@@ -236,8 +244,98 @@ export const WindTurbinesPage: React.FC = () => {
     );
   }, [settings?.customWindTechnologists]);
 
+  const ALL_TURBINE_FILTER_OPTIONS = [
+    { id: 'park', label: 'Parque eólico' },
+    { id: 'search', label: 'Búsqueda rápida' },
+    { id: 'tech', label: 'Tecnólogo Aero' },
+    { id: 'plc', label: 'Tipo de PLC' },
+    { id: 'model', label: 'Modelo de máquina' },
+    { id: 'sw', label: 'Versión SW' },
+    { id: 'alarms', label: 'Versión Alarmas' },
+    { id: 'avifauna', label: 'Avifauna (Auto/Manual)' },
+    { id: 'chiroptera', label: 'Quirópteros' },
+    { id: 'sort', label: 'Ordenación' },
+  ] as const;
+
+  const DEFAULT_TURBINE_FILTERS = ['park', 'search', 'tech', 'plc', 'sort'];
+  const activeFilterIds =
+    settings?.turbineVisibleFilters && settings.turbineVisibleFilters.length > 0
+      ? settings.turbineVisibleFilters
+      : DEFAULT_TURBINE_FILTERS;
+  const activeFilterSet = new Set(activeFilterIds);
+
+  const toggleTurbineFilterVisibility = (fId: string) => {
+    const exists = activeFilterSet.has(fId);
+    const next = exists
+      ? activeFilterIds.filter((x) => x !== fId)
+      : [...activeFilterIds, fId];
+    if (next.length === 0) return;
+    // Si oculta un filtro que estaba activo, limpiar su selección para no dejar filtros fantasma
+    if (exists) {
+      if (fId === 'tech') setTechFilter('all');
+      if (fId === 'plc') setPlcFilter('all');
+      if (fId === 'model') setModelFilter('all');
+      if (fId === 'sw') setSwFilter('all');
+      if (fId === 'alarms') setAlarmsFilter('all');
+      if (fId === 'avifauna') setAvifaunaFilter('all');
+      if (fId === 'chiroptera') setChiropteraFilter('all');
+      if (fId === 'search') setQuery('');
+    }
+    void updateVisualPreferences({ turbineVisibleFilters: next });
+  };
+
+  const distinctModels = useMemo(
+    () =>
+      Array.from(
+        new Set(rawItems.map((i) => i.turbine.model.trim()).filter(Boolean))
+      ).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })),
+    [rawItems]
+  );
+
+  const distinctSwVersions = useMemo(
+    () =>
+      Array.from(
+        new Set(rawItems.map((i) => i.turbine.swVersion.trim()).filter(Boolean))
+      ).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })),
+    [rawItems]
+  );
+
+  const distinctAlarmsVersions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          rawItems.map((i) => i.turbine.alarmsVersion.trim()).filter(Boolean)
+        )
+      ).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })),
+    [rawItems]
+  );
+
   const sortedItems = useMemo(() => {
-    const arr = [...rawItems];
+    const arr = rawItems.filter(({ turbine }) => {
+      if (modelFilter !== 'all' && turbine.model.trim() !== modelFilter) {
+        return false;
+      }
+      if (swFilter !== 'all' && turbine.swVersion.trim() !== swFilter) {
+        return false;
+      }
+      if (
+        alarmsFilter !== 'all' &&
+        turbine.alarmsVersion.trim() !== alarmsFilter
+      ) {
+        return false;
+      }
+      if (avifaunaFilter !== 'all') {
+        const mode = turbine.avifaunaMode ?? 'none';
+        if (avifaunaFilter === 'any' && mode === 'none') return false;
+        if (avifaunaFilter !== 'any' && mode !== avifaunaFilter) return false;
+      }
+      if (chiropteraFilter !== 'all') {
+        const has = Boolean(turbine.hasChiroptera);
+        if (chiropteraFilter === 'yes' && !has) return false;
+        if (chiropteraFilter === 'no' && has) return false;
+      }
+      return true;
+    });
     arr.sort((a, b) => {
       let cmp = 0;
       if (sortField === 'installation') {
@@ -265,7 +363,7 @@ export const WindTurbinesPage: React.FC = () => {
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return arr;
-  }, [rawItems, sortDir, sortField]);
+  }, [alarmsFilter, avifaunaFilter, chiropteraFilter, modelFilter, rawItems, sortDir, sortField, swFilter]);
 
   const toggleSort = (f: TurbineSortField) => {
     if (sortField === f) {
@@ -602,108 +700,278 @@ export const WindTurbinesPage: React.FC = () => {
       )}
 
       {selectableInstallations.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Parque eólico
-              </label>
-              <select
-                value={selectedInstallationId}
-                onChange={(e) => {
-                  if (e.target.value === 'all') setSearchParams({});
-                  else setSearchParams({ installationId: e.target.value });
-                }}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="all">Todos los parques</option>
-                {selectableInstallations.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+              Filtros de búsqueda ({activeFilterIds.length} activos)
+            </span>
+            <button
+              type="button"
+              onClick={() => setFilterPickerOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-500 hover:bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-500" />
+              <span>Seleccionar filtros…</span>
+            </button>
+          </div>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Búsqueda rápida
-              </label>
-              <div className="relative mt-1">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Máquina, modelo, PLC, SW, DTBird…"
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
+          {filterPickerOpen && (
+            <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.04] p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-800 dark:text-slate-200">
+                  Elige qué filtros desplegables aparecen en pantalla:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModelFilter('all');
+                    setSwFilter('all');
+                    setAlarmsFilter('all');
+                    setAvifaunaFilter('all');
+                    setChiropteraFilter('all');
+                    void updateVisualPreferences({
+                      turbineVisibleFilters: DEFAULT_TURBINE_FILTERS,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restaurar filtros</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {ALL_TURBINE_FILTER_OPTIONS.map((opt) => {
+                  const checked = activeFilterSet.has(opt.id);
+                  return (
+                    <label
+                      key={opt.id}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition ${
+                        checked
+                          ? 'border-emerald-500 bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
+                          : 'border-slate-300 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleTurbineFilterVisibility(opt.id)}
+                        className="h-3.5 w-3.5 rounded text-emerald-500"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
+          )}
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Tecnólogo Aero
-              </label>
-              <select
-                value={techFilter}
-                onChange={(e) => setTechFilter(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="all">Todos los tecnólogos</option>
-                {distinctTechs.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Tipo de PLC
-              </label>
-              <select
-                value={plcFilter}
-                onChange={(e) => setPlcFilter(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="all">Todos los PLC</option>
-                {distinctPlcs.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Ordenación
-              </label>
-              <div className="mt-1 flex items-center gap-1.5">
-                <ArrowDownAZ className="h-4 w-4 shrink-0 text-emerald-500" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {activeFilterSet.has('park') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Parque eólico
+                </label>
                 <select
-                  value={`${sortField}:${sortDir}`}
+                  value={selectedInstallationId}
                   onChange={(e) => {
-                    const [f, d] = e.target.value.split(':') as [
-                      TurbineSortField,
-                      SortDir,
-                    ];
-                    setSortField(f);
-                    setSortDir(d);
+                    if (e.target.value === 'all') setSearchParams({});
+                    else setSearchParams({ installationId: e.target.value });
                   }}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  <option value="number:asc">Nº Máquina (Asc)</option>
-                  <option value="number:desc">Nº Máquina (Desc)</option>
-                  <option value="installation:asc">Parque (A → Z)</option>
-                  <option value="technologist:asc">Tecnólogo (A → Z)</option>
-                  <option value="model:asc">Modelo (A → Z)</option>
-                  <option value="plc:asc">PLC (A → Z)</option>
+                  <option value="all">Todos los parques</option>
+                  {selectableInstallations.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.name}
+                    </option>
+                  ))}
                 </select>
               </div>
-            </div>
+            )}
+
+            {activeFilterSet.has('search') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Búsqueda rápida
+                </label>
+                <div className="relative mt-1">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Máquina, modelo, PLC, SW, DTBird…"
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeFilterSet.has('tech') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Tecnólogo Aero
+                </label>
+                <select
+                  value={techFilter}
+                  onChange={(e) => setTechFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todos los tecnólogos</option>
+                  {distinctTechs.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('plc') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Tipo de PLC
+                </label>
+                <select
+                  value={plcFilter}
+                  onChange={(e) => setPlcFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todos los PLC</option>
+                  {distinctPlcs.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('model') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Modelo de máquina
+                </label>
+                <select
+                  value={modelFilter}
+                  onChange={(e) => setModelFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todos los modelos</option>
+                  {distinctModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('sw') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Versión SW
+                </label>
+                <select
+                  value={swFilter}
+                  onChange={(e) => setSwFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todas las versiones SW</option>
+                  {distinctSwVersions.map((sw) => (
+                    <option key={sw} value={sw}>
+                      {sw}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('alarms') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Versión Alarmas
+                </label>
+                <select
+                  value={alarmsFilter}
+                  onChange={(e) => setAlarmsFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todas las versiones Alarmas</option>
+                  {distinctAlarmsVersions.map((al) => (
+                    <option key={al} value={al}>
+                      {al}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('avifauna') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Avifauna
+                </label>
+                <select
+                  value={avifaunaFilter}
+                  onChange={(e) => setAvifaunaFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todos</option>
+                  <option value="any">Con Avifauna (Auto o Manual)</option>
+                  <option value="auto">Sólo Avifauna Automática</option>
+                  <option value="manual">Sólo Avifauna Manual</option>
+                  <option value="none">Sin Avifauna</option>
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('chiroptera') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Quirópteros
+                </label>
+                <select
+                  value={chiropteraFilter}
+                  onChange={(e) => setChiropteraFilter(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="all">Todos</option>
+                  <option value="yes">Con Quirópteros</option>
+                  <option value="no">Sin Quirópteros</option>
+                </select>
+              </div>
+            )}
+
+            {activeFilterSet.has('sort') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Ordenación
+                </label>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <ArrowDownAZ className="h-4 w-4 shrink-0 text-emerald-500" />
+                  <select
+                    value={`${sortField}:${sortDir}`}
+                    onChange={(e) => {
+                      const [f, d] = e.target.value.split(':') as [
+                        TurbineSortField,
+                        SortDir,
+                      ];
+                      setSortField(f);
+                      setSortDir(d);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  >
+                    <option value="number:asc">Nº Máquina (Asc)</option>
+                    <option value="number:desc">Nº Máquina (Desc)</option>
+                    <option value="installation:asc">Parque (A → Z)</option>
+                    <option value="technologist:asc">Tecnólogo (A → Z)</option>
+                    <option value="model:asc">Modelo (A → Z)</option>
+                    <option value="plc:asc">PLC (A → Z)</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}

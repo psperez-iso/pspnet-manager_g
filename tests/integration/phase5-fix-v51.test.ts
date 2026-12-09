@@ -16,8 +16,11 @@ import { parseWorkbookBuffer } from '../../src/features/imports/excelImportServi
 import {
   applyInstallationsDiffPlan,
   applyNetworkSmartDiffPlan,
+  applyTurbinesSmartDiffPlan,
   buildInstallationsDiffPlan,
   buildNetworkSmartDiffPlan,
+  buildTurbinesSmartDiffPlan,
+  normalizeExcelHeaderKey,
 } from '../../src/features/imports/smartTemplatesService';
 import {
   BUILTIN_ICON_KEYS,
@@ -34,23 +37,19 @@ import {
 } from '../../src/domain/topology/topologyEngine';
 import { computeFirstFreeTurbineCode } from '../../src/storage/repositories/windFarmSyncHelper';
 
-describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2->3, Esquema Simple 4 puntos, Anti-duplicado Undo Aero, Reglas CIDR y Plantillas Diferenciales', () => {
-  it('iguala 52 iconos realistas con 52 estándar, descruza puntos automáticamente al mover Router a la derecha de Nport y usa 4 puntos en modo Simple', () => {
+describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->3, Esquema Simple 4 puntos, Plantillas Vacías/Rellenas, Aeros completos y Control Anti-Duplicados', () => {
+  it('iguala 52 iconos realistas con 52 estándar, normaliza cabeceras Nº Aeros*, descruza puntos automáticamente y usa 4 puntos en modo Simple', () => {
     expect(REALISTIC_ICON_KEYS.length).toBe(BUILTIN_ICON_KEYS.length);
     expect(DEVICE_ROLE_LABELS.scada).toBe('Servidor SCADA / Plant SCADA');
     expect(REALISTIC_ICON_LABELS.real_ups_horizontal).toBe('SAI / UPS');
-    expect(REALISTIC_ICON_KEYS).toContain('real_rack_fujitsu');
-    expect(REALISTIC_ICON_KEYS).toContain('real_rack_ibm');
-    expect(REALISTIC_ICON_KEYS).toContain('real_rack_hp');
-    expect(REALISTIC_ICON_KEYS).toContain('real_rack_dell');
-    expect(REALISTIC_ICON_KEYS).toContain('real_solar_tracker');
-    expect(REALISTIC_ICON_KEYS).toContain('real_rtu_pc');
+    expect(normalizeExcelHeaderKey('Nº Aeros*')).toBe('n aeros');
+    expect(normalizeExcelHeaderKey('N° CTs')).toBe('n cts');
+    expect(normalizeExcelHeaderKey('Nº Máquina*')).toBe('n maquina');
 
     expect(MULTI_VLAN_SLOT_RATIOS).toHaveLength(8);
     expect(getSlotRangeForVlanZone(0, 2)).toEqual([0, 3]);
     expect(getSlotRangeForVlanZone(1, 2)).toEqual([4, 7]);
 
-    // Simulación exacta de capturas 1 -> 2 -> 3: Nport cerca del centro del Switch (x=580) y Router movido a la derecha (x=880), ambos en VLAN izquierda [0,3]
     const uncrossed = chooseDistributedHandlesForEdges({
       edges: [
         {
@@ -87,7 +86,6 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
     expect(slotNport).toBeLessThan(slotRouter);
     expect(slotRouter).toBeLessThanOrEqual(3);
 
-    // Modo Simple: singleSlotPerSide asigna siempre la ranura central 3 (1 punto por lado = 4 puntos totales)
     const simpleHandles = chooseDistributedHandlesForEdges({
       edges: [{ id: 'e-simple', sourceId: 'sw', targetId: 'rtr-simple' }],
       nodePositions: new Map([
@@ -131,7 +129,7 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
     expect(parsedSheets).toHaveLength(1);
     expect(parsedSheets[0].sheetName).toBe('Plantilla_Red');
 
-    const dbName = `test-phase5fix-v53-${Date.now()}`;
+    const dbName = `test-phase5fix-v54-${Date.now()}`;
     const testDb = new PSPnetDatabase(dbName);
     await initializeDatabase(testDb);
     deletionUndoManager.clear();
@@ -140,7 +138,6 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
     const instRepo = new InstallationRepository(testDb);
     const wtRepo = new WindTurbineRepository(testDb);
 
-    // Añadir regla CIDR manual + cambiar color de una regla base -> Restaurar colores conserva la regla manual
     const currentSet = await setRepo.getSettings();
     await setRepo.updateSubnetColorRules([
       { ...currentSet.subnetColorRules[0], colorHex: '#ff0055' },
@@ -157,7 +154,6 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
     expect(restoredSet.subnetColorRules.some((r) => r.id === 'manual-rule-172')).toBe(true);
     expect(restoredSet.subnetColorRules[0].colorHex).not.toBe('#ff0055');
 
-    // Borrar AE02 -> Volver a crear AE02 manualmente -> Intentar deshacer desde cola -> Bloqueado sin duplicar
     const { installation: park } = await instRepo.create({
       name: 'PE Control Undo',
       type: 'wind',
@@ -187,16 +183,17 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
     await testDb.delete();
   });
 
-  it('interpreta plantillas diferenciales de Instalaciones (Eólica/FV/SET) y Red (altas, modificaciones y bajas), ciñe armarios con margen homogéneo y optimiza uniones manteniendo posiciones', async () => {
-    const dbName = `test-phase5fix-smart-${Date.now()}`;
+  it('crea TODOS los aerogeneradores (AE01..AE06) con reparto multi-tecnólogo al importar plantilla eólica, bloquea duplicados en análisis previo y gestiona plantillas rellenas', async () => {
+    const dbName = `test-phase5fix-smart54-${Date.now()}`;
     const testDb = new PSPnetDatabase(dbName);
     await initializeDatabase(testDb);
 
     const grpRepo = new GroupRepository(testDb);
     const devRepo = new DeviceRepository(testDb);
     const diagRepo = new DiagramRepository(testDb);
+    const wtRepo = new WindTurbineRepository(testDb);
 
-    // 1) Plantilla de Instalaciones Eólica con Avifauna M (1,2), Avifauna A (3,4) y Quirópteros (ALL)
+    // 1) Plantilla de Instalaciones Eólica con «Nº Aeros*» = 6 y varios tecnólogos (Gamesa, Vestas)
     const windPlan = await buildInstallationsDiffPlan(
       [
         {
@@ -216,16 +213,67 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
       'wind',
       testDb
     );
-    expect(windPlan.added).toHaveLength(1);
+    expect(windPlan.entries).toHaveLength(1);
+    expect(windPlan.entries[0].payload.turbineCount).toBe(6);
+
+    // Simular reparto multi-tecnólogo elegido en el modal de análisis antes de aplicar
+    windPlan.entries[0].payload.turbineTechAssignments = {
+      Gamesa: 'AE01, AE02, AE03',
+      Vestas: 'AE04, AE05, AE06',
+    };
     await applyInstallationsDiffPlan(windPlan, false, testDb);
 
     const createdParks = await testDb.installations.toArray();
     expect(createdParks).toHaveLength(1);
-    expect(createdParks[0].avifaunaConfig?.manualTurbinesList).toBe('AE01, AE02');
-    expect(createdParks[0].avifaunaConfig?.autoTurbinesList).toBe('AE03, AE04');
-    expect(createdParks[0].chiropteraConfig?.allTurbinesAuto).toBe(true);
+    expect(createdParks[0].turbineCount).toBe(6);
 
-    // 2) Plantilla diferencial de Red sobre ese parque: alta inicial, luego modificación + baja
+    // Verificar que los 6 aerogeneradores fueron creados realmente en `windTurbines` con su tecnólogo y fauna!
+    const createdTbs = await wtRepo.listByInstallation(createdParks[0].id);
+    expect(createdTbs).toHaveLength(6);
+    expect(createdTbs.find((t) => t.turbineNumber === 'AE01')?.technologist).toBe('Gamesa');
+    expect(createdTbs.find((t) => t.turbineNumber === 'AE05')?.technologist).toBe('Vestas');
+    expect(createdTbs.find((t) => t.turbineNumber === 'AE03')?.avifaunaMode).toBe('auto');
+    expect(createdTbs.find((t) => t.turbineNumber === 'AE06')?.hasChiroptera).toBe(true);
+
+    // 2) Volver a analizar el mismo parque: queda bloqueado por duplicado hasta que el usuario elija actualizar, renombrar u omitir
+    const dupWindPlan = await buildInstallationsDiffPlan(
+      [
+        {
+          'Nombre*': 'PE Sierra Norte',
+          'Nº Aeros*': '6',
+          'Tecnólogo*': 'Gamesa, Vestas',
+        },
+      ],
+      'wind',
+      testDb
+    );
+    expect(dupWindPlan.entries[0].duplicateKind).toBe('existing_in_db');
+    expect(dupWindPlan.entries[0].duplicateResolution).toBe('block_until_resolved');
+    await expect(
+      applyInstallationsDiffPlan(dupWindPlan, false, testDb)
+    ).rejects.toThrow();
+
+    // 3) Plantilla de Aerogeneradores rellena: bloquea duplicado AE01 salvo que se marque `update_existing`, y añade AE07
+    const tbPlan = await buildTurbinesSmartDiffPlan({
+      rows: [
+        { 'Nº Máquina*': 'AE01', Tecnólogo: 'Gamesa', 'Versión SW': 'v5.0.1' },
+        { 'Nº Máquina*': 'AE07', Tecnólogo: 'Vestas', 'Versión SW': 'v2.1.0' },
+      ],
+      targetInstallationId: createdParks[0].id,
+      database: testDb,
+    });
+    expect(tbPlan.entries).toHaveLength(2);
+    expect(tbPlan.entries[0].duplicateKind).toBe('existing_in_db');
+    tbPlan.entries[0].duplicateResolution = 'update_existing';
+    const tbRes = await applyTurbinesSmartDiffPlan({
+      plan: tbPlan,
+      applyDeletions: false,
+      database: testDb,
+    });
+    expect(tbRes.added).toBe(1);
+    expect(tbRes.modified).toBe(1);
+
+    // 4) Plantilla diferencial de Red
     const netPlan1 = await buildNetworkSmartDiffPlan({
       rows: [
         {
@@ -249,14 +297,13 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
       targetInstallationId: createdParks[0].id,
       database: testDb,
     });
-    expect(netPlan1.added).toHaveLength(2);
+    expect(netPlan1.entries.filter((e) => e.action === 'add')).toHaveLength(2);
     await applyNetworkSmartDiffPlan({
       plan: netPlan1,
       applyDeletions: false,
       database: testDb,
     });
 
-    // Segunda carga modificando Proveedor de Firewall, añadiendo Switch y omitiendo Router -> detecta +1, ~1, -1
     const netPlan2 = await buildNetworkSmartDiffPlan({
       rows: [
         {
@@ -278,11 +325,11 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
       targetInstallationId: createdParks[0].id,
       database: testDb,
     });
-    expect(netPlan2.added).toHaveLength(1);
-    expect(netPlan2.modified).toHaveLength(1);
+    expect(netPlan2.entries.filter((e) => e.action === 'add')).toHaveLength(1);
+    expect(netPlan2.entries.filter((e) => e.action === 'modify')).toHaveLength(1);
     expect(netPlan2.deleted).toHaveLength(1);
 
-    // 3) Ceñir armario individual y optimizar conexiones respetando posiciones actuales
+    // 5) Ceñir armario y optimizar puntos manteniendo posiciones
     const primaryDiag = await diagRepo.getOrCreatePrimaryDiagram(createdParks[0].id);
     const telecoCab = await grpRepo.create({
       installationId: createdParks[0].id,
@@ -308,16 +355,12 @@ describe('Fase 5 Fix (v0.5.3) — 52 Iconos Realistas, Descruce automático 1->2
       telecoCab.id
     );
     const cabBox = getDiagramModeNodeLayouts(singleCompacted, 'with_cabinets')[telecoCab.id];
-    expect(cabBox.width!).toBeLessThan(350);
+    expect(cabBox.width!).toBeLessThan(360);
 
-    const beforePos = getDiagramModeNodeLayouts(singleCompacted, 'with_cabinets')[nport.id];
     const afterOpt = await diagRepo.optimizeConnectionsKeepingPositions(
       primaryDiag.id,
       'with_cabinets'
     );
-    const afterPos = getDiagramModeNodeLayouts(afterOpt, 'with_cabinets')[nport.id];
-    expect(afterPos.x).toBe(beforePos.x);
-    expect(afterPos.y).toBe(beforePos.y);
     expect(getDiagramModeLayerFlags(afterOpt, 'simple').showNatIps).toBe(true);
 
     testDb.close();

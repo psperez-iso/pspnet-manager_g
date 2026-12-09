@@ -28,7 +28,6 @@ import {
   INSTALLATION_TYPES,
   INSTALLATION_TYPE_LABELS,
   REALISTIC_ICON_KEYS,
-  REALISTIC_ICON_LABELS,
   SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
   type InstallationType,
@@ -70,6 +69,7 @@ import {
 } from '../../components/ui/DeviceIconBadge';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
 import {
+  getRealisticCatalogDisplayLabel,
   RealisticDeviceIllustration,
   resolveRealisticIconSpec,
 } from '../../components/ui/RealisticNetworkIcons';
@@ -118,11 +118,58 @@ export const AdminPage: React.FC = () => {
   const [editingRealisticRole, setEditingRealisticRole] = useState<
     DeviceRole | string | null
   >(null);
+  const [editingRealisticCatalogItem, setEditingRealisticCatalogItem] = useState<{
+    iconKey: string;
+    labelInput: string;
+    imageOverride?: string;
+    isNew?: boolean;
+  } | null>(null);
   const [creatingNewCustomType, setCreatingNewCustomType] = useState(false);
 
+  const [pendingAdminJsonImport, setPendingAdminJsonImport] = useState<{
+    fileName: string;
+    rawText: string;
+  } | null>(null);
+
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackFading, setFeedbackFading] = useState(false);
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const [ruleErrorFading, setRuleErrorFading] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!feedback) {
+      setFeedbackFading(false);
+      return;
+    }
+    setFeedbackFading(false);
+    const fadeT = window.setTimeout(() => setFeedbackFading(true), 26_500);
+    const clearT = window.setTimeout(() => {
+      setFeedback(null);
+      setFeedbackFading(false);
+    }, 30_000);
+    return () => {
+      window.clearTimeout(fadeT);
+      window.clearTimeout(clearT);
+    };
+  }, [feedback]);
+
+  useEffect(() => {
+    if (!ruleError) {
+      setRuleErrorFading(false);
+      return;
+    }
+    setRuleErrorFading(false);
+    const fadeT = window.setTimeout(() => setRuleErrorFading(true), 26_500);
+    const clearT = window.setTimeout(() => {
+      setRuleError(null);
+      setRuleErrorFading(false);
+    }, 30_000);
+    return () => {
+      window.clearTimeout(fadeT);
+      window.clearTimeout(clearT);
+    };
+  }, [ruleError]);
 
   const migrations = useLiveQuery(
     () => settingsRepository.getMigrationHistory(),
@@ -205,18 +252,36 @@ export const AdminPage: React.FC = () => {
     if (!file) return;
     try {
       const text = await file.text();
-      await storageMaintenanceRepository.importFullSnapshot(text);
+      // Validar estructura antes de pedir confirmación
+      await compareSnapshotJsonWithLocalDb(file.name, text);
+      setPendingAdminJsonImport({ fileName: file.name, rawText: text });
+    } catch (err) {
+      setRuleError(
+        err instanceof Error
+          ? err.message
+          : 'El archivo JSON seleccionado no tiene un formato válido.'
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const executeConfirmedAdminJsonImport = async () => {
+    if (!pendingAdminJsonImport) return;
+    const target = pendingAdminJsonImport;
+    setPendingAdminJsonImport(null);
+    try {
+      await storageMaintenanceRepository.importFullSnapshot(target.rawText);
       await refreshSettings();
       await refreshStorageQuota();
-      setFeedback('Copia JSON restaurada y sincronizada en verde.');
+      setComparisonResult(null);
+      setFeedback(`Copia JSON «${target.fileName}» restaurada y sincronizada en verde.`);
     } catch (err) {
       setRuleError(
         err instanceof Error
           ? err.message
           : 'El archivo seleccionado no pudo importarse.'
       );
-    } finally {
-      e.target.value = '';
     }
   };
 
@@ -464,18 +529,36 @@ export const AdminPage: React.FC = () => {
       {feedback && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
+          className={`flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 transition-opacity duration-[3500ms] dark:text-emerald-200 ${
+            feedbackFading ? 'opacity-0' : 'opacity-100'
+          }`}
         >
-          {feedback}
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 underline hover:text-emerald-950 dark:hover:text-white"
+          >
+            Cerrar
+          </button>
         </div>
       )}
 
       {ruleError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+          className={`flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-700 transition-opacity duration-[3500ms] dark:text-red-300 ${
+            ruleErrorFading ? 'opacity-0' : 'opacity-100'
+          }`}
         >
-          {ruleError}
+          <span>{ruleError}</span>
+          <button
+            type="button"
+            onClick={() => setRuleError(null)}
+            className="shrink-0 underline hover:text-red-950 dark:hover:text-white"
+          >
+            Cerrar
+          </button>
         </div>
       )}
 
@@ -939,14 +1022,14 @@ export const AdminPage: React.FC = () => {
         </section>
       </div>
 
-      {/* SECCIÓN 4: REGLAS GLOBALES DE COLOR POR RANGO CIDR Y ELEMENTOS COMBINADOS */}
+      {/* SECCIÓN 4: REGLAS GLOBALES DE COLOR POR RANGO CIDR */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
             <Network className="h-5 w-5 text-emerald-500" />
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Reglas globales de color por rango CIDR y elementos combinados
+                Reglas globales de color por rango CIDR
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 «Restaurar colores iniciales» restablece únicamente los colores base sin eliminar tus reglas CIDR creadas manualmente.
@@ -963,12 +1046,9 @@ export const AdminPage: React.FC = () => {
               setEditableRules(
                 updatedSettings.subnetColorRules.map((r) => ({ ...r }))
               );
-              await updateVisualPreferences({
-                clusterBoxColorHex: '#f59e0b',
-              });
               await refreshSettings();
               setFeedback(
-                'Colores iniciales restaurados conservando todas tus reglas CIDR personalizadas.'
+                'Colores iniciales CIDR restaurados conservando todas tus reglas personalizadas.'
               );
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
@@ -976,33 +1056,6 @@ export const AdminPage: React.FC = () => {
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Restaurar colores iniciales</span>
           </button>
-        </div>
-
-        {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-          <div className="flex items-center gap-2.5">
-            <Layers
-              className="h-5 w-5"
-              style={{ color: clusterBoxColor }}
-            />
-            <div>
-              <span className="block font-bold text-slate-900 dark:text-white">
-                Color global de recuadros de elementos combinados (ej. Trackers)
-              </span>
-              <span className="block text-[11px] text-slate-500">
-                Se aplica al borde, icono y etiquetas de todas las agrupaciones contraídas en Esquemas.
-              </span>
-            </div>
-          </div>
-
-          <AppColorPalettePicker
-            value={clusterBoxColor}
-            onChange={(hex) =>
-              void updateVisualPreferences({ clusterBoxColorHex: hex })
-            }
-            disabled={readOnly}
-            compact
-          />
         </div>
 
         {/* Botón Añadir regla CIDR colocado JUSTO ENCIMA del listado de reglas CIDR con sus IPs */}
@@ -1126,17 +1179,17 @@ export const AdminPage: React.FC = () => {
         </form>
       </section>
 
-      {/* SECCIÓN INDEPENDIENTE: COLORES DE ICONO SEGÚN TIPOLOGÍA DE INSTALACIÓN */}
+      {/* SECCIÓN INDEPENDIENTE: COLORES DE ICONO SEGÚN TIPOLOGÍA DE INSTALACIÓN Y ELEMENTOS COMBINADOS */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Palette className="h-5 w-5 text-emerald-500" />
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Colores de icono según Tipología de Instalación
+                Colores de icono según Tipología de Instalación y elementos combinados
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Elige entre los colores utilizados por el sistema o cualquier color libre para cada tecnología.
+                Elige entre los colores utilizados por el sistema o cualquier color libre para cada tecnología y para las agrupaciones contraídas.
               </p>
             </div>
           </div>
@@ -1147,14 +1200,42 @@ export const AdminPage: React.FC = () => {
             onClick={async () => {
               await updateVisualPreferences({
                 installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
+                clusterBoxColorHex: '#f59e0b',
               });
-              setFeedback('Colores de tipologías de instalación restaurados.');
+              setFeedback('Colores de tipologías y elementos combinados restaurados.');
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Restaurar colores tipología</span>
+            <span>Restaurar colores</span>
           </button>
+        </div>
+
+        {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) integrado en este mismo apartado */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="flex items-center gap-2.5">
+            <Layers
+              className="h-5 w-5"
+              style={{ color: clusterBoxColor }}
+            />
+            <div>
+              <span className="block font-bold text-slate-900 dark:text-white">
+                Color global de recuadros de elementos combinados (ej. Trackers)
+              </span>
+              <span className="block text-[11px] text-slate-500">
+                Se aplica al borde, icono y etiquetas de todas las agrupaciones contraídas en Esquemas.
+              </span>
+            </div>
+          </div>
+
+          <AppColorPalettePicker
+            value={clusterBoxColor}
+            onChange={(hex) =>
+              void updateVisualPreferences({ clusterBoxColorHex: hex })
+            }
+            disabled={readOnly}
+            compact
+          />
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -1346,7 +1427,7 @@ export const AdminPage: React.FC = () => {
         </div>
       </section>
 
-      {/* NUEVO APARTADO: Iconos Realistas exclusivos del Esquema de Red Simple */}
+      {/* CATÁLOGO COMPLETO Y EDITABLE DE ICONOS REALISTAS (MODO ESQUEMA SIMPLE) */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -1356,66 +1437,373 @@ export const AdminPage: React.FC = () => {
                 Iconos Realistas de Dispositivos (Modo Esquema Simple)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Se emplean únicamente en la vista «Simple» de Esquemas (sin recuadro exterior). Puedes elegir entre las ilustraciones 3D integradas o subir tu propia imagen PNG/SVG/WebP.
+                Catálogo completo de todos los iconos realistas del sistema ({REALISTIC_ICON_KEYS.length + (settings?.customRealisticIcons?.length ?? 0)} iconos). Pincha en cualquiera para editar su nombre o imagen, o asigna qué icono usa cada tipo de dispositivo.
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => {
-              void updateVisualPreferences({
-                realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
-              });
-              setFeedback('Iconos realistas del esquema simple restaurados.');
-            }}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Restaurar realistas</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() =>
+                setEditingRealisticCatalogItem({
+                  iconKey: `custom_real_${generateId().slice(0, 8)}`,
+                  labelInput: '',
+                  imageOverride: undefined,
+                  isNew: true,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir icono realista manual</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                void updateVisualPreferences({
+                  realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
+                  realisticCatalogCustomLabels: {},
+                  realisticCatalogCustomImages: {},
+                });
+                setFeedback('Catálogo y asignaciones de iconos realistas restaurados.');
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Restaurar realistas</span>
+            </button>
+          </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {[
-            ...SELECTABLE_DEVICE_ROLES,
-            ...(settings?.customDeviceTypes ?? []).map((ct) => ct.key),
-          ].map((roleKey) => {
-            const currentSpec = resolveRealisticIconSpec(
-              roleKey,
-              settings?.realisticRoleIcons
-            );
-            const label = getRoleDisplayLabel(
-              roleKey,
-              settings?.roleCustomLabels,
-              settings?.customDeviceTypes
-            );
-            return (
-              <button
-                key={`real-${roleKey}`}
-                type="button"
-                disabled={readOnly}
-                onClick={() => setEditingRealisticRole(roleKey)}
-                className="flex flex-col items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-center transition hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900/50"
+        {/* 1. LISTADO COMPLETO DE TODOS LOS ICONOS REALISTAS (EDITABLES EN NOMBRE E IMAGEN IGUAL QUE LOS ICONOS POR DEFECTO) */}
+        <div className="mt-4">
+          <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+            1. Biblioteca completa de Iconos Realistas (pulsa cualquiera para editar nombre o icono):
+          </span>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+            {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
+              const effectiveImg =
+                settings?.realisticCatalogCustomImages?.[rKey] ?? rKey;
+              const effectiveLbl = getRealisticCatalogDisplayLabel(
+                rKey,
+                settings?.realisticCatalogCustomLabels,
+                settings?.customRealisticIcons
+              );
+              return (
+                <div
+                  key={`cat-real-${rKey}`}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs transition hover:border-sky-500/50 dark:border-slate-800 dark:bg-slate-900/50"
+                >
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() =>
+                      setEditingRealisticCatalogItem({
+                        iconKey: rKey,
+                        labelInput: effectiveLbl,
+                        imageOverride:
+                          settings?.realisticCatalogCustomImages?.[rKey],
+                        isNew: false,
+                      })
+                    }
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <RealisticDeviceIllustration
+                      spec={effectiveImg}
+                      className="h-9 w-12 shrink-0"
+                    />
+                    <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                      {effectiveLbl}
+                    </span>
+                  </button>
+
+                  <label
+                    title="Subir imagen personalizada para este icono realista"
+                    className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={readOnly}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await readAndResizeIconImageFile(
+                            file,
+                            160
+                          );
+                          await updateVisualPreferences({
+                            realisticCatalogCustomImages: {
+                              ...(settings?.realisticCatalogCustomImages ?? {}),
+                              [rKey]: dataUrl,
+                            },
+                          });
+                          setFeedback(
+                            `Imagen realista actualizada para «${effectiveLbl}».`
+                          );
+                        } finally {
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              );
+            })}
+
+            {(settings?.customRealisticIcons ?? []).map((cIcon) => (
+              <div
+                key={cIcon.key}
+                className="flex items-center justify-between gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/[0.06] px-2.5 py-1.5 text-xs"
               >
-                <RealisticDeviceIllustration
-                  spec={currentSpec}
-                  className="h-12 w-16"
-                />
-                <span className="line-clamp-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                  {label}
-                </span>
-                <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
-                  Cambiar icono…
-                </span>
-              </button>
-            );
-          })}
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() =>
+                    setEditingRealisticCatalogItem({
+                      iconKey: cIcon.key,
+                      labelInput: cIcon.label,
+                      imageOverride: cIcon.imageDataUrl,
+                      isNew: false,
+                    })
+                  }
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
+                  <RealisticDeviceIllustration
+                    spec={cIcon.imageDataUrl}
+                    className="h-9 w-12 shrink-0"
+                  />
+                  <span className="truncate font-bold text-slate-900 dark:text-white">
+                    {cIcon.label}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => {
+                    const nextList = (
+                      settings?.customRealisticIcons ?? []
+                    ).filter((x) => x.key !== cIcon.key);
+                    void updateVisualPreferences({
+                      customRealisticIcons: nextList,
+                    });
+                    setFeedback('Icono realista personalizado eliminado.');
+                  }}
+                  className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 2. ASIGNACIÓN DE QUÉ ICONO REALISTA UTILIZA CADA TIPO DE DISPOSITIVO EN EL ESQUEMA SIMPLE */}
+        <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+          <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+            2. Asignación activa por Tipo de Dispositivo en Esquema Simple (pulsa para cambiar):
+          </span>
+          <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            {[
+              ...SELECTABLE_DEVICE_ROLES,
+              ...(settings?.customDeviceTypes ?? []).map((ct) => ct.key),
+            ].map((roleKey) => {
+              const currentSpec = resolveRealisticIconSpec(
+                roleKey,
+                settings?.realisticRoleIcons,
+                settings?.realisticCatalogCustomImages,
+                settings?.customRealisticIcons
+              );
+              const label = getRoleDisplayLabel(
+                roleKey,
+                settings?.roleCustomLabels,
+                settings?.customDeviceTypes
+              );
+              return (
+                <button
+                  key={`real-assign-${roleKey}`}
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setEditingRealisticRole(roleKey)}
+                  className="flex flex-col items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-center transition hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900/50"
+                >
+                  <RealisticDeviceIllustration
+                    spec={currentSpec}
+                    className="h-10 w-14"
+                  />
+                  <span className="line-clamp-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Modal selector/editor de Icono Realista para un tipo de dispositivo */}
+      {/* Modal para editar el Nombre y/o Imagen de cualquier icono del catálogo realista (o crear uno nuevo) */}
+      {editingRealisticCatalogItem !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingRealisticCatalogItem.isNew
+                  ? 'Añadir Nuevo Icono Realista'
+                  : 'Editar Icono Realista'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingRealisticCatalogItem(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs">
+              <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+                <RealisticDeviceIllustration
+                  spec={
+                    editingRealisticCatalogItem.imageOverride ??
+                    (editingRealisticCatalogItem.isNew
+                      ? 'real_other_gray'
+                      : editingRealisticCatalogItem.iconKey)
+                  }
+                  className="h-16 w-24"
+                />
+                <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 font-bold text-white hover:bg-sky-500">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>Cambiar / Subir imagen (PNG / SVG / WebP)…</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const dataUrl = await readAndResizeIconImageFile(
+                        file,
+                        160
+                      );
+                      setEditingRealisticCatalogItem((prev) =>
+                        prev ? { ...prev, imageOverride: dataUrl } : null
+                      );
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  Nombre del icono realista
+                </label>
+                <input
+                  type="text"
+                  value={editingRealisticCatalogItem.labelInput}
+                  onChange={(e) =>
+                    setEditingRealisticCatalogItem((prev) =>
+                      prev ? { ...prev, labelInput: e.target.value } : null
+                    )
+                  }
+                  placeholder="Ej. Servidor Rack Industrial…"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditingRealisticCatalogItem(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const item = editingRealisticCatalogItem;
+                  if (!item) return;
+                  const cleanLabel =
+                    item.labelInput.trim() || 'Icono Realista Personalizado';
+                  if (item.isNew) {
+                    const img = item.imageOverride;
+                    if (!img) {
+                      setRuleError(
+                        'Sube una imagen PNG/SVG/WebP para crear un nuevo icono realista manual.'
+                      );
+                      return;
+                    }
+                    await updateVisualPreferences({
+                      customRealisticIcons: [
+                        ...(settings?.customRealisticIcons ?? []),
+                        {
+                          key: item.iconKey,
+                          label: cleanLabel,
+                          imageDataUrl: img,
+                        },
+                      ],
+                    });
+                  } else {
+                    const isCustomEntry = (
+                      settings?.customRealisticIcons ?? []
+                    ).some((c) => c.key === item.iconKey);
+                    if (isCustomEntry) {
+                      await updateVisualPreferences({
+                        customRealisticIcons: (
+                          settings?.customRealisticIcons ?? []
+                        ).map((c) =>
+                          c.key === item.iconKey
+                            ? {
+                                ...c,
+                                label: cleanLabel,
+                                imageDataUrl:
+                                  item.imageOverride ?? c.imageDataUrl,
+                              }
+                            : c
+                        ),
+                      });
+                    } else {
+                      const nextLabels = {
+                        ...(settings?.realisticCatalogCustomLabels ?? {}),
+                        [item.iconKey]: cleanLabel,
+                      };
+                      const nextImgs = {
+                        ...(settings?.realisticCatalogCustomImages ?? {}),
+                      };
+                      if (item.imageOverride) {
+                        nextImgs[item.iconKey] = item.imageOverride;
+                      }
+                      await updateVisualPreferences({
+                        realisticCatalogCustomLabels: nextLabels,
+                        realisticCatalogCustomImages: nextImgs,
+                      });
+                    }
+                  }
+                  setEditingRealisticCatalogItem(null);
+                  setFeedback(`Icono realista «${cleanLabel}» guardado.`);
+                }}
+                className="rounded-xl bg-sky-600 px-4 py-2 font-bold text-white hover:bg-sky-500"
+              >
+                Guardar cambios
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal selector para asignar un Icono Realista del catálogo a un Tipo de Dispositivo */}
       {editingRealisticRole !== null && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -1425,7 +1813,7 @@ export const AdminPage: React.FC = () => {
           <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Elegir icono realista para «
+                Asignar icono realista a «
                 {getRoleDisplayLabel(
                   editingRealisticRole,
                   settings?.roleCustomLabels,
@@ -1444,11 +1832,20 @@ export const AdminPage: React.FC = () => {
 
             <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
+                const effImg =
+                  settings?.realisticCatalogCustomImages?.[rKey] ?? rKey;
+                const effLbl = getRealisticCatalogDisplayLabel(
+                  rKey,
+                  settings?.realisticCatalogCustomLabels,
+                  settings?.customRealisticIcons
+                );
                 const active =
-                  resolveRealisticIconSpec(
-                    editingRealisticRole,
-                    settings?.realisticRoleIcons
-                  ) === rKey;
+                  (settings?.realisticRoleIcons?.[editingRealisticRole] ??
+                    (editingRealisticRole in DEFAULT_REALISTIC_ROLE_ICONS
+                      ? DEFAULT_REALISTIC_ROLE_ICONS[
+                          editingRealisticRole as DeviceRole
+                        ]
+                      : 'real_other_gray')) === rKey;
                 return (
                   <button
                     key={rKey}
@@ -1469,21 +1866,46 @@ export const AdminPage: React.FC = () => {
                     }`}
                   >
                     <RealisticDeviceIllustration
-                      spec={rKey}
+                      spec={effImg}
                       className="h-12 w-16"
                     />
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {REALISTIC_ICON_LABELS[rKey]}
+                      {effLbl}
                     </span>
                   </button>
                 );
               })}
+
+              {(settings?.customRealisticIcons ?? []).map((cIcon) => (
+                <button
+                  key={cIcon.key}
+                  type="button"
+                  onClick={() => {
+                    void updateVisualPreferences({
+                      realisticRoleIcons: {
+                        ...(settings?.realisticRoleIcons ?? {}),
+                        [editingRealisticRole]: cIcon.key,
+                      },
+                    });
+                    setEditingRealisticRole(null);
+                  }}
+                  className="flex flex-col items-center gap-2 rounded-xl border border-sky-500/40 p-3 text-center text-xs hover:border-sky-400"
+                >
+                  <RealisticDeviceIllustration
+                    spec={cIcon.imageDataUrl}
+                    className="h-12 w-16"
+                  />
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {cIcon.label}
+                  </span>
+                </button>
+              ))}
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 font-bold text-white hover:bg-sky-500">
                 <ImagePlus className="h-4 w-4" />
-                <span>Subir imagen realista personalizada (PNG / SVG / WebP)…</span>
+                <span>Subir imagen directa para este tipo…</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -1514,6 +1936,21 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Confirmación antes de importar cualquier archivo JSON en Administración */}
+      <ConfirmDialog
+        open={pendingAdminJsonImport !== null}
+        danger={false}
+        title="Confirmar Importación de Copia JSON"
+        description={
+          pendingAdminJsonImport
+            ? `¿Deseas importar y restaurar la base de datos local desde «${pendingAdminJsonImport.fileName}»? Los datos actuales se reemplazarán por el contenido de este JSON.`
+            : ''
+        }
+        confirmLabel="Sí, importar JSON"
+        onConfirm={() => void executeConfirmedAdminJsonImport()}
+        onCancel={() => setPendingAdminJsonImport(null)}
+      />
 
       {/* Historial */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">

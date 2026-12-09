@@ -314,6 +314,19 @@ export const updatePreferencesSchema = z.object({
   inventoryColumns: z.array(z.enum(INVENTORY_COLUMN_KEYS)).min(1).optional(),
   roleDefaultIcons: z.record(z.string(), z.string()).optional(),
   realisticRoleIcons: z.record(z.string(), z.string()).optional(),
+  realisticCatalogCustomLabels: z.record(z.string(), z.string()).optional(),
+  realisticCatalogCustomImages: z.record(z.string(), z.string()).optional(),
+  customRealisticIcons: z
+    .array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        imageDataUrl: z.string(),
+      })
+    )
+    .optional(),
+  turbineVisibleFilters: z.array(z.string()).optional(),
+  overviewIpColumnsOrder: z.array(z.string()).optional(),
   roleCustomLabels: z.record(z.string(), z.string()).optional(),
   roleTextColors: z.record(z.string(), z.string()).optional(),
   customDeviceTypes: z

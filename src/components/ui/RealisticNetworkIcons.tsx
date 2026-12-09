@@ -1,21 +1,49 @@
 import React from 'react';
 import {
   DEFAULT_REALISTIC_ROLE_ICONS,
+  REALISTIC_ICON_LABELS,
   type DeviceRole,
   type RealisticIconKey,
 } from '../../domain/models/catalogs';
-import type { RoleIconMapping } from '../../domain/models/entities';
+import type {
+  CustomRealisticIconDefinition,
+  RoleIconMapping,
+} from '../../domain/models/entities';
 
 export function resolveRealisticIconSpec(
   role: DeviceRole | string,
-  realisticRoleIcons?: RoleIconMapping
+  realisticRoleIcons?: RoleIconMapping,
+  realisticCatalogCustomImages?: Record<string, string>,
+  customRealisticIcons?: CustomRealisticIconDefinition[]
 ): string {
-  const custom = realisticRoleIcons?.[role];
-  if (custom) return custom;
-  if (role in DEFAULT_REALISTIC_ROLE_ICONS) {
-    return DEFAULT_REALISTIC_ROLE_ICONS[role as DeviceRole];
+  const rawSpec =
+    realisticRoleIcons?.[role] ??
+    (role in DEFAULT_REALISTIC_ROLE_ICONS
+      ? DEFAULT_REALISTIC_ROLE_ICONS[role as DeviceRole]
+      : 'real_other_gray');
+
+  if (realisticCatalogCustomImages?.[rawSpec]) {
+    return realisticCatalogCustomImages[rawSpec];
   }
-  return 'real_other_gray';
+  const customDef = customRealisticIcons?.find((c) => c.key === rawSpec);
+  if (customDef) {
+    return customDef.imageDataUrl;
+  }
+  return rawSpec;
+}
+
+export function getRealisticCatalogDisplayLabel(
+  iconKey: string,
+  customLabels?: Record<string, string>,
+  customRealisticIcons?: CustomRealisticIconDefinition[]
+): string {
+  if (customLabels?.[iconKey]) return customLabels[iconKey];
+  const foundCustom = customRealisticIcons?.find((c) => c.key === iconKey);
+  if (foundCustom) return foundCustom.label;
+  if (iconKey in REALISTIC_ICON_LABELS) {
+    return REALISTIC_ICON_LABELS[iconKey as RealisticIconKey];
+  }
+  return iconKey;
 }
 
 function renderRackChassis(

@@ -2,12 +2,17 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
   Cable,
   FolderTree,
   GripVertical,
   Network as NetworkIcon,
   Pencil,
+  RotateCcw,
   Server,
+  Settings2,
   X,
 } from 'lucide-react';
 import {
@@ -58,7 +63,7 @@ export const InstallationOverviewModal: React.FC<
   onEditInstallation,
   onClose,
 }) => {
-  const { settings } = useAppContext();
+  const { settings, updateVisualPreferences } = useAppContext();
   const [activeTab, setActiveTab] = useState<
     'devices' | 'groups' | 'ips' | 'turbines'
   >('devices');
@@ -72,6 +77,9 @@ export const InstallationOverviewModal: React.FC<
     null
   );
   const [moveFeedback, setMoveFeedback] = useState<string | null>(null);
+  const [showIpColumnConfig, setShowIpColumnConfig] = useState(false);
+  const [ipSortCol, setIpSortCol] = useState<string>('address');
+  const [ipSortDir, setIpSortDir] = useState<'asc' | 'desc'>('asc');
 
   const instId = installation?.id ?? '';
 
@@ -578,69 +586,304 @@ export const InstallationOverviewModal: React.FC<
             </div>
           )}
 
-          {activeTab === 'ips' && (
-            <div className="overflow-x-auto">
-              {ips.length === 0 ? (
-                <p className="py-6 text-center text-slate-500">
-                  No hay direcciones IP registradas todavía.
-                </p>
-              ) : (
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-slate-800">
-                      <th className="py-2 pr-3">Dirección IP</th>
-                      <th className="px-3 py-2">Gateway</th>
-                      <th className="px-3 py-2">Categoría</th>
-                      <th className="px-3 py-2">Dispositivo</th>
-                      <th className="py-2 pl-3 text-right">Editar</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                    {ips.map((ip) => {
-                      const owner = devMap.get(ip.deviceId);
-                      return (
-                        <tr key={ip.id}>
-                          <td className="py-2 pr-3 font-mono font-bold text-slate-900 dark:text-white">
-                            {ip.address}/{ip.prefixLength}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300">
-                            {ip.gateway || '—'}
-                          </td>
-                          <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
-                            {IP_CATEGORY_LABELS[ip.category]}
-                          </td>
-                          <td className="px-3 py-2 font-semibold">
-                            {owner ? (
+          {activeTab === 'ips' && (() => {
+            const ALL_IP_COLS: Array<{ id: string; label: string }> = [
+              { id: 'address', label: 'Dirección IP' },
+              { id: 'gateway', label: 'Gateway' },
+              { id: 'category', label: 'Categoría' },
+              { id: 'device', label: 'Dispositivo' },
+              { id: 'vlan', label: 'VLAN' },
+              { id: 'notes', label: 'Observaciones' },
+            ];
+            const DEFAULT_IP_COL_IDS = ['address', 'gateway', 'category', 'device'];
+            const validIds = new Set(ALL_IP_COLS.map((c) => c.id));
+            const savedOrder = (settings?.overviewIpColumnsOrder ?? []).filter(
+              (id) => validIds.has(id)
+            );
+            const activeIpCols =
+              savedOrder.length > 0 ? savedOrder : DEFAULT_IP_COL_IDS;
+
+            const toggleIpColumn = (colId: string) => {
+              const exists = activeIpCols.includes(colId);
+              const next = exists
+                ? activeIpCols.filter((c) => c !== colId)
+                : [...activeIpCols, colId];
+              if (next.length === 0) return;
+              void updateVisualPreferences({ overviewIpColumnsOrder: next });
+            };
+
+            const moveIpColumn = (colId: string, dir: -1 | 1) => {
+              const idx = activeIpCols.indexOf(colId);
+              if (idx < 0) return;
+              const targetIdx = idx + dir;
+              if (targetIdx < 0 || targetIdx >= activeIpCols.length) return;
+              const copy = [...activeIpCols];
+              const [moved] = copy.splice(idx, 1);
+              copy.splice(targetIdx, 0, moved);
+              void updateVisualPreferences({ overviewIpColumnsOrder: copy });
+            };
+
+            const sortedIps = [...ips].sort((a, b) => {
+              let cmp = 0;
+              if (ipSortCol === 'address') {
+                cmp = a.ipInt - b.ipInt;
+              } else if (ipSortCol === 'gateway') {
+                cmp = (a.gateway ?? '').localeCompare(b.gateway ?? '', 'es', {
+                  numeric: true,
+                });
+              } else if (ipSortCol === 'category') {
+                cmp = IP_CATEGORY_LABELS[a.category].localeCompare(
+                  IP_CATEGORY_LABELS[b.category],
+                  'es'
+                );
+              } else if (ipSortCol === 'device') {
+                const da = devMap.get(a.deviceId)?.name ?? '';
+                const dbName = devMap.get(b.deviceId)?.name ?? '';
+                cmp = da.localeCompare(dbName, 'es', { numeric: true });
+              } else if (ipSortCol === 'vlan') {
+                cmp = (a.vlanId ?? 0) - (b.vlanId ?? 0);
+              } else {
+                cmp = (a.notes ?? '').localeCompare(b.notes ?? '', 'es');
+              }
+              return ipSortDir === 'asc' ? cmp : -cmp;
+            });
+
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Haz clic en cualquier cabecera para ordenar filas o pulsa «Columnas y orden» para reordenar cómo aparecen las columnas.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowIpColumnConfig((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <Settings2 className="h-3.5 w-3.5 text-emerald-500" />
+                    <span>Columnas y orden</span>
+                  </button>
+                </div>
+
+                {showIpColumnConfig && (
+                  <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.04] p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        Orden activo de columnas (usa ◀ ▶ para mover y marca/desmarca para mostrar):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void updateVisualPreferences({
+                            overviewIpColumnsOrder: DEFAULT_IP_COL_IDS,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Restaurar orden</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeIpCols.map((colId, idx) => {
+                        const meta = ALL_IP_COLS.find((c) => c.id === colId)!;
+                        return (
+                          <div
+                            key={colId}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-white px-2 py-1 font-semibold text-slate-800 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveIpColumn(colId, -1)}
+                              title="Mover columna a la izquierda"
+                              className="rounded p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                            >
+                              <ArrowLeft className="h-3 w-3" />
+                            </button>
+                            <span>{meta.label}</span>
+                            <button
+                              type="button"
+                              disabled={idx === activeIpCols.length - 1}
+                              onClick={() => moveIpColumn(colId, 1)}
+                              title="Mover columna a la derecha"
+                              className="rounded p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                            >
+                              <ArrowRight className="h-3 w-3" />
+                            </button>
+                            {activeIpCols.length > 1 && (
                               <button
                                 type="button"
-                                onClick={() => setEditingDevice(owner)}
-                                className="text-emerald-600 hover:underline dark:text-emerald-400"
+                                onClick={() => toggleIpColumn(colId)}
+                                title="Ocultar columna"
+                                className="ml-0.5 rounded p-0.5 text-slate-400 hover:text-red-500"
                               >
-                                {owner.name}
-                              </button>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="py-2 pl-3 text-right">
-                            {owner && (
-                              <button
-                                type="button"
-                                onClick={() => setAddressingDevice(owner)}
-                                className="text-sky-600 hover:underline dark:text-sky-400"
-                              >
-                                Configurar IP
+                                <X className="h-3 w-3" />
                               </button>
                             )}
-                          </td>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {ALL_IP_COLS.some((c) => !activeIpCols.includes(c.id)) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[11px] text-slate-500">
+                          Columnas disponibles para añadir:
+                        </span>
+                        {ALL_IP_COLS.filter(
+                          (c) => !activeIpCols.includes(c.id)
+                        ).map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => toggleIpColumn(c.id)}
+                            className="rounded-lg border border-dashed border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            + {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  {sortedIps.length === 0 ? (
+                    <p className="py-6 text-center text-slate-500">
+                      No hay direcciones IP registradas todavía.
+                    </p>
+                  ) : (
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-slate-800">
+                          {activeIpCols.map((colId) => {
+                            const meta = ALL_IP_COLS.find(
+                              (c) => c.id === colId
+                            )!;
+                            return (
+                              <th
+                                key={colId}
+                                onClick={() => {
+                                  if (ipSortCol === colId) {
+                                    setIpSortDir((d) =>
+                                      d === 'asc' ? 'desc' : 'asc'
+                                    );
+                                  } else {
+                                    setIpSortCol(colId);
+                                    setIpSortDir('asc');
+                                  }
+                                }}
+                                className="cursor-pointer px-3 py-2 first:pl-0 hover:text-emerald-500"
+                              >
+                                <span className="inline-flex items-center gap-1">
+                                  {meta.label}
+                                  <ArrowUpDown className="h-3 w-3 opacity-60" />
+                                </span>
+                              </th>
+                            );
+                          })}
+                          <th className="py-2 pl-3 text-right">Editar</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                        {sortedIps.map((ip) => {
+                          const owner = devMap.get(ip.deviceId);
+                          return (
+                            <tr key={ip.id}>
+                              {activeIpCols.map((colId) => {
+                                if (colId === 'address') {
+                                  return (
+                                    <td
+                                      key={colId}
+                                      className="px-3 py-2 font-mono font-bold text-slate-900 first:pl-0 dark:text-white"
+                                    >
+                                      {ip.address}/{ip.prefixLength}
+                                    </td>
+                                  );
+                                }
+                                if (colId === 'gateway') {
+                                  return (
+                                    <td
+                                      key={colId}
+                                      className="px-3 py-2 font-mono text-slate-600 first:pl-0 dark:text-slate-300"
+                                    >
+                                      {ip.gateway || '—'}
+                                    </td>
+                                  );
+                                }
+                                if (colId === 'category') {
+                                  return (
+                                    <td
+                                      key={colId}
+                                      className="px-3 py-2 text-slate-600 first:pl-0 dark:text-slate-300"
+                                    >
+                                      {IP_CATEGORY_LABELS[ip.category]}
+                                    </td>
+                                  );
+                                }
+                                if (colId === 'device') {
+                                  return (
+                                    <td
+                                      key={colId}
+                                      className="px-3 py-2 font-semibold first:pl-0"
+                                    >
+                                      {owner ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingDevice(owner)}
+                                          className="text-emerald-600 hover:underline dark:text-emerald-400"
+                                        >
+                                          {owner.name}
+                                        </button>
+                                      ) : (
+                                        '—'
+                                      )}
+                                    </td>
+                                  );
+                                }
+                                if (colId === 'vlan') {
+                                  return (
+                                    <td
+                                      key={colId}
+                                      className="px-3 py-2 font-mono text-slate-600 first:pl-0 dark:text-slate-300"
+                                    >
+                                      {ip.vlanId !== undefined
+                                        ? `VLAN ${ip.vlanId}`
+                                        : '—'}
+                                    </td>
+                                  );
+                                }
+                                return (
+                                  <td
+                                    key={colId}
+                                    className="px-3 py-2 text-slate-500 first:pl-0 dark:text-slate-400"
+                                  >
+                                    {ip.notes || '—'}
+                                  </td>
+                                );
+                              })}
+                              <td className="py-2 pl-3 text-right">
+                                {owner && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddressingDevice(owner)}
+                                    className="text-sky-600 hover:underline dark:text-sky-400"
+                                  >
+                                    Configurar IP
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
                     {activeTab === 'turbines' && (
             <div>

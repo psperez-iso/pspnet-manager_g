@@ -25,6 +25,7 @@ import {
 } from '../../domain/models/catalogs';
 import type {
   CustomDeviceTypeDefinition,
+  CustomRealisticIconDefinition,
   RoleIconMapping,
 } from '../../domain/models/entities';
 import {
@@ -81,6 +82,8 @@ export interface DeviceNodeData extends Record<string, unknown> {
   textColor?: string;
   roleDefaultIcons?: RoleIconMapping;
   realisticRoleIcons?: RoleIconMapping;
+  realisticCatalogCustomImages?: Record<string, string>;
+  customRealisticIcons?: CustomRealisticIconDefinition[];
   isSimpleDiagramMode?: boolean;
   roleCustomLabels?: Record<string, string>;
   customDeviceTypes?: CustomDeviceTypeDefinition[];
@@ -373,7 +376,9 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
   if (d.isSimpleDiagramMode) {
     const realisticSpec = resolveRealisticIconSpec(
       d.isClusterBox ? 'device_cluster' : d.role,
-      d.realisticRoleIcons
+      d.realisticRoleIcons,
+      d.realisticCatalogCustomImages,
+      d.customRealisticIcons
     );
     const simpleIps = d.showDeviceIps ? d.ipLines : [];
     const linkedHostedChildren = d.embeddedChildren.filter(
@@ -449,7 +454,9 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         {linkedHostedChildren.map((ch) => {
           const childRealisticSpec = resolveRealisticIconSpec(
             ch.role,
-            d.realisticRoleIcons
+            d.realisticRoleIcons,
+            d.realisticCatalogCustomImages,
+            d.customRealisticIcons
           );
           const chIps = d.showDeviceIps ? ch.ipLines : [];
           return (

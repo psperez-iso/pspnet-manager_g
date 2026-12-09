@@ -6,6 +6,7 @@ import {
   parsePrefixOrMask,
 } from '../../domain/ipv4/ipv4Engine';
 import {
+  DEFAULT_AVIFAUNA_TECHNOLOGISTS,
   DEVICE_ROLE_LABELS,
   SELECTABLE_DEVICE_ROLES,
   WIND_TECHNOLOGISTS,
@@ -16,11 +17,12 @@ import type {
   Group,
   Installation,
   IpAddress,
+  WindTurbine,
 } from '../../domain/models/entities';
+import type { CreateInstallationInput } from '../../domain/models/schemas';
 import { db, type PSPnetDatabase } from '../../storage/db';
 import { appActionUndoService } from '../../storage/appActionUndoService';
 import { deletionUndoManager } from '../../storage/repositories/deletionUndoService';
-import type { CreateInstallationInput } from '../../domain/models/schemas';
 import {
   installationRepository,
   type UpdateInstallationPatch,
@@ -31,7 +33,9 @@ import {
 } from '../../storage/repositories/versioningHelper';
 import {
   formatCanonicalTurbineCode,
+  normalizeTurbineUniqueKey,
   syncInstallationToWindTurbines,
+  syncWindTurbinesToInstallation,
 } from '../../storage/repositories/windFarmSyncHelper';
 import { generateId, nowIso } from '../../utils/id';
 import {
@@ -43,29 +47,57 @@ import {
 
 export type InstallationTemplateKind = 'wind' | 'pv' | 'substation';
 
+export type DuplicateResolutionMode =
+  | 'block_until_resolved'
+  | 'update_existing'
+  | 'skip_row';
+
 export interface DiffChangeEntry {
   key: string;
-  action: 'add' | 'modify' | 'delete';
+  rowIndex: number;
+  action: 'add' | 'modify' | 'delete' | 'unchanged';
   title: string;
   detail: string;
   targetEntityId?: string;
+  /** Si coincide con un elemento ya existente o está repetido dentro del propio Excel */
+  duplicateKind?: 'existing_in_db' | 'duplicate_in_excel';
+  duplicateResolution?: DuplicateResolutionMode;
+  /** Errores de validación de campos obligatorios o formatos numéricos/IP */
+  validationErrors: string[];
   payload: Record<string, unknown>;
 }
 
 export interface SmartDiffPlan {
-  domain: 'network' | 'installations';
+  domain: 'network' | 'installations' | 'turbines';
   installationKind?: InstallationTemplateKind;
   targetInstallationId?: string;
   targetInstallationName: string;
   targetInstallationExists: boolean;
-  added: DiffChangeEntry[];
-  modified: DiffChangeEntry[];
+  entries: DiffChangeEntry[];
   deleted: DiffChangeEntry[];
 }
 
 function prefixToDottedMask(prefixLength: number): string {
   const spec = computeNetworkFromIpAndPrefix(0, prefixLength);
   return spec.subnetMask;
+}
+
+function getSafeRoleLabel(role: DeviceRole | string): string {
+  return role in DEVICE_ROLE_LABELS
+    ? DEVICE_ROLE_LABELS[role as DeviceRole]
+    : role;
+}
+
+/**
+ * Normaliza cabeceras de Excel limpiando asteriscos, símbolos ordinales (`º`, `°`), signos y espacios
+ * para que `Nº Aeros*`, `N° Aeros`, `No. Aeros` coincidan siempre con `'n aeros'`.
+ */
+export function normalizeExcelHeaderKey(rawHeader: string): string {
+  return normalizeForSearch(rawHeader)
+    .replace(/[º°]/g, '')
+    .replace(/[*.:()/_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function triggerBlobDownload(buffer: ArrayBuffer, fileName: string): void {
@@ -96,12 +128,6 @@ function styleHeaderRow(ws: ExcelJS.Worksheet, colCount: number): void {
     cell.alignment = { vertical: 'middle', horizontal: 'left' };
   }
   ws.views = [{ state: 'frozen', ySplit: 1 }];
-}
-
-function getSafeRoleLabel(role: DeviceRole | string): string {
-  return role in DEVICE_ROLE_LABELS
-    ? DEVICE_ROLE_LABELS[role as DeviceRole]
-    : role;
 }
 
 export function resolveRoleFromLabelOrKey(raw: string): DeviceRole {
@@ -143,8 +169,7 @@ export function resolveRoleFromLabelOrKey(raw: string): DeviceRole {
 }
 
 /**
- * Descarga la nueva Plantilla de Red (.xlsx) con los 13 campos exactos y desplegable en `Tipo*`.
- * Puede descargarse vacía (`installationId` vacío) o rellena con los dispositivos actuales de un parque.
+ * 1. PLANTILLA DE RED (.xlsx): Vacía o rellena con los equipos e IPs de una instalación seleccionada.
  */
 export async function downloadNetworkSmartTemplateExcel(
   installationId?: string,
@@ -172,7 +197,7 @@ export async function downloadNetworkSmartTemplateExcel(
 
   ws.columns = [
     { header: headers[0], key: 'deviceName', width: 24 },
-    { header: headers[1], key: 'roleLabel', width: 32 },
+    { header: headers[1], key: 'roleLabel', width: 34 },
     { header: headers[2], key: 'vendor', width: 16 },
     { header: headers[3], key: 'model', width: 16 },
     { header: headers[4], key: 'serialNumber', width: 16 },
@@ -187,7 +212,6 @@ export async function downloadNetworkSmartTemplateExcel(
   ];
   styleHeaderRow(ws, headers.length);
 
-  // Hoja oculta de catálogo para el desplegable nativo de `Tipo*`
   const wsCat = wb.addWorksheet('_Catalogos');
   wsCat.state = 'veryHidden';
   const roleOptions = SELECTABLE_DEVICE_ROLES.map((r) => DEVICE_ROLE_LABELS[r]);
@@ -250,7 +274,6 @@ export async function downloadNetworkSmartTemplateExcel(
     }
   }
 
-  // Validación desplegable en Columna B (`Tipo*`) para filas 2..500
   const maxValidationRows = Math.max(500, ws.rowCount + 100);
   for (let r = 2; r <= maxValidationRows; r += 1) {
     ws.getCell(r, 2).dataValidation = {
@@ -263,31 +286,25 @@ export async function downloadNetworkSmartTemplateExcel(
     };
   }
 
-  // 2ª Pestaña: Leyenda y Manual de uso (ignorada automáticamente por la app al cargar)
   const wsManual = wb.addWorksheet('Leyenda_y_Manual');
-  const manualData = [
+  [
     ['MANUAL DE USO Y LEYENDA — PLANTILLA DE RED (PSPnet Manager)'],
-    ['Nota: Esta pestaña («Leyenda_y_Manual») es informativa y la aplicación la ignora por completo al importar.'],
+    ['Nota: Esta segunda pestaña («Leyenda_y_Manual») es informativa y la aplicación la ignora al cargar.'],
     [],
     ['CAMPO', 'OBLIGATORIO', 'DESCRIPCIÓN TÉCNICA'],
     ['Dispositivo*', 'SÍ', 'Nombre único identificativo del dispositivo en la instalación (ej. Firewall, Switch, Router, UCS).'],
-    ['Tipo*', 'SÍ (Desplegable)', 'Rol técnico del equipo. Selecciónalo directamente usando la flecha desplegable de la celda.'],
-    ['Proveedor', 'Opcional', 'Fabricante o marca del hardware (Cisco, Fortinet, Ingeteam, Moxa, Fujitsu…).'],
+    ['Tipo*', 'SÍ (Desplegable)', 'Rol técnico del equipo seleccionable en el desplegable.'],
+    ['Proveedor', 'Opcional', 'Fabricante o marca del hardware.'],
     ['Modelo', 'Opcional', 'Modelo comercial del equipo.'],
-    ['Nº Serie', 'Opcional', 'Número de serie físico del equipo.'],
-    ['Armario', 'Opcional', 'Armario, bastidor, ubicación o grupo donde está alojado. Si no existe, se crea automáticamente.'],
-    ['IP CORP', 'Opcional', 'Dirección IPv4 corporativa / NAT / Telecontrol sin barra (ej. 10.205.33.7) o con CIDR.'],
-    ['Mask', 'Opcional', 'Máscara de red de la IP CORP (ej. 255.255.255.240 o 28).'],
-    ['Gateway', 'Opcional', 'Puerta de enlace IPv4 de la red corporativa (ej. 10.205.33.1).'],
-    ['IP Local', 'Opcional', 'Dirección IPv4 local de planta (ej. 192.168.1.10).'],
-    ['Mask Local', 'Opcional', 'Máscara de red de la IP Local (ej. 255.255.255.0 o 24).'],
-    ['GW Local', 'Opcional', 'Puerta de enlace IPv4 de la red local (ej. 192.168.1.1).'],
-    ['Observaciones', 'Opcional', 'Notas técnicas. Si descargas la plantilla rellena de un parque, borras una fila y vuelves a cargarla en modo sincronización completa, la app detectará la baja y pedirá confirmación con código aleatorio.'],
-  ];
-  manualData.forEach((row) => wsManual.addRow(row));
-  wsManual.getColumn(1).width = 20;
+    ['Nº Serie', 'Opcional', 'Número de serie físico.'],
+    ['Armario', 'Opcional', 'Armario, ubicación o grupo donde está alojado. Si no existe, se crea automáticamente.'],
+    ['IP CORP / Mask / Gateway', 'Opcional', 'Dirección IPv4 corporativa/NAT, su máscara (ej. 255.255.255.240) y puerta de enlace.'],
+    ['IP Local / Mask Local / GW Local', 'Opcional', 'Dirección IPv4 local de planta, máscara local y gateway local.'],
+    ['Observaciones', 'Opcional', 'Notas técnicas adicionales.'],
+  ].forEach((row) => wsManual.addRow(row));
+  wsManual.getColumn(1).width = 28;
   wsManual.getColumn(2).width = 18;
-  wsManual.getColumn(3).width = 95;
+  wsManual.getColumn(3).width = 90;
 
   const stamp = getSpainFileTimestamp(false);
   const buffer = await wb.xlsx.writeBuffer();
@@ -298,10 +315,14 @@ export async function downloadNetworkSmartTemplateExcel(
 }
 
 /**
- * Descarga las 3 Plantillas específicas de Instalaciones: Eólica (`wind`), Fotovoltaica (`pv`) y Subestación (`substation`).
+ * 2. PLANTILLAS DE INSTALACIONES (Eólica, Solar FV y SET SIN campo Liberada Mw):
+ * Permite descargarlas vacías (`sourceScope = 'empty'`), rellenas con una instalación concreta (`sourceScope = installationId`)
+ * o rellenas con todas las instalaciones de esa tipología (`sourceScope = 'all'`).
  */
 export async function downloadInstallationsTemplateExcel(
-  kind: InstallationTemplateKind
+  kind: InstallationTemplateKind,
+  sourceScope: 'empty' | 'all' | string = 'empty',
+  database: PSPnetDatabase = db
 ): Promise<void> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PSPnet Manager';
@@ -316,6 +337,25 @@ export async function downloadInstallationsTemplateExcel(
   const ws = wb.addWorksheet(sheetTitle);
   const wsCat = wb.addWorksheet('_Catalogos');
   wsCat.state = 'veryHidden';
+
+  let sourceInstallations: Installation[] = [];
+  let slug = 'Vacia';
+  if (sourceScope !== 'empty') {
+    const all = await database.installations
+      .where('type')
+      .equals(kind)
+      .toArray();
+    all.sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+    if (sourceScope === 'all') {
+      sourceInstallations = all;
+      slug = 'Todas';
+    } else {
+      sourceInstallations = all.filter((i) => i.id === sourceScope);
+      if (sourceInstallations[0]) {
+        slug = sourceInstallations[0].name.replace(/[^a-zA-Z0-9_-]+/g, '_');
+      }
+    }
+  }
 
   if (kind === 'wind') {
     const headers = [
@@ -332,26 +372,63 @@ export async function downloadInstallationsTemplateExcel(
       'Observaciones',
     ];
     ws.columns = [
-      { header: headers[0], width: 26 },
-      { header: headers[1], width: 12 },
-      { header: headers[2], width: 14 },
-      { header: headers[3], width: 14 },
-      { header: headers[4], width: 20 },
-      { header: headers[5], width: 13 },
-      { header: headers[6], width: 24 },
-      { header: headers[7], width: 18 },
-      { header: headers[8], width: 18 },
-      { header: headers[9], width: 18 },
-      { header: headers[10], width: 28 },
+      { header: headers[0], key: 'name', width: 26 },
+      { header: headers[1], key: 'code', width: 12 },
+      { header: headers[2], key: 'nomMw', width: 14 },
+      { header: headers[3], key: 'relMw', width: 14 },
+      { header: headers[4], key: 'loc', width: 20 },
+      { header: headers[5], key: 'aeros', width: 13 },
+      { header: headers[6], key: 'tech', width: 24 },
+      { header: headers[7], key: 'aviM', width: 18 },
+      { header: headers[8], key: 'aviA', width: 18 },
+      { header: headers[9], key: 'chiro', width: 18 },
+      { header: headers[10], key: 'notes', width: 28 },
     ];
     styleHeaderRow(ws, headers.length);
+
+    for (const inst of sourceInstallations) {
+      const tbs = await database.windTurbines
+        .where('installationId')
+        .equals(inst.id)
+        .toArray();
+      const count = inst.turbineCount ?? tbs.length;
+      const aviM = inst.avifaunaConfig?.enabled
+        ? inst.avifaunaConfig.allTurbinesManual
+          ? 'ALL'
+          : inst.avifaunaConfig.manualTurbinesList || ''
+        : '';
+      const aviA = inst.avifaunaConfig?.enabled
+        ? inst.avifaunaConfig.allTurbinesAuto
+          ? 'ALL'
+          : inst.avifaunaConfig.autoTurbinesList || ''
+        : '';
+      const chiro = inst.chiropteraConfig?.enabled
+        ? inst.chiropteraConfig.allTurbinesAuto
+          ? 'ALL'
+          : inst.chiropteraConfig.autoTurbinesList || ''
+        : '';
+
+      ws.addRow({
+        name: inst.name,
+        code: inst.code ?? '',
+        nomMw: inst.nominalPowerMw ?? '',
+        relMw: inst.releasedPowerMw ?? '',
+        loc: inst.location ?? '',
+        aeros: count,
+        tech: (inst.turbineTechnologists ?? []).join(', '),
+        aviM,
+        aviA,
+        chiro,
+        notes: inst.notes ?? '',
+      });
+    }
 
     WIND_TECHNOLOGISTS.forEach((t, idx) => {
       wsCat.getCell(idx + 1, 1).value = t;
     });
 
-    for (let r = 2; r <= 300; r += 1) {
-      // Nominal Mw y Liberada Mw sólo números decimales >= 0
+    const maxR = Math.max(300, ws.rowCount + 50);
+    for (let r = 2; r <= maxR; r += 1) {
       for (const colIdx of [3, 4]) {
         ws.getCell(r, colIdx).dataValidation = {
           type: 'decimal',
@@ -359,21 +436,19 @@ export async function downloadInstallationsTemplateExcel(
           allowBlank: true,
           formulae: [0],
           showErrorMessage: true,
-          errorTitle: 'Valor numérico obligatorio',
+          errorTitle: 'Sólo números',
           error: 'Introduce únicamente números (ej. 50 o 48.5).',
         };
       }
-      // Nº Aeros* entero >= 1
       ws.getCell(r, 6).dataValidation = {
         type: 'whole',
         operator: 'greaterThanOrEqual',
         allowBlank: false,
-        formulae: [0],
+        formulae: [1],
         showErrorMessage: true,
         errorTitle: 'Número entero',
-        error: 'Introduce el número entero de aerogeneradores.',
+        error: 'Introduce el número entero de aerogeneradores (>= 1).',
       };
-      // Tecnólogo*: muestra desplegable con todos los tecnólogos PERO permite escribir varios separados por comas (`showErrorMessage: false`)!
       ws.getCell(r, 7).dataValidation = {
         type: 'list',
         allowBlank: false,
@@ -389,24 +464,24 @@ export async function downloadInstallationsTemplateExcel(
     const wsMan = wb.addWorksheet('Leyenda_y_Manual');
     [
       ['MANUAL DE USO Y LEYENDA — PLANTILLA DE INSTALACIONES EÓLICAS'],
-      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La tipología «Planta eólica» se asigna automáticamente.'],
+      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La tipología «Planta eólica» y todos sus aerogeneradores se crean automáticamente.'],
       [],
       ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-      ['Nombre*', 'SÍ', 'Nombre oficial del parque eólico (ej. PE Saso Plano).'],
+      ['Nombre*', 'SÍ (Único)', 'Nombre oficial del parque eólico (ej. PE Saso Plano).'],
       ['Siglas', 'Opcional', 'Código o siglas cortas (ej. ESP).'],
       ['Nominal Mw', 'Opcional (Numérico)', 'Potencia nominal en MW (sólo números).'],
       ['Liberada Mw', 'Opcional (Numérico)', 'Potencia liberada en MW (sólo números).'],
       ['Ubicación', 'Opcional', 'Municipio / Provincia.'],
-      ['Nº Aeros*', 'SÍ (Entero)', 'Cantidad total de aerogeneradores del parque (ej. 25).'],
-      ['Tecnólogo*', 'SÍ (Desplegable / Múltiple)', 'Elige del desplegable o escribe varios separados por comas (ej. Gamesa, Vestas).'],
-      ['Avifauna M', 'Opcional', 'Números de aeros con Avifauna Manual separados por comas (ej. 1,2,3,4), escribe ALL para todos o déjalo vacío si no hay.'],
-      ['Avifauna A', 'Opcional', 'Números de aeros con Avifauna Automática separados por comas (ej. 5,6,7), escribe ALL para todos o déjalo vacío.'],
-      ['Quirópteros', 'Opcional', 'Números de aeros con Quirópteros separados por comas (ej. 1,2,3), escribe ALL para todos o déjalo vacío.'],
+      ['Nº Aeros*', 'SÍ (Entero >= 1)', 'Cantidad total de aerogeneradores del parque (crea automáticamente AE01..AEN).'],
+      ['Tecnólogo*', 'SÍ (Desplegable / Múltiple)', 'Elige del desplegable o escribe varios separados por comas (ej. Gamesa, Vestas). Si indicas varios, la app te permitirá asignar qué aeros son de cada tecnólogo antes de importar.'],
+      ['Avifauna M', 'Opcional', 'Números de aeros con Avifauna Manual separados por comas (ej. 1,2,3,4), ALL para todos o vacío.'],
+      ['Avifauna A', 'Opcional', 'Números de aeros con Avifauna Automática separados por comas (ej. 5,6,7), ALL para todos o vacío.'],
+      ['Quirópteros', 'Opcional', 'Números de aeros con Quirópteros separados por comas (ej. 1,2,3), ALL para todos o vacío.'],
       ['Observaciones', 'Opcional', 'Notas adicionales.'],
     ].forEach((row) => wsMan.addRow(row));
     wsMan.getColumn(1).width = 18;
     wsMan.getColumn(2).width = 24;
-    wsMan.getColumn(3).width = 90;
+    wsMan.getColumn(3).width = 95;
   } else if (kind === 'pv') {
     const headers = [
       'Nombre*',
@@ -419,18 +494,32 @@ export async function downloadInstallationsTemplateExcel(
       'Observaciones',
     ];
     ws.columns = [
-      { header: headers[0], width: 28 },
-      { header: headers[1], width: 12 },
-      { header: headers[2], width: 14 },
-      { header: headers[3], width: 14 },
-      { header: headers[4], width: 22 },
-      { header: headers[5], width: 14 },
-      { header: headers[6], width: 15 },
-      { header: headers[7], width: 30 },
+      { header: headers[0], key: 'name', width: 28 },
+      { header: headers[1], key: 'code', width: 12 },
+      { header: headers[2], key: 'nomMw', width: 14 },
+      { header: headers[3], key: 'relMw', width: 14 },
+      { header: headers[4], key: 'loc', width: 22 },
+      { header: headers[5], key: 'cts', width: 14 },
+      { header: headers[6], key: 'trackers', width: 15 },
+      { header: headers[7], key: 'notes', width: 30 },
     ];
     styleHeaderRow(ws, headers.length);
 
-    for (let r = 2; r <= 300; r += 1) {
+    for (const inst of sourceInstallations) {
+      ws.addRow({
+        name: inst.name,
+        code: inst.code ?? '',
+        nomMw: inst.nominalPowerMw ?? '',
+        relMw: inst.releasedPowerMw ?? '',
+        loc: inst.location ?? '',
+        cts: inst.pvConfig?.ctCount ?? '',
+        trackers: inst.pvConfig?.trackersCount ?? '',
+        notes: inst.notes ?? '',
+      });
+    }
+
+    const maxR = Math.max(300, ws.rowCount + 50);
+    for (let r = 2; r <= maxR; r += 1) {
       for (const colIdx of [3, 4]) {
         ws.getCell(r, colIdx).dataValidation = {
           type: 'decimal',
@@ -458,10 +547,10 @@ export async function downloadInstallationsTemplateExcel(
     const wsMan = wb.addWorksheet('Leyenda_y_Manual');
     [
       ['MANUAL DE USO Y LEYENDA — PLANTILLA DE INSTALACIONES FOTOVOLTAICAS (SOLAR)'],
-      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La tipología «Planta fotovoltaica» se asigna automáticamente.'],
+      ['Nota: Esta pestaña es informativa y la app la ignora al cargar.'],
       [],
       ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-      ['Nombre*', 'SÍ', 'Nombre de la planta solar fotovoltaica (ej. PFV Aljarafe).'],
+      ['Nombre*', 'SÍ (Único)', 'Nombre de la planta solar fotovoltaica.'],
       ['Siglas', 'Opcional', 'Código o siglas cortas.'],
       ['Nominal Mw', 'Opcional (Numérico)', 'Potencia nominal en MW (sólo números).'],
       ['Liberada Mw', 'Opcional (Numérico)', 'Potencia liberada en MW (sólo números).'],
@@ -474,42 +563,51 @@ export async function downloadInstallationsTemplateExcel(
     wsMan.getColumn(2).width = 22;
     wsMan.getColumn(3).width = 85;
   } else {
+    // PLANTILLA SET SIN CAMPO LIBERADA MW (eliminado según requerimiento)
     const headers = [
       'Nombre*',
       'Siglas',
       'Nominal Mw',
-      'Liberada Mw',
       'Ubicación',
       'Cabecera*',
       'Observaciones',
     ];
     ws.columns = [
-      { header: headers[0], width: 28 },
-      { header: headers[1], width: 12 },
-      { header: headers[2], width: 14 },
-      { header: headers[3], width: 14 },
-      { header: headers[4], width: 22 },
-      { header: headers[5], width: 14 },
-      { header: headers[6], width: 30 },
+      { header: headers[0], key: 'name', width: 28 },
+      { header: headers[1], key: 'code', width: 12 },
+      { header: headers[2], key: 'nomMw', width: 14 },
+      { header: headers[3], key: 'loc', width: 22 },
+      { header: headers[4], key: 'headerSet', width: 14 },
+      { header: headers[5], key: 'notes', width: 30 },
     ];
     styleHeaderRow(ws, headers.length);
+
+    for (const inst of sourceInstallations) {
+      ws.addRow({
+        name: inst.name,
+        code: inst.code ?? '',
+        nomMw: inst.nominalPowerMw ?? '',
+        loc: inst.location ?? '',
+        headerSet: inst.isHeaderSubstation ? 'SI' : 'NO',
+        notes: inst.notes ?? '',
+      });
+    }
 
     wsCat.getCell(1, 1).value = 'SI';
     wsCat.getCell(2, 1).value = 'NO';
 
-    for (let r = 2; r <= 300; r += 1) {
-      for (const colIdx of [3, 4]) {
-        ws.getCell(r, colIdx).dataValidation = {
-          type: 'decimal',
-          operator: 'greaterThanOrEqual',
-          allowBlank: true,
-          formulae: [0],
-          showErrorMessage: true,
-          errorTitle: 'Sólo números',
-          error: 'Introduce únicamente valores numéricos en MW.',
-        };
-      }
-      ws.getCell(r, 6).dataValidation = {
+    const maxR = Math.max(300, ws.rowCount + 50);
+    for (let r = 2; r <= maxR; r += 1) {
+      ws.getCell(r, 3).dataValidation = {
+        type: 'decimal',
+        operator: 'greaterThanOrEqual',
+        allowBlank: true,
+        formulae: [0],
+        showErrorMessage: true,
+        errorTitle: 'Sólo números',
+        error: 'Introduce únicamente valores numéricos en MW.',
+      };
+      ws.getCell(r, 5).dataValidation = {
         type: 'list',
         allowBlank: false,
         formulae: ["'_Catalogos'!$A$1:$A$2"],
@@ -522,13 +620,12 @@ export async function downloadInstallationsTemplateExcel(
     const wsMan = wb.addWorksheet('Leyenda_y_Manual');
     [
       ['MANUAL DE USO Y LEYENDA — PLANTILLA DE SUBESTACIONES (SET)'],
-      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La tipología «Subestación eléctrica» se asigna automáticamente.'],
+      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La plantilla SET no lleva Potencia Liberada.'],
       [],
       ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-      ['Nombre*', 'SÍ', 'Nombre oficial de la subestación (ej. SET Colectora 220kV).'],
+      ['Nombre*', 'SÍ (Único)', 'Nombre oficial de la subestación (ej. SET Colectora 220kV).'],
       ['Siglas', 'Opcional', 'Código o siglas cortas.'],
       ['Nominal Mw', 'Opcional (Numérico)', 'Potencia nominal en MW (sólo números).'],
-      ['Liberada Mw', 'Opcional (Numérico)', 'Potencia liberada en MW (sólo números; en SET se conserva como referencia si aplica).'],
       ['Ubicación', 'Opcional', 'Municipio / Provincia.'],
       ['Cabecera*', 'SÍ (SI / NO)', 'Desplegable obligatorio: elige SI si es Subestación de Cabecera o NO en caso contrario.'],
       ['Observaciones', 'Opcional', 'Notas adicionales.'],
@@ -544,13 +641,173 @@ export async function downloadInstallationsTemplateExcel(
     kind === 'wind' ? 'Eolica' : kind === 'pv' ? 'Fotovoltaica' : 'SET';
   triggerBlobDownload(
     buffer as ArrayBuffer,
-    `Plantilla_Instalaciones_${suffix}_${stamp}.xlsx`
+    `Plantilla_Instalaciones_${suffix}_${slug}_${stamp}.xlsx`
   );
 }
 
 /**
- * Autodetecta si una hoja Excel corresponde a una de las 3 Plantillas de Instalaciones (`wind`, `pv`, `substation`)
- * o a Inventario de Red / Aerogeneradores.
+ * 3. PLANTILLA DE AEROGENERADORES (.xlsx): Vacía o rellena con los aerogeneradores actuales de un parque eólico.
+ */
+export async function downloadTurbinesSmartTemplateExcel(
+  installationId?: string,
+  database: PSPnetDatabase = db
+): Promise<void> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'PSPnet Manager';
+
+  const ws = wb.addWorksheet('Aerogeneradores');
+  const headers = [
+    'Nº Máquina*',
+    'Tecnólogo',
+    'Modelo',
+    'Tipo de PLC',
+    'Versión SW',
+    'Versión Alarmas',
+    'Avifauna',
+    'Tecnólogo Avifauna',
+    'Quirópteros',
+    'Tecnólogo Quirópteros',
+    'Observaciones',
+  ];
+
+  ws.columns = [
+    { header: headers[0], key: 'num', width: 15 },
+    { header: headers[1], key: 'tech', width: 18 },
+    { header: headers[2], key: 'model', width: 16 },
+    { header: headers[3], key: 'plc', width: 18 },
+    { header: headers[4], key: 'sw', width: 15 },
+    { header: headers[5], key: 'alarms', width: 17 },
+    { header: headers[6], key: 'aviMode', width: 15 },
+    { header: headers[7], key: 'aviTech', width: 20 },
+    { header: headers[8], key: 'chiro', width: 14 },
+    { header: headers[9], key: 'chiroTech', width: 22 },
+    { header: headers[10], key: 'notes', width: 28 },
+  ];
+  styleHeaderRow(ws, headers.length);
+
+  const wsCat = wb.addWorksheet('_Catalogos');
+  wsCat.state = 'veryHidden';
+  WIND_TECHNOLOGISTS.forEach((t, i) => {
+    wsCat.getCell(i + 1, 1).value = t;
+  });
+  ['Ninguna', 'Automática', 'Manual'].forEach((m, i) => {
+    wsCat.getCell(i + 1, 2).value = m;
+  });
+  ['NO', 'SI'].forEach((c, i) => {
+    wsCat.getCell(i + 1, 3).value = c;
+  });
+  DEFAULT_AVIFAUNA_TECHNOLOGISTS.forEach((ft, i) => {
+    wsCat.getCell(i + 1, 4).value = ft;
+  });
+
+  let slug = 'Vacia';
+  if (installationId) {
+    const [inst, turbines] = await Promise.all([
+      database.installations.get(installationId),
+      database.windTurbines
+        .where('installationId')
+        .equals(installationId)
+        .toArray(),
+    ]);
+    if (inst) {
+      slug = inst.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    }
+    turbines.sort((a, b) =>
+      a.turbineNumber.localeCompare(b.turbineNumber, 'es', { numeric: true })
+    );
+    for (const t of turbines) {
+      ws.addRow({
+        num: t.turbineNumber,
+        tech: t.technologist ?? '',
+        model: t.model ?? '',
+        plc: t.plcType ?? '',
+        sw: t.swVersion ?? '',
+        alarms: t.alarmsVersion ?? '',
+        aviMode:
+          t.avifaunaMode === 'auto'
+            ? 'Automática'
+            : t.avifaunaMode === 'manual'
+              ? 'Manual'
+              : 'Ninguna',
+        aviTech:
+          t.avifaunaTechnologist ??
+          (t.avifaunaMode === 'auto' ? t.faunaTechnologist ?? '' : ''),
+        chiro: t.hasChiroptera ? 'SI' : 'NO',
+        chiroTech:
+          t.chiropteraTechnologist ??
+          (t.hasChiroptera ? t.faunaTechnologist ?? '' : ''),
+        notes: t.notes ?? '',
+      });
+    }
+  }
+
+  const maxR = Math.max(400, ws.rowCount + 80);
+  for (let r = 2; r <= maxR; r += 1) {
+    ws.getCell(r, 2).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`'_Catalogos'!$A$1:$A$${WIND_TECHNOLOGISTS.length}`],
+      showErrorMessage: false,
+    };
+    ws.getCell(r, 7).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ["'_Catalogos'!$B$1:$B$3"],
+      showErrorMessage: true,
+      errorTitle: 'Valor Avifauna',
+      error: 'Elige Ninguna, Automática o Manual.',
+    };
+    ws.getCell(r, 8).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`'_Catalogos'!$D$1:$D$${DEFAULT_AVIFAUNA_TECHNOLOGISTS.length}`],
+      showErrorMessage: false,
+    };
+    ws.getCell(r, 9).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ["'_Catalogos'!$C$1:$C$2"],
+      showErrorMessage: true,
+      errorTitle: 'Valor Quirópteros',
+      error: 'Elige SI o NO.',
+    };
+    ws.getCell(r, 10).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`'_Catalogos'!$D$1:$D$${DEFAULT_AVIFAUNA_TECHNOLOGISTS.length}`],
+      showErrorMessage: false,
+    };
+  }
+
+  const wsMan = wb.addWorksheet('Leyenda_y_Manual');
+  [
+    ['MANUAL DE USO Y LEYENDA — PLANTILLA DE AEROGENERADORES (PSPnet Manager)'],
+    ['Nota: Esta pestaña es informativa y la app la ignora al cargar.'],
+    [],
+    ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
+    ['Nº Máquina*', 'SÍ (Único)', 'Código único del aerogenerador en el parque (ej. AE01, AE02). No se permiten duplicados.'],
+    ['Tecnólogo', 'Recomendado', 'Fabricante de la máquina (desplegable o texto libre).'],
+    ['Modelo / Tipo de PLC / Versión SW / Versión Alarmas', 'Opcional', 'Datos técnicos del aerogenerador y su software de control.'],
+    ['Avifauna', 'Opcional (Desplegable)', 'Ninguna, Automática o Manual.'],
+    ['Tecnólogo Avifauna', 'Opcional', 'Tecnólogo independiente del sistema de Avifauna Automática (ej. DTBird, Biodiv).'],
+    ['Quirópteros', 'Opcional (SI / NO)', 'SI cuando dispone de sistema de detección de quirópteros; NO en caso contrario.'],
+    ['Tecnólogo Quirópteros', 'Opcional', 'Tecnólogo independiente del sistema de Quirópteros.'],
+    ['Observaciones', 'Opcional', 'Notas técnicas.'],
+  ].forEach((row) => wsMan.addRow(row));
+  wsMan.getColumn(1).width = 24;
+  wsMan.getColumn(2).width = 22;
+  wsMan.getColumn(3).width = 90;
+
+  const stamp = getSpainFileTimestamp(false);
+  const buffer = await wb.xlsx.writeBuffer();
+  triggerBlobDownload(
+    buffer as ArrayBuffer,
+    `Plantilla_Aerogeneradores_${slug}_${stamp}.xlsx`
+  );
+}
+
+/**
+ * Autodetecta la familia y tipología de una hoja Excel subida.
  */
 export function detectTemplateKindFromSheet(
   sheetName: string,
@@ -559,30 +816,30 @@ export function detectTemplateKindFromSheet(
   | { family: 'installations'; kind: InstallationTemplateKind }
   | { family: 'network' }
   | { family: 'turbines' } {
-  const normSheet = normalizeForSearch(sheetName);
-  const normHeaders = headers.map((h) => normalizeForSearch(h));
+  const normSheet = normalizeExcelHeaderKey(sheetName);
+  const normHeaders = headers.map((h) => normalizeExcelHeaderKey(h));
 
   if (
-    normSheet.includes('instalaciones_eolica') ||
-    normHeaders.some((h) => h.includes('n aeros') || h.includes('avifauna m'))
+    normSheet.includes('instalaciones eolica') ||
+    normHeaders.some((h) => h === 'n aeros' || h === 'avifauna m')
   ) {
     return { family: 'installations', kind: 'wind' };
   }
   if (
-    normSheet.includes('instalaciones_solar') ||
-    normHeaders.some((h) => h.includes('n cts') || h.includes('n trackers'))
+    normSheet.includes('instalaciones solar') ||
+    normHeaders.some((h) => h === 'n cts' || h === 'n trackers')
   ) {
     return { family: 'installations', kind: 'pv' };
   }
   if (
-    normSheet.includes('instalaciones_set') ||
-    normHeaders.some((h) => h === 'cabecera*' || h === 'cabecera')
+    normSheet.includes('instalaciones set') ||
+    normHeaders.some((h) => h === 'cabecera')
   ) {
     return { family: 'installations', kind: 'substation' };
   }
   if (
     normSheet.includes('aerogenerador') ||
-    normHeaders.some((h) => h.includes('maquina') || h.includes('tipo de plc'))
+    normHeaders.some((h) => h === 'n maquina' || h === 'tipo de plc')
   ) {
     return { family: 'turbines' };
   }
@@ -593,9 +850,10 @@ function getCellByAliases(
   row: Record<string, string>,
   aliases: string[]
 ): string {
+  const normAliases = aliases.map((a) => normalizeExcelHeaderKey(a));
   for (const [k, val] of Object.entries(row)) {
-    const nk = normalizeForSearch(k).replace(/\*/g, '').trim();
-    if (aliases.some((a) => nk === a)) {
+    const nk = normalizeExcelHeaderKey(k);
+    if (normAliases.includes(nk)) {
       return sanitizeText(val);
     }
   }
@@ -624,8 +882,32 @@ function parseFaunaCodesField(
   return { all: false, listStr: formatted.join(', ') };
 }
 
+function parseStrictNonNegativeNumber(
+  raw: string,
+  fieldLabel: string,
+  integerOnly: boolean,
+  errors: string[]
+): number | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.replace(',', '.');
+  const num = Number(normalized);
+  if (Number.isNaN(num) || num < 0) {
+    errors.push(`«${fieldLabel}» tiene un valor numérico inválido (${raw}).`);
+    return undefined;
+  }
+  if (integerOnly && !Number.isInteger(num)) {
+    errors.push(`«${fieldLabel}» debe ser un número entero (${raw}).`);
+    return Math.round(num);
+  }
+  return num;
+}
+
 /**
- * Construye el plan diferencial (altas, modificaciones y eliminaciones) para una Plantilla de Instalaciones (Eólica, FV o SET).
+ * ANÁLISIS PREVIO DE PLANTILLA DE INSTALACIONES (Eólica, Solar FV, SET):
+ * - Comprueba errores de campos obligatorios y formatos numéricos / SI-NO.
+ * - Comprueba duplicados dentro del propio Excel y contra instalaciones ya existentes en la App:
+ *   Permite corregir el nombre ahí mismo, actualizar la existente (si vienes de plantilla rellena) o rechazar/omitir la fila.
+ * - Prepara el reparto interactivo de aerogeneradores cuando hay 2 o más tecnólogos en un parque eólico.
  */
 export async function buildInstallationsDiffPlan(
   rows: Array<Record<string, string>>,
@@ -636,33 +918,58 @@ export async function buildInstallationsDiffPlan(
   const byNormName = new Map(
     existingAll.map((i) => [normalizeForSearch(i.name), i])
   );
+  const byNormCode = new Map(
+    existingAll
+      .filter((i) => Boolean(i.code))
+      .map((i) => [normalizeForSearch(i.code!), i])
+  );
 
-  const added: DiffChangeEntry[] = [];
-  const modified: DiffChangeEntry[] = [];
+  const seenExcelNames = new Set<string>();
+  const seenExistingIdsInExcel = new Set<string>();
+  const entries: DiffChangeEntry[] = [];
   const deleted: DiffChangeEntry[] = [];
 
-  for (const row of rows) {
+  rows.forEach((row, idx) => {
+    const rowNumber = idx + 2;
     const name = getCellByAliases(row, ['nombre', 'instalacion', 'parque']);
-    if (!name) continue;
-
+    const code = getCellByAliases(row, ['siglas', 'codigo']) || undefined;
     const actionCol = getCellByAliases(row, ['accion', 'operacion']).toUpperCase();
-    const existing = byNormName.get(normalizeForSearch(name));
+
+    if (!name && !code) return;
+
+    const existing =
+      (name ? byNormName.get(normalizeForSearch(name)) : undefined) ??
+      (code ? byNormCode.get(normalizeForSearch(code)) : undefined);
+
+    if (existing) {
+      seenExistingIdsInExcel.add(existing.id);
+    }
 
     if (actionCol === 'ELIMINAR' || actionCol === 'BORRAR' || actionCol === 'DELETE') {
       if (existing) {
         deleted.push({
-          key: existing.id,
+          key: `del::${existing.id}`,
+          rowIndex: rowNumber,
           action: 'delete',
           title: existing.name,
-          detail: 'Marcada explícitamente para eliminar en la plantilla.',
+          detail: 'Marcada explícitamente con ELIMINAR en la plantilla.',
           targetEntityId: existing.id,
+          validationErrors: [],
           payload: {},
         });
       }
-      continue;
+      return;
     }
 
-    const code = getCellByAliases(row, ['siglas', 'codigo']) || undefined;
+    const errors: string[] = [];
+    if (!name || name.length < 2) {
+      errors.push('Falta el campo obligatorio «Nombre*» (mínimo 2 caracteres).');
+    }
+
+    const normName = normalizeForSearch(name);
+    const isDupInExcel = Boolean(normName && seenExcelNames.has(normName));
+    if (normName) seenExcelNames.add(normName);
+
     const nomRaw = getCellByAliases(row, ['nominal mw', 'potencia nominal']);
     const relRaw = getCellByAliases(row, ['liberada mw', 'potencia liberada']);
     const location = getCellByAliases(row, ['ubicacion', 'localizacion']);
@@ -670,19 +977,19 @@ export async function buildInstallationsDiffPlan(
       getCellByAliases(row, ['observaciones', 'notas'])
     );
 
-    const nominalPowerMw =
-      nomRaw !== '' && !Number.isNaN(Number(nomRaw.replace(',', '.')))
-        ? Number(nomRaw.replace(',', '.'))
-        : undefined;
+    const nominalPowerMw = parseStrictNonNegativeNumber(
+      nomRaw,
+      'Nominal Mw',
+      false,
+      errors
+    );
     const releasedPowerMw =
-      kind !== 'substation' &&
-      relRaw !== '' &&
-      !Number.isNaN(Number(relRaw.replace(',', '.')))
-        ? Number(relRaw.replace(',', '.'))
+      kind !== 'substation'
+        ? parseStrictNonNegativeNumber(relRaw, 'Liberada Mw', false, errors)
         : undefined;
 
     const payload: Record<string, unknown> = {
-      name,
+      name: name || `Fila_${rowNumber}`,
       code,
       type: kind,
       location,
@@ -693,15 +1000,25 @@ export async function buildInstallationsDiffPlan(
 
     if (kind === 'wind') {
       const aerosRaw = getCellByAliases(row, ['n aeros', 'no aeros', 'aeros']);
-      const turbineCount =
-        aerosRaw !== '' && !Number.isNaN(Number(aerosRaw))
-          ? Math.max(0, Math.round(Number(aerosRaw)))
-          : 0;
+      const parsedAeros = parseStrictNonNegativeNumber(
+        aerosRaw,
+        'Nº Aeros*',
+        true,
+        errors
+      );
+      if (parsedAeros === undefined || parsedAeros < 1) {
+        errors.push('«Nº Aeros*» es obligatorio y debe ser al menos 1.');
+      }
+      const turbineCount = parsedAeros ?? 0;
+
       const techRaw = getCellByAliases(row, ['tecnologo', 'tecnologos']);
       const turbineTechnologists = techRaw
         .split(/[,;/]+/)
         .map((s) => s.trim())
         .filter(Boolean);
+      if (turbineTechnologists.length === 0) {
+        errors.push('«Tecnólogo*» es obligatorio.');
+      }
 
       const aviM = parseFaunaCodesField(
         getCellByAliases(row, ['avifauna m', 'avifauna manual']),
@@ -718,6 +1035,9 @@ export async function buildInstallationsDiffPlan(
 
       payload.turbineCount = turbineCount;
       payload.turbineTechnologists = turbineTechnologists;
+      if (existing?.turbineTechAssignments && turbineTechnologists.length > 1) {
+        payload.turbineTechAssignments = { ...existing.turbineTechAssignments };
+      }
       payload.avifaunaConfig =
         aviM.all || aviA.all || aviM.listStr || aviA.listStr
           ? {
@@ -726,6 +1046,7 @@ export async function buildInstallationsDiffPlan(
               allTurbinesManual: !aviA.all && aviM.all,
               autoTurbinesList: aviA.listStr,
               manualTurbinesList: aviM.listStr,
+              autoTechnologist: existing?.avifaunaConfig?.autoTechnologist,
             }
           : { enabled: false, autoTurbinesList: '', manualTurbinesList: '' };
       payload.chiropteraConfig =
@@ -734,123 +1055,233 @@ export async function buildInstallationsDiffPlan(
               enabled: true,
               allTurbinesAuto: chiro.all,
               autoTurbinesList: chiro.listStr,
+              technologist: existing?.chiropteraConfig?.technologist,
             }
           : { enabled: false, autoTurbinesList: '' };
     } else if (kind === 'pv') {
       const ctsRaw = getCellByAliases(row, ['n cts', 'no cts', 'cts']);
       const trkRaw = getCellByAliases(row, ['n trackers', 'no trackers', 'trackers']);
+      const ctCount = parseStrictNonNegativeNumber(
+        ctsRaw,
+        'Nº CTs',
+        true,
+        errors
+      );
+      const trackersCount = parseStrictNonNegativeNumber(
+        trkRaw,
+        'Nº Trackers',
+        true,
+        errors
+      );
       payload.pvConfig = {
         ...(existing?.pvConfig ?? {}),
-        ctCount:
-          ctsRaw !== '' && !Number.isNaN(Number(ctsRaw))
-            ? Math.max(0, Math.round(Number(ctsRaw)))
-            : undefined,
-        trackersCount:
-          trkRaw !== '' && !Number.isNaN(Number(trkRaw))
-            ? Math.max(0, Math.round(Number(trkRaw)))
-            : undefined,
+        ctCount,
+        trackersCount,
       };
     } else {
       const cabRaw = getCellByAliases(row, ['cabecera']).toUpperCase();
+      if (!cabRaw || !['SI', 'SÍ', 'NO', 'YES', 'TRUE', 'FALSE'].includes(cabRaw)) {
+        errors.push('«Cabecera*» es obligatorio y debe ser SI o NO.');
+      }
       payload.isHeaderSubstation =
         cabRaw === 'SI' || cabRaw === 'SÍ' || cabRaw === 'YES' || cabRaw === 'TRUE';
     }
 
-    if (!existing) {
-      added.push({
-        key: `add::${name}`,
+    if (isDupInExcel) {
+      entries.push({
+        key: `row::${rowNumber}`,
+        rowIndex: rowNumber,
         action: 'add',
-        title: name,
+        title: String(payload.name),
+        detail: `Fila ${rowNumber}: Nombre repetido dentro del mismo archivo Excel. Corrígelo o descarta la fila.`,
+        duplicateKind: 'duplicate_in_excel',
+        duplicateResolution: 'block_until_resolved',
+        validationErrors: errors,
+        payload,
+      });
+      return;
+    }
+
+    if (!existing) {
+      entries.push({
+        key: `row::${rowNumber}`,
+        rowIndex: rowNumber,
+        action: 'add',
+        title: String(payload.name),
         detail:
           kind === 'wind'
             ? `Nueva planta eólica (En preparación) · ${payload.turbineCount ?? 0} aeros · ${(payload.turbineTechnologists as string[]).join(', ') || 'Sin tecnólogo'}`
             : kind === 'pv'
               ? `Nueva planta fotovoltaica (En preparación) · ${(payload.pvConfig as { ctCount?: number })?.ctCount ?? 0} CTs · ${(payload.pvConfig as { trackersCount?: number })?.trackersCount ?? 0} Trackers`
               : `Nueva SET (En preparación) · Cabecera: ${payload.isHeaderSubstation ? 'SÍ' : 'NO'}`,
+        validationErrors: errors,
         payload,
       });
-    } else {
-      const diffs: string[] = [];
-      if ((code ?? '') !== (existing.code ?? '')) {
-        diffs.push(`Siglas: ${existing.code || '—'} → ${code || '—'}`);
+      return;
+    }
+
+    // Ya existe en la base de datos: calcular si trae modificaciones respecto al parque guardado
+    const diffs: string[] = [];
+    if ((code ?? '') !== (existing.code ?? '')) {
+      diffs.push(`Siglas: ${existing.code || '—'} → ${code || '—'}`);
+    }
+    if (nominalPowerMw !== existing.nominalPowerMw) {
+      diffs.push(`Nominal: ${existing.nominalPowerMw ?? '—'} → ${nominalPowerMw ?? '—'} MW`);
+    }
+    if (kind !== 'substation' && releasedPowerMw !== existing.releasedPowerMw) {
+      diffs.push(`Liberada: ${existing.releasedPowerMw ?? '—'} → ${releasedPowerMw ?? '—'} MW`);
+    }
+    if (location !== existing.location) {
+      diffs.push(`Ubicación: ${existing.location || '—'} → ${location || '—'}`);
+    }
+    if (kind === 'wind') {
+      if (payload.turbineCount !== existing.turbineCount) {
+        diffs.push(`Nº Aeros: ${existing.turbineCount ?? 0} → ${payload.turbineCount}`);
       }
-      if (nominalPowerMw !== existing.nominalPowerMw) {
-        diffs.push(`Nominal: ${existing.nominalPowerMw ?? '—'} → ${nominalPowerMw ?? '—'} MW`);
+      const nextTechsStr = (payload.turbineTechnologists as string[]).join(', ');
+      const curTechsStr = (existing.turbineTechnologists ?? []).join(', ');
+      if (nextTechsStr !== curTechsStr) {
+        diffs.push(`Tecnólogos: ${curTechsStr || '—'} → ${nextTechsStr}`);
       }
-      if (kind !== 'substation' && releasedPowerMw !== existing.releasedPowerMw) {
-        diffs.push(`Liberada: ${existing.releasedPowerMw ?? '—'} → ${releasedPowerMw ?? '—'} MW`);
-      }
-      if (location !== existing.location) {
-        diffs.push(`Ubicación actualizada`);
-      }
-      if (kind === 'wind' && payload.turbineCount !== existing.turbineCount) {
-        diffs.push(`Aeros: ${existing.turbineCount ?? 0} → ${payload.turbineCount}`);
-      }
-      if (kind === 'pv') {
-        const nextPv = payload.pvConfig as { ctCount?: number; trackersCount?: number };
-        if (
-          nextPv.ctCount !== existing.pvConfig?.ctCount ||
-          nextPv.trackersCount !== existing.pvConfig?.trackersCount
-        ) {
-          diffs.push(
-            `FV CTs/Trackers: ${existing.pvConfig?.ctCount ?? 0}/${existing.pvConfig?.trackersCount ?? 0} → ${nextPv.ctCount ?? 0}/${nextPv.trackersCount ?? 0}`
-          );
-        }
-      }
+    }
+    if (kind === 'pv') {
+      const nextPv = payload.pvConfig as { ctCount?: number; trackersCount?: number };
       if (
-        kind === 'substation' &&
-        Boolean(payload.isHeaderSubstation) !== Boolean(existing.isHeaderSubstation)
+        nextPv.ctCount !== existing.pvConfig?.ctCount ||
+        nextPv.trackersCount !== existing.pvConfig?.trackersCount
       ) {
         diffs.push(
-          `Cabecera: ${existing.isHeaderSubstation ? 'SÍ' : 'NO'} → ${payload.isHeaderSubstation ? 'SÍ' : 'NO'}`
+          `CTs/Trackers: ${existing.pvConfig?.ctCount ?? 0}/${existing.pvConfig?.trackersCount ?? 0} → ${nextPv.ctCount ?? 0}/${nextPv.trackersCount ?? 0}`
         );
       }
-      if (notes !== existing.notes) {
-        diffs.push('Observaciones modificadas');
-      }
+    }
+    if (
+      kind === 'substation' &&
+      Boolean(payload.isHeaderSubstation) !== Boolean(existing.isHeaderSubstation)
+    ) {
+      diffs.push(
+        `Cabecera: ${existing.isHeaderSubstation ? 'SÍ' : 'NO'} → ${payload.isHeaderSubstation ? 'SÍ' : 'NO'}`
+      );
+    }
+    if (notes !== existing.notes) {
+      diffs.push('Observaciones modificadas');
+    }
 
-      if (diffs.length > 0 || kind === 'wind') {
-        modified.push({
-          key: existing.id,
-          action: 'modify',
-          title: existing.name,
-          detail: diffs.length > 0 ? diffs.join(' · ') : 'Actualización de parámetros eólicos/fauna',
-          targetEntityId: existing.id,
-          payload,
-        });
-      }
+    // Por defecto BLOQUEA el duplicado (`block_until_resolved`) para impedir duplicar instalaciones por error,
+    // permitiendo al usuario: 1) Corregir el nombre en vivo, 2) Autorizar actualizar la existente (si venía de plantilla rellena), o 3) Omitirla!
+    entries.push({
+      key: `row::${rowNumber}`,
+      rowIndex: rowNumber,
+      action: diffs.length > 0 ? 'modify' : 'unchanged',
+      title: existing.name,
+      detail:
+        diffs.length > 0
+          ? `Ya existe «${existing.name}». Diferencias detectadas: ${diffs.join(' · ')}`
+          : `Ya existe «${existing.name}» con idénticos datos (duplicado exacto).`,
+      targetEntityId: existing.id,
+      duplicateKind: 'existing_in_db',
+      duplicateResolution: 'block_until_resolved',
+      validationErrors: errors,
+      payload,
+    });
+  });
+
+  // Instalaciones de esa misma tipología ausentes en la hoja (por si cargó una plantilla rellena de "Todas" tras borrar alguna fila)
+  const existingOfSameKind = existingAll.filter((i) => i.type === kind);
+  for (const inst of existingOfSameKind) {
+    if (!seenExistingIdsInExcel.has(inst.id)) {
+      deleted.push({
+        key: `missing::${inst.id}`,
+        rowIndex: 0,
+        action: 'delete',
+        title: inst.name,
+        detail: 'Presente en la app pero ausente en las filas de esta plantilla.',
+        targetEntityId: inst.id,
+        validationErrors: [],
+        payload: {},
+      });
     }
   }
 
   return {
     domain: 'installations',
     installationKind: kind,
-    targetInstallationName: 'Catálogo de Instalaciones',
-    targetInstallationExists: existingAll.length > 0,
-    added,
-    modified,
+    targetInstallationName:
+      kind === 'wind'
+        ? 'Instalaciones Eólicas'
+        : kind === 'pv'
+          ? 'Instalaciones Fotovoltaicas'
+          : 'Subestaciones (SET)',
+    targetInstallationExists: existingOfSameKind.length > 0,
+    entries,
     deleted,
   };
 }
 
 /**
- * Ejecuta el plan diferencial de Instalaciones (creando en estado `En preparación`, actualizando o eliminando).
+ * Ejecuta el plan validado de Instalaciones creando TODOS sus elementos (incluidos todos los aerogeneradores AE01..AEN y reparto por tecnólogo).
  */
 export async function applyInstallationsDiffPlan(
   plan: SmartDiffPlan,
   includeDeletions: boolean,
   database: PSPnetDatabase = db
-): Promise<{ created: number; updated: number; deleted: number }> {
+): Promise<{ created: number; updated: number; deleted: number; skipped: number }> {
   if (database === db) {
-    await appActionUndoService.captureBeforeAction('Importación de plantilla de instalaciones');
+    await appActionUndoService.captureBeforeAction(
+      'Importación de plantilla de instalaciones'
+    );
   }
 
   let created = 0;
   let updated = 0;
   let deletedCnt = 0;
+  let skipped = 0;
 
-  for (const item of plan.added) {
+  for (const item of plan.entries) {
+    if (item.duplicateResolution === 'skip_row') {
+      skipped += 1;
+      continue;
+    }
+    if (item.duplicateResolution === 'block_until_resolved') {
+      throw new Error(
+        `Resuelve o descarta primero el duplicado en «${item.title}» antes de aplicar la carga.`
+      );
+    }
+    if (item.validationErrors.length > 0) {
+      throw new Error(
+        `Corrige los errores de «${item.title}»: ${item.validationErrors.join(' ')}`
+      );
+    }
+
     const p = item.payload;
+
+    if (
+      item.duplicateKind === 'existing_in_db' &&
+      item.duplicateResolution === 'update_existing' &&
+      item.targetEntityId
+    ) {
+      if (database === db) {
+        await installationRepository.update(
+          item.targetEntityId,
+          p as UpdateInstallationPatch
+        );
+      } else {
+        const cur = await database.installations.get(item.targetEntityId);
+        if (cur) {
+          const merged: Installation = {
+            ...cur,
+            ...(p as Partial<Installation>),
+            updatedAt: nowIso(),
+          };
+          await database.installations.put(merged);
+          await syncInstallationToWindTurbines(database, merged);
+        }
+      }
+      updated += 1;
+      continue;
+    }
+
+    // Alta de nueva instalación (creando también su esquema primario y TODOS sus aerogeneradores en `windTurbines`!)
     if (database === db) {
       await installationRepository.create({
         ...(p as unknown as CreateInstallationInput),
@@ -871,6 +1302,9 @@ export async function applyInstallationsDiffPlan(
         isHeaderSubstation: Boolean(p.isHeaderSubstation),
         turbineCount: p.turbineCount as number | undefined,
         turbineTechnologists: (p.turbineTechnologists as string[]) ?? [],
+        turbineTechAssignments: p.turbineTechAssignments as
+          | Record<string, string>
+          | undefined,
         pvConfig: p.pvConfig as Installation['pvConfig'],
         avifaunaConfig: p.avifaunaConfig as Installation['avifaunaConfig'],
         chiropteraConfig: p.chiropteraConfig as Installation['chiropteraConfig'],
@@ -885,25 +1319,6 @@ export async function applyInstallationsDiffPlan(
     created += 1;
   }
 
-  for (const item of plan.modified) {
-    if (!item.targetEntityId) continue;
-    if (database === db) {
-      await installationRepository.update(item.targetEntityId, item.payload as UpdateInstallationPatch);
-    } else {
-      const cur = await database.installations.get(item.targetEntityId);
-      if (cur) {
-        const merged: Installation = {
-          ...cur,
-          ...(item.payload as Partial<Installation>),
-          updatedAt: nowIso(),
-        };
-        await database.installations.put(merged);
-        await syncInstallationToWindTurbines(database, merged);
-      }
-    }
-    updated += 1;
-  }
-
   if (includeDeletions) {
     for (const item of plan.deleted) {
       if (!item.targetEntityId) continue;
@@ -916,34 +1331,467 @@ export async function applyInstallationsDiffPlan(
     }
   }
 
-  return { created, updated, deleted: deletedCnt };
+  return { created, updated, deleted: deletedCnt, skipped };
+}
+
+/**
+ * ANÁLISIS PREVIO DE PLANTILLA DE AEROGENERADORES (Vacía o Rellena):
+ * - Impide duplicados de Nº Máquina tanto dentro del Excel como contra máquinas existentes del parque.
+ * - Permite corregir el número de aero ahí mismo, actualizar la máquina existente (cuando viene de plantilla rellena) o rechazar/omitir la fila.
+ * - Detecta eliminaciones de aerogeneradores ausentes si se desea sincronización completa con código aleatorio.
+ */
+export async function buildTurbinesSmartDiffPlan(params: {
+  rows: Array<Record<string, string>>;
+  targetInstallationId?: string;
+  newInstallationName?: string;
+  database?: PSPnetDatabase;
+}): Promise<SmartDiffPlan> {
+  const {
+    rows,
+    targetInstallationId,
+    newInstallationName,
+    database = db,
+  } = params;
+
+  const existingInst = targetInstallationId
+    ? await database.installations.get(targetInstallationId)
+    : undefined;
+
+  const existingTurbines = existingInst
+    ? await database.windTurbines
+        .where('installationId')
+        .equals(existingInst.id)
+        .toArray()
+    : [];
+
+  const byUniqueKey = new Map<string, WindTurbine>();
+  for (const tb of existingTurbines) {
+    byUniqueKey.set(normalizeTurbineUniqueKey(tb.turbineNumber), tb);
+  }
+
+  const seenExcelKeys = new Set<string>();
+  const seenExistingIds = new Set<string>();
+  const entries: DiffChangeEntry[] = [];
+  const deleted: DiffChangeEntry[] = [];
+
+  rows.forEach((row, idx) => {
+    const rowNumber = idx + 2;
+    const numRaw = getCellByAliases(row, [
+      'n maquina',
+      'no maquina',
+      'maquina',
+      'numero',
+      'aerogenerador',
+      'aero',
+    ]);
+    const actionCol = getCellByAliases(row, ['accion', 'operacion']).toUpperCase();
+    if (!numRaw) return;
+
+    const uKey = normalizeTurbineUniqueKey(numRaw);
+    const matched = byUniqueKey.get(uKey);
+    if (matched) seenExistingIds.add(matched.id);
+
+    if (actionCol === 'ELIMINAR' || actionCol === 'BORRAR' || actionCol === 'DELETE') {
+      if (matched) {
+        deleted.push({
+          key: `del::${matched.id}`,
+          rowIndex: rowNumber,
+          action: 'delete',
+          title: matched.turbineNumber,
+          detail: 'Marcado con ELIMINAR en la plantilla.',
+          targetEntityId: matched.id,
+          validationErrors: [],
+          payload: {},
+        });
+      }
+      return;
+    }
+
+    const errors: string[] = [];
+    if (!numRaw.trim()) {
+      errors.push('Falta «Nº Máquina*».');
+    }
+
+    const isDupInExcel = seenExcelKeys.has(uKey);
+    seenExcelKeys.add(uKey);
+
+    const technologist = getCellByAliases(row, ['tecnologo']);
+    const model = getCellByAliases(row, ['modelo']);
+    const plcType = getCellByAliases(row, ['tipo de plc', 'plc']);
+    const swVersion = getCellByAliases(row, ['version sw', 'sw']);
+    const alarmsVersion = getCellByAliases(row, ['version alarmas', 'alarmas']);
+
+    const aviRaw = normalizeForSearch(getCellByAliases(row, ['avifauna']));
+    const avifaunaMode: 'none' | 'auto' | 'manual' =
+      aviRaw.startsWith('auto')
+        ? 'auto'
+        : aviRaw.startsWith('man')
+          ? 'manual'
+          : 'none';
+    const avifaunaTechnologist =
+      avifaunaMode === 'auto'
+        ? getCellByAliases(row, ['tecnologo avifauna']) || undefined
+        : undefined;
+
+    const chiroRaw = getCellByAliases(row, ['quiropteros', 'quiroptero']).toUpperCase();
+    const hasChiroptera =
+      chiroRaw === 'SI' || chiroRaw === 'SÍ' || chiroRaw === 'YES' || chiroRaw === 'TRUE';
+    const chiropteraTechnologist = hasChiroptera
+      ? getCellByAliases(row, ['tecnologo quiropteros']) || undefined
+      : undefined;
+
+    const notes = sanitizeMultilineText(
+      getCellByAliases(row, ['observaciones', 'notas'])
+    );
+
+    const payload = {
+      turbineNumber: numRaw,
+      technologist,
+      model,
+      plcType,
+      swVersion,
+      alarmsVersion,
+      avifaunaMode,
+      avifaunaTechnologist,
+      hasChiroptera,
+      chiropteraTechnologist,
+      notes,
+    };
+
+    if (isDupInExcel) {
+      entries.push({
+        key: `tbrow::${rowNumber}`,
+        rowIndex: rowNumber,
+        action: 'add',
+        title: numRaw,
+        detail: `Fila ${rowNumber}: Número de aerogenerador repetido dentro del mismo Excel.`,
+        duplicateKind: 'duplicate_in_excel',
+        duplicateResolution: 'block_until_resolved',
+        validationErrors: errors,
+        payload,
+      });
+      return;
+    }
+
+    if (!matched) {
+      entries.push({
+        key: `tbrow::${rowNumber}`,
+        rowIndex: rowNumber,
+        action: 'add',
+        title: numRaw,
+        detail: [
+          technologist || 'Sin tecnólogo',
+          model,
+          plcType,
+          swVersion,
+          avifaunaMode !== 'none' ? `Avifauna ${avifaunaMode}` : '',
+          hasChiroptera ? 'Quirópteros' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        validationErrors: errors,
+        payload,
+      });
+      return;
+    }
+
+    const diffs: string[] = [];
+    if (matched.technologist !== technologist) {
+      diffs.push(`Tecnólogo: ${matched.technologist || '—'} → ${technologist || '—'}`);
+    }
+    if (matched.model !== model) {
+      diffs.push(`Modelo: ${matched.model || '—'} → ${model || '—'}`);
+    }
+    if (matched.plcType !== plcType) {
+      diffs.push(`PLC: ${matched.plcType || '—'} → ${plcType || '—'}`);
+    }
+    if (matched.swVersion !== swVersion) {
+      diffs.push(`SW: ${matched.swVersion || '—'} → ${swVersion || '—'}`);
+    }
+    if (matched.alarmsVersion !== alarmsVersion) {
+      diffs.push(`Alarmas: ${matched.alarmsVersion || '—'} → ${alarmsVersion || '—'}`);
+    }
+    if ((matched.avifaunaMode ?? 'none') !== avifaunaMode) {
+      diffs.push(`Avifauna: ${matched.avifaunaMode ?? 'none'} → ${avifaunaMode}`);
+    }
+    if (Boolean(matched.hasChiroptera) !== hasChiroptera) {
+      diffs.push(`Quirópteros: ${matched.hasChiroptera ? 'SÍ' : 'NO'} → ${hasChiroptera ? 'SÍ' : 'NO'}`);
+    }
+    if (
+      (matched.avifaunaTechnologist ?? '') !== (avifaunaTechnologist ?? '') ||
+      (matched.chiropteraTechnologist ?? '') !== (chiropteraTechnologist ?? '')
+    ) {
+      diffs.push('Tecnólogo ambiental actualizado');
+    }
+    if (matched.notes !== notes) {
+      diffs.push('Observaciones modificadas');
+    }
+
+    entries.push({
+      key: `tbrow::${rowNumber}`,
+      rowIndex: rowNumber,
+      action: diffs.length > 0 ? 'modify' : 'unchanged',
+      title: matched.turbineNumber,
+      detail:
+        diffs.length > 0
+          ? `Ya existe «${matched.turbineNumber}». Cambios: ${diffs.join(' · ')}`
+          : `Ya existe «${matched.turbineNumber}» con los mismos datos (duplicado).`,
+      targetEntityId: matched.id,
+      duplicateKind: 'existing_in_db',
+      duplicateResolution: 'block_until_resolved',
+      validationErrors: errors,
+      payload,
+    });
+  });
+
+  for (const tb of existingTurbines) {
+    if (!seenExistingIds.has(tb.id)) {
+      deleted.push({
+        key: `tbmissing::${tb.id}`,
+        rowIndex: 0,
+        action: 'delete',
+        title: tb.turbineNumber,
+        detail: 'Presente en el parque pero eliminado de las filas de la plantilla.',
+        targetEntityId: tb.id,
+        validationErrors: [],
+        payload: {},
+      });
+    }
+  }
+
+  return {
+    domain: 'turbines',
+    targetInstallationId: existingInst?.id,
+    targetInstallationName:
+      existingInst?.name ?? (newInstallationName?.trim() || 'Nuevo Parque Eólico'),
+    targetInstallationExists: Boolean(existingInst),
+    entries,
+    deleted,
+  };
+}
+
+/**
+ * Aplica el plan validado de Aerogeneradores (creando parque si no existe, altas sin duplicar, modificaciones y bajas con deshacer).
+ */
+export async function applyTurbinesSmartDiffPlan(params: {
+  plan: SmartDiffPlan;
+  applyDeletions: boolean;
+  database?: PSPnetDatabase;
+}): Promise<{
+  installationId: string;
+  added: number;
+  modified: number;
+  deleted: number;
+  skipped: number;
+}> {
+  const { plan, applyDeletions, database = db } = params;
+
+  if (database === db) {
+    await appActionUndoService.captureBeforeAction(
+      `Carga de Plantilla de Aerogeneradores en «${plan.targetInstallationName}»`
+    );
+  }
+
+  let installationId = plan.targetInstallationId ?? '';
+  if (!installationId) {
+    if (database === db) {
+      const created = await installationRepository.create({
+        name: plan.targetInstallationName,
+        type: 'wind',
+        status: 'in_preparation',
+      });
+      installationId = created.installation.id;
+    } else {
+      installationId = generateId();
+      const now = nowIso();
+      await database.installations.add({
+        id: installationId,
+        name: plan.targetInstallationName,
+        type: 'wind',
+        location: '',
+        status: 'in_preparation',
+        notes: '',
+        customFields: {},
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  let added = 0;
+  let modified = 0;
+  let deletedCnt = 0;
+  let skipped = 0;
+
+  await database.transaction(
+    'rw',
+    getSnapshotTransactionTables(database),
+    async () => {
+      await markPendingReviewIfValidated(
+        database,
+        installationId,
+        'Carga de Plantilla de Aerogeneradores'
+      );
+
+      const now = nowIso();
+      const currentInPark = await database.windTurbines
+        .where('installationId')
+        .equals(installationId)
+        .toArray();
+      const occupiedKeys = new Map(
+        currentInPark.map((t) => [normalizeTurbineUniqueKey(t.turbineNumber), t.id])
+      );
+
+      for (const item of plan.entries) {
+        if (item.duplicateResolution === 'skip_row') {
+          skipped += 1;
+          continue;
+        }
+        if (item.duplicateResolution === 'block_until_resolved') {
+          throw new Error(
+            `Resuelve o descarta primero el duplicado «${item.title}» antes de importar.`
+          );
+        }
+        if (item.validationErrors.length > 0) {
+          throw new Error(item.validationErrors.join(' '));
+        }
+
+        const p = item.payload as {
+          turbineNumber: string;
+          technologist: string;
+          model: string;
+          plcType: string;
+          swVersion: string;
+          alarmsVersion: string;
+          avifaunaMode: 'none' | 'auto' | 'manual';
+          avifaunaTechnologist?: string;
+          hasChiroptera: boolean;
+          chiropteraTechnologist?: string;
+          notes: string;
+        };
+
+        if (
+          item.duplicateKind === 'existing_in_db' &&
+          item.duplicateResolution === 'update_existing' &&
+          item.targetEntityId
+        ) {
+          const cur = await database.windTurbines.get(item.targetEntityId);
+          if (cur) {
+            await database.windTurbines.put({
+              ...cur,
+              turbineNumber: p.turbineNumber,
+              technologist: p.technologist,
+              model: p.model,
+              plcType: p.plcType,
+              swVersion: p.swVersion,
+              alarmsVersion: p.alarmsVersion,
+              avifaunaMode: p.avifaunaMode,
+              avifaunaTechnologist: p.avifaunaTechnologist,
+              hasChiroptera: p.hasChiroptera,
+              chiropteraTechnologist: p.chiropteraTechnologist,
+              notes: p.notes,
+              updatedAt: now,
+            });
+            modified += 1;
+          }
+          continue;
+        }
+
+        const wantedKey = normalizeTurbineUniqueKey(p.turbineNumber);
+        if (occupiedKeys.has(wantedKey)) {
+          throw new Error(
+            `El número de máquina «${p.turbineNumber}» sigue estando duplicado en el parque.`
+          );
+        }
+
+        const newId = generateId();
+        await database.windTurbines.add({
+          id: newId,
+          installationId,
+          turbineNumber: p.turbineNumber,
+          technologist: p.technologist,
+          model: p.model,
+          plcType: p.plcType,
+          swVersion: p.swVersion,
+          alarmsVersion: p.alarmsVersion,
+          avifaunaMode: p.avifaunaMode,
+          avifaunaTechnologist: p.avifaunaTechnologist,
+          hasChiroptera: p.hasChiroptera,
+          chiropteraTechnologist: p.chiropteraTechnologist,
+          notes: p.notes,
+          createdAt: now,
+          updatedAt: now,
+        });
+        occupiedKeys.set(wantedKey, newId);
+        added += 1;
+      }
+
+      if (applyDeletions && plan.deleted.length > 0) {
+        const idsToDel = plan.deleted
+          .map((d) => d.targetEntityId)
+          .filter((id): id is string => Boolean(id));
+        if (idsToDel.length > 0) {
+          const removedItems = (
+            await Promise.all(idsToDel.map((id) => database.windTurbines.get(id)))
+          ).filter((t): t is WindTurbine => Boolean(t));
+          if (removedItems.length > 0) {
+            deletionUndoManager.push({
+              label: `${removedItems.length} aerogenerador(es) eliminados por Plantilla Excel`,
+              payload: { windTurbines: removedItems },
+            });
+            await database.windTurbines.bulkDelete(idsToDel);
+            deletedCnt = removedItems.length;
+          }
+        }
+      }
+
+      await syncWindTurbinesToInstallation(database, installationId);
+    }
+  );
+
+  return { installationId, added, modified, deleted: deletedCnt, skipped };
 }
 
 function parseIpWithSeparateMask(
   rawIp: string,
   rawMask: string,
-  defaultPrefix: number
+  defaultPrefix: number,
+  fieldName: string,
+  errors: string[]
 ): { address: string; prefixLength: number } | null {
   const clean = sanitizeText(rawIp);
   if (!clean) return null;
   if (clean.includes('/')) {
     const [ipPart, prefPart] = clean.split('/');
     const ipClean = sanitizeText(ipPart);
-    if (!isValidIpv4(ipClean)) return null;
-    return {
-      address: ipClean,
-      prefixLength: parsePrefixOrMask(prefPart) ?? defaultPrefix,
-    };
+    if (!isValidIpv4(ipClean)) {
+      errors.push(`«${fieldName}» no es una IPv4 válida (${rawIp}).`);
+      return null;
+    }
+    const p = parsePrefixOrMask(prefPart);
+    if (p === null) {
+      errors.push(`Prefijo inválido en «${fieldName}» (${rawIp}).`);
+      return null;
+    }
+    return { address: ipClean, prefixLength: p };
   }
-  if (!isValidIpv4(clean)) return null;
-  const pref = rawMask ? parsePrefixOrMask(rawMask) ?? defaultPrefix : defaultPrefix;
-  return { address: clean, prefixLength: pref };
+  if (!isValidIpv4(clean)) {
+    errors.push(`«${fieldName}» no es una IPv4 válida (${rawIp}).`);
+    return null;
+  }
+  if (rawMask) {
+    const parsedM = parsePrefixOrMask(rawMask);
+    if (parsedM === null) {
+      errors.push(`Máscara inválida para «${fieldName}» (${rawMask}).`);
+      return { address: clean, prefixLength: defaultPrefix };
+    }
+    return { address: clean, prefixLength: parsedM };
+  }
+  return { address: clean, prefixLength: defaultPrefix };
 }
 
 /**
- * Construye el plan diferencial completo para la Plantilla de Red sobre una instalación existente o nueva:
- * Detecta equipos nuevos (`added`), equipos existentes cuyos campos o IPs/máscaras/gateways cambiaron (`modified`),
- * y equipos de esa instalación ausentes en la plantilla o marcados con `ELIMINAR` (`deleted`).
+ * ANÁLISIS DIFERENCIAL DE PLANTILLA DE RED:
  */
 export async function buildNetworkSmartDiffPlan(params: {
   rows: Array<Record<string, string>>;
@@ -998,18 +1846,18 @@ export async function buildNetworkSmartDiffPlan(params: {
 
   const seenExistingIds = new Set<string>();
   const explicitlyDeletedIds = new Set<string>();
-  const added: DiffChangeEntry[] = [];
-  const modified: DiffChangeEntry[] = [];
+  const entries: DiffChangeEntry[] = [];
   const deleted: DiffChangeEntry[] = [];
 
-  for (const row of rows) {
+  rows.forEach((row, idx) => {
+    const rowNumber = idx + 2;
     const devName = getCellByAliases(row, [
       'dispositivo',
       'equipo',
       'nombre',
       'hostname',
     ]);
-    if (!devName) continue;
+    if (!devName) return;
 
     const actionCol = getCellByAliases(row, ['accion', 'operacion']).toUpperCase();
     const matched = devByNormName.get(normalizeForSearch(devName));
@@ -1019,17 +1867,20 @@ export async function buildNetworkSmartDiffPlan(params: {
         explicitlyDeletedIds.add(matched.id);
         seenExistingIds.add(matched.id);
         deleted.push({
-          key: matched.id,
+          key: `del::${matched.id}`,
+          rowIndex: rowNumber,
           action: 'delete',
           title: matched.name,
           detail: 'Marcado con acción ELIMINAR en la plantilla.',
           targetEntityId: matched.id,
+          validationErrors: [],
           payload: {},
         });
       }
-      continue;
+      return;
     }
 
+    const errors: string[] = [];
     const roleRaw = getCellByAliases(row, ['tipo', 'rol']);
     const role = resolveRoleFromLabelOrKey(roleRaw || devName);
     const vendor = getCellByAliases(row, ['proveedor', 'fabricante', 'marca']);
@@ -1040,17 +1891,27 @@ export async function buildNetworkSmartDiffPlan(params: {
     const ipCorpParsed = parseIpWithSeparateMask(
       getCellByAliases(row, ['ip corp', 'ip nat', 'ip corporativa']),
       getCellByAliases(row, ['mask', 'mascara']),
-      28
+      28,
+      'IP CORP',
+      errors
     );
     const gwCorpRaw = getCellByAliases(row, ['gateway', 'gw']);
+    if (gwCorpRaw && !isValidIpv4(gwCorpRaw)) {
+      errors.push(`«Gateway» no es una IPv4 válida (${gwCorpRaw}).`);
+    }
     const gwCorp = gwCorpRaw && isValidIpv4(gwCorpRaw) ? gwCorpRaw : undefined;
 
     const ipLocalParsed = parseIpWithSeparateMask(
       getCellByAliases(row, ['ip local', 'ip planta']),
       getCellByAliases(row, ['mask local', 'mascara local']),
-      24
+      24,
+      'IP Local',
+      errors
     );
     const gwLocalRaw = getCellByAliases(row, ['gw local', 'gateway local']);
+    if (gwLocalRaw && !isValidIpv4(gwLocalRaw)) {
+      errors.push(`«GW Local» no es una IPv4 válida (${gwLocalRaw}).`);
+    }
     const gwLocal = gwLocalRaw && isValidIpv4(gwLocalRaw) ? gwLocalRaw : undefined;
 
     const notes = sanitizeMultilineText(
@@ -1078,94 +1939,100 @@ export async function buildNetworkSmartDiffPlan(params: {
       ]
         .filter(Boolean)
         .join(' · ');
-      added.push({
-        key: `add::${devName}::${added.length}`,
+      entries.push({
+        key: `netrow::${rowNumber}`,
+        rowIndex: rowNumber,
         action: 'add',
         title: devName,
         detail: `${DEVICE_ROLE_LABELS[role]}${cabinetName ? ` · Armario: ${cabinetName}` : ''}${ipDesc ? ` · ${ipDesc}` : ''}`,
+        validationErrors: errors,
         payload: rowPayload,
       });
-    } else {
-      seenExistingIds.add(matched.id);
-      const curCabinet = matched.groupId ? grpNameById.get(matched.groupId) ?? '' : '';
-      const curIps = ipsByDev.get(matched.id) ?? [];
-      const curCorp = curIps.find(
-        (i) => i.category === 'nat_corporate' || i.category === 'tso_telecontrol'
-      );
-      const curLoc = curIps.find(
-        (i) =>
-          i.category === 'local' ||
-          i.category === 'management' ||
-          i.category === 'additional'
-      );
-
-      const diffs: string[] = [];
-      if (matched.role !== role) {
-        diffs.push(`Tipo: ${getSafeRoleLabel(matched.role)} → ${DEVICE_ROLE_LABELS[role]}`);
-      }
-      if ((matched.vendor ?? '') !== vendor) {
-        diffs.push(`Proveedor: ${matched.vendor || '—'} → ${vendor || '—'}`);
-      }
-      if ((matched.model ?? '') !== (model || '')) {
-        diffs.push(`Modelo: ${matched.model || '—'} → ${model || '—'}`);
-      }
-      if ((matched.serialNumber ?? '') !== (serialNumber || '')) {
-        diffs.push(`Serie: ${matched.serialNumber || '—'} → ${serialNumber || '—'}`);
-      }
-      if (normalizeForSearch(curCabinet) !== normalizeForSearch(cabinetName)) {
-        diffs.push(`Armario: ${curCabinet || 'Sin armario'} → ${cabinetName || 'Sin armario'}`);
-      }
-
-      const curCorpStr = curCorp
-        ? `${curCorp.address}/${curCorp.prefixLength} (${curCorp.gateway ?? ''})`
-        : '';
-      const nextCorpStr = ipCorpParsed
-        ? `${ipCorpParsed.address}/${ipCorpParsed.prefixLength} (${gwCorp ?? ''})`
-        : '';
-      if (curCorpStr !== nextCorpStr) {
-        diffs.push(
-          `IP CORP: ${curCorp ? `${curCorp.address}/${curCorp.prefixLength}` : '—'} → ${ipCorpParsed ? `${ipCorpParsed.address}/${ipCorpParsed.prefixLength}` : '—'}`
-        );
-      }
-
-      const curLocStr = curLoc
-        ? `${curLoc.address}/${curLoc.prefixLength} (${curLoc.gateway ?? ''})`
-        : '';
-      const nextLocStr = ipLocalParsed
-        ? `${ipLocalParsed.address}/${ipLocalParsed.prefixLength} (${gwLocal ?? ''})`
-        : '';
-      if (curLocStr !== nextLocStr) {
-        diffs.push(
-          `IP Local: ${curLoc ? `${curLoc.address}/${curLoc.prefixLength}` : '—'} → ${ipLocalParsed ? `${ipLocalParsed.address}/${ipLocalParsed.prefixLength}` : '—'}`
-        );
-      }
-
-      if ((matched.notes ?? '') !== notes) {
-        diffs.push('Observaciones actualizadas');
-      }
-
-      if (diffs.length > 0) {
-        modified.push({
-          key: matched.id,
-          action: 'modify',
-          title: matched.name,
-          detail: diffs.join(' · '),
-          targetEntityId: matched.id,
-          payload: rowPayload,
-        });
-      }
+      return;
     }
-  }
 
-  // Detectar equipos existentes en el parque que fueron borrados de la hoja Excel descargada
+    seenExistingIds.add(matched.id);
+    const curCabinet = matched.groupId ? grpNameById.get(matched.groupId) ?? '' : '';
+    const curIps = ipsByDev.get(matched.id) ?? [];
+    const curCorp = curIps.find(
+      (i) => i.category === 'nat_corporate' || i.category === 'tso_telecontrol'
+    );
+    const curLoc = curIps.find(
+      (i) =>
+        i.category === 'local' ||
+        i.category === 'management' ||
+        i.category === 'additional'
+    );
+
+    const diffs: string[] = [];
+    if (matched.role !== role) {
+      diffs.push(`Tipo: ${getSafeRoleLabel(matched.role)} → ${DEVICE_ROLE_LABELS[role]}`);
+    }
+    if ((matched.vendor ?? '') !== vendor) {
+      diffs.push(`Proveedor: ${matched.vendor || '—'} → ${vendor || '—'}`);
+    }
+    if ((matched.model ?? '') !== (model || '')) {
+      diffs.push(`Modelo: ${matched.model || '—'} → ${model || '—'}`);
+    }
+    if ((matched.serialNumber ?? '') !== (serialNumber || '')) {
+      diffs.push(`Serie: ${matched.serialNumber || '—'} → ${serialNumber || '—'}`);
+    }
+    if (normalizeForSearch(curCabinet) !== normalizeForSearch(cabinetName)) {
+      diffs.push(`Armario: ${curCabinet || 'Sin armario'} → ${cabinetName || 'Sin armario'}`);
+    }
+
+    const curCorpStr = curCorp
+      ? `${curCorp.address}/${curCorp.prefixLength} (${curCorp.gateway ?? ''})`
+      : '';
+    const nextCorpStr = ipCorpParsed
+      ? `${ipCorpParsed.address}/${ipCorpParsed.prefixLength} (${gwCorp ?? ''})`
+      : '';
+    if (curCorpStr !== nextCorpStr) {
+      diffs.push(
+        `IP CORP: ${curCorp ? `${curCorp.address}/${curCorp.prefixLength}` : '—'} → ${ipCorpParsed ? `${ipCorpParsed.address}/${ipCorpParsed.prefixLength}` : '—'}`
+      );
+    }
+
+    const curLocStr = curLoc
+      ? `${curLoc.address}/${curLoc.prefixLength} (${curLoc.gateway ?? ''})`
+      : '';
+    const nextLocStr = ipLocalParsed
+      ? `${ipLocalParsed.address}/${ipLocalParsed.prefixLength} (${gwLocal ?? ''})`
+      : '';
+    if (curLocStr !== nextLocStr) {
+      diffs.push(
+        `IP Local: ${curLoc ? `${curLoc.address}/${curLoc.prefixLength}` : '—'} → ${ipLocalParsed ? `${ipLocalParsed.address}/${ipLocalParsed.prefixLength}` : '—'}`
+      );
+    }
+
+    if ((matched.notes ?? '') !== notes) {
+      diffs.push('Observaciones actualizadas');
+    }
+
+    if (diffs.length > 0) {
+      entries.push({
+        key: `netrow::${rowNumber}`,
+        rowIndex: rowNumber,
+        action: 'modify',
+        title: matched.name,
+        detail: diffs.join(' · '),
+        targetEntityId: matched.id,
+        validationErrors: errors,
+        payload: rowPayload,
+      });
+    }
+  });
+
   for (const d of existingDevs) {
     if (!seenExistingIds.has(d.id) && !explicitlyDeletedIds.has(d.id)) {
       deleted.push({
-        key: d.id,
+        key: `netmissing::${d.id}`,
+        rowIndex: 0,
         action: 'delete',
         title: d.name,
         detail: 'Presente actualmente en el parque pero eliminado de las filas de la plantilla.',
         targetEntityId: d.id,
+        validationErrors: [],
         payload: {},
       });
     }
@@ -1177,15 +2044,13 @@ export async function buildNetworkSmartDiffPlan(params: {
     targetInstallationName:
       existingInst?.name ?? (newInstallationName?.trim() || 'Nueva Instalación'),
     targetInstallationExists: Boolean(existingInst),
-    added,
-    modified,
+    entries,
     deleted,
   };
 }
 
 /**
- * Aplica el plan diferencial de Red (creando la instalación en `En preparación` si aún no existía,
- * insertando nuevos equipos, actualizando modificados y, si `applyDeletions === true`, eliminando bajas).
+ * Aplica el plan diferencial de Red.
  */
 export async function applyNetworkSmartDiffPlan(params: {
   plan: SmartDiffPlan;
@@ -1377,8 +2242,12 @@ export async function applyNetworkSmartDiffPlan(params: {
         }
       };
 
-      // 1. Altas
-      for (const item of plan.added) {
+      for (const item of plan.entries) {
+        if (item.duplicateResolution === 'skip_row') continue;
+        if (item.validationErrors.length > 0) {
+          throw new Error(item.validationErrors.join(' '));
+        }
+
         const p = item.payload as {
           name: string;
           role: DeviceRole;
@@ -1392,74 +2261,59 @@ export async function applyNetworkSmartDiffPlan(params: {
           gwLocal?: string;
           notes: string;
         };
-        const groupId = await ensureCabinetId(p.cabinetName);
-        const devId = generateId();
-        await database.devices.add({
-          id: devId,
-          installationId,
-          groupId,
-          name: p.name,
-          role: p.role,
-          vendor: p.vendor,
-          model: p.model,
-          serialNumber: p.serialNumber,
-          isHidden: false,
-          isVirtual: p.role === 'vm',
-          customFields: {},
-          notes: p.notes,
-          createdAt: now,
-          updatedAt: now,
-        });
-        await upsertDeviceIps(
-          devId,
-          p.ipCorp,
-          p.gwCorp,
-          p.ipLocal,
-          p.gwLocal
-        );
-        addedCnt += 1;
+
+        if (item.action === 'add') {
+          const groupId = await ensureCabinetId(p.cabinetName);
+          const devId = generateId();
+          await database.devices.add({
+            id: devId,
+            installationId,
+            groupId,
+            name: p.name,
+            role: p.role,
+            vendor: p.vendor,
+            model: p.model,
+            serialNumber: p.serialNumber,
+            isHidden: false,
+            isVirtual: p.role === 'vm',
+            customFields: {},
+            notes: p.notes,
+            createdAt: now,
+            updatedAt: now,
+          });
+          await upsertDeviceIps(
+            devId,
+            p.ipCorp,
+            p.gwCorp,
+            p.ipLocal,
+            p.gwLocal
+          );
+          addedCnt += 1;
+        } else if (item.action === 'modify' && item.targetEntityId) {
+          const curDev = await database.devices.get(item.targetEntityId);
+          if (!curDev) continue;
+          const groupId = await ensureCabinetId(p.cabinetName);
+          await database.devices.put({
+            ...curDev,
+            groupId,
+            role: p.role,
+            vendor: p.vendor,
+            model: p.model,
+            serialNumber: p.serialNumber,
+            notes: p.notes,
+            updatedAt: now,
+          });
+          await upsertDeviceIps(
+            curDev.id,
+            p.ipCorp,
+            p.gwCorp,
+            p.ipLocal,
+            p.gwLocal
+          );
+          modifiedCnt += 1;
+        }
       }
 
-      // 2. Modificaciones
-      for (const item of plan.modified) {
-        if (!item.targetEntityId) continue;
-        const curDev = await database.devices.get(item.targetEntityId);
-        if (!curDev) continue;
-        const p = item.payload as {
-          name: string;
-          role: DeviceRole;
-          vendor: string;
-          model?: string;
-          serialNumber?: string;
-          cabinetName?: string;
-          ipCorp?: { address: string; prefixLength: number } | null;
-          gwCorp?: string;
-          ipLocal?: { address: string; prefixLength: number } | null;
-          gwLocal?: string;
-          notes: string;
-        };
-        const groupId = await ensureCabinetId(p.cabinetName);
-        await database.devices.put({
-          ...curDev,
-          groupId,
-          role: p.role,
-          vendor: p.vendor,
-          model: p.model,
-          serialNumber: p.serialNumber,
-          notes: p.notes,
-          updatedAt: now,
-        });
-        await upsertDeviceIps(
-          curDev.id,
-          p.ipCorp,
-          p.gwCorp,
-          p.ipLocal,
-          p.gwLocal
-        );
-        modifiedCnt += 1;
-      }
-
-      // 3. Eliminaciones (sólo si el usuario lo activó e introdujo el código aleatorio de seguridad)
       if (applyDeletions && plan.deleted.length > 0) {
         const idsToRemove = plan.deleted
           .map((d) => d.targetEntityId)
