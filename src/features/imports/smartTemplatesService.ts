@@ -20,7 +20,11 @@ import type {
 import { db, type PSPnetDatabase } from '../../storage/db';
 import { appActionUndoService } from '../../storage/appActionUndoService';
 import { deletionUndoManager } from '../../storage/repositories/deletionUndoService';
-import { installationRepository } from '../../storage/repositories/installationRepository';
+import type { CreateInstallationInput } from '../../domain/models/schemas';
+import {
+  installationRepository,
+  type UpdateInstallationPatch,
+} from '../../storage/repositories/installationRepository';
 import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
@@ -92,6 +96,12 @@ function styleHeaderRow(ws: ExcelJS.Worksheet, colCount: number): void {
     cell.alignment = { vertical: 'middle', horizontal: 'left' };
   }
   ws.views = [{ state: 'frozen', ySplit: 1 }];
+}
+
+function getSafeRoleLabel(role: DeviceRole | string): string {
+  return role in DEVICE_ROLE_LABELS
+    ? DEVICE_ROLE_LABELS[role as DeviceRole]
+    : role;
 }
 
 export function resolveRoleFromLabelOrKey(raw: string): DeviceRole {
@@ -224,7 +234,7 @@ export async function downloadNetworkSmartTemplateExcel(
 
       ws.addRow({
         deviceName: d.name,
-        roleLabel: DEVICE_ROLE_LABELS[d.role] ?? d.role,
+        roleLabel: getSafeRoleLabel(d.role),
         vendor: d.vendor ?? '',
         model: d.model ?? '',
         serialNumber: d.serialNumber ?? '',
@@ -843,7 +853,7 @@ export async function applyInstallationsDiffPlan(
     const p = item.payload;
     if (database === db) {
       await installationRepository.create({
-        ...(p as never),
+        ...(p as unknown as CreateInstallationInput),
         status: 'in_preparation',
       });
     } else {
@@ -878,7 +888,7 @@ export async function applyInstallationsDiffPlan(
   for (const item of plan.modified) {
     if (!item.targetEntityId) continue;
     if (database === db) {
-      await installationRepository.update(item.targetEntityId, item.payload as never);
+      await installationRepository.update(item.targetEntityId, item.payload as UpdateInstallationPatch);
     } else {
       const cur = await database.installations.get(item.targetEntityId);
       if (cur) {
@@ -1091,7 +1101,7 @@ export async function buildNetworkSmartDiffPlan(params: {
 
       const diffs: string[] = [];
       if (matched.role !== role) {
-        diffs.push(`Tipo: ${DEVICE_ROLE_LABELS[matched.role]} → ${DEVICE_ROLE_LABELS[role]}`);
+        diffs.push(`Tipo: ${getSafeRoleLabel(matched.role)} → ${DEVICE_ROLE_LABELS[role]}`);
       }
       if ((matched.vendor ?? '') !== vendor) {
         diffs.push(`Proveedor: ${matched.vendor || '—'} → ${vendor || '—'}`);

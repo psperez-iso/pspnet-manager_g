@@ -92,7 +92,6 @@ export const ImportsPage: React.FC = () => {
   );
   const [targetInstId, setTargetInstId] = useState<string>('');
   const [newInstName, setNewInstName] = useState('');
-  const [newInstCode, setNewInstCode] = useState('');
   const [newInstType, setNewInstType] = useState<InstallationType>('wind');
 
   const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
@@ -101,7 +100,6 @@ export const ImportsPage: React.FC = () => {
   const [columnMapping, setColumnMapping] = useState<
     Record<string, CanonicalImportField>
   >({});
-  const [saveTemplateName, setSaveTemplateName] = useState('');
 
   // Ventana emergente de diferencias (Altas / Modificaciones / Eliminaciones + Código aleatorio si hay bajas)
   const [diffModalPlan, setDiffModalPlan] = useState<SmartDiffPlan | null>(
@@ -302,7 +300,6 @@ export const ImportsPage: React.FC = () => {
         } else {
           const created = await installationRepository.create({
             name: newInstName.trim() || 'Nuevo Parque Eólico',
-            code: newInstCode.trim() || undefined,
             type: 'wind',
             status: 'in_preparation',
           });
@@ -318,7 +315,6 @@ export const ImportsPage: React.FC = () => {
         installationId: destinationId,
         mode: 'wind_turbines',
         previewRows,
-        templateNameToSave: saveTemplateName,
         columnMapping,
       });
       setSheets([]);
