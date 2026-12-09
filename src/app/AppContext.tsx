@@ -130,11 +130,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       customRealisticIcons?: CustomRealisticIconDefinition[];
       turbineVisibleFilters?: string[];
       overviewIpColumnsOrder?: string[];
-    realisticCatalogCustomLabels?: Record<string, string>;
-    realisticCatalogCustomImages?: Record<string, string>;
-    customRealisticIcons?: CustomRealisticIconDefinition[];
-    turbineVisibleFilters?: string[];
-    overviewIpColumnsOrder?: string[];
       roleCustomLabels?: Record<string, string>;
       roleTextColors?: Record<string, string>;
       customDeviceTypes?: CustomDeviceTypeDefinition[];

@@ -115,19 +115,347 @@ function triggerBlobDownload(buffer: ArrayBuffer, fileName: string): void {
 }
 
 function styleHeaderRow(ws: ExcelJS.Worksheet, colCount: number): void {
+  ws.properties.tabColor = { argb: 'FF0284C7' };
   const headerRow = ws.getRow(1);
-  headerRow.height = 24;
+  headerRow.height = 26;
   for (let c = 1; c <= colCount; c += 1) {
     const cell = headerRow.getCell(c);
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+    cell.font = {
+      name: 'Calibri',
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+      size: 10.5,
+    };
     cell.fill = {
       type: 'pattern',
       pattern: 'solid',
       fgColor: { argb: 'FF0F172A' },
     };
-    cell.alignment = { vertical: 'middle', horizontal: 'left' };
+    cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    cell.border = {
+      bottom: { style: 'medium', color: { argb: 'FF10B981' } },
+      right: { style: 'thin', color: { argb: 'FF334155' } },
+    };
   }
   ws.views = [{ state: 'frozen', ySplit: 1 }];
+}
+
+interface ManualFieldSpec {
+  field: string;
+  requirement: string;
+  description: string;
+  example: string;
+}
+
+/**
+ * Construye una pestaña «Leyenda_y_Manual» con diseño editorial limpio, legible y estructurado:
+ * - Cabecera corporativa con aviso destacado de pestaña ignorada al importar
+ * - Tabla diccionario con píldoras de color según obligatoriedad, texto ajustado con altura dinámica, cebra suave y columna de ejemplos en monoespaciado
+ * - Bloque inferior con guía rápida numerada paso a paso
+ */
+function buildStyledLegendAndManualSheet(
+  wb: ExcelJS.Workbook,
+  params: {
+    title: string;
+    subtitleNotice: string;
+    fields: ManualFieldSpec[];
+    workflowSteps: Array<{ stepTitle: string; detail: string }>;
+  }
+): ExcelJS.Worksheet {
+  const ws = wb.addWorksheet('Leyenda_y_Manual', {
+    properties: { tabColor: { argb: 'FF10B981' }, defaultRowHeight: 22 },
+    views: [{ showGridLines: false, state: 'frozen', ySplit: 5 }],
+  });
+
+  ws.columns = [
+    { key: 'margin', width: 3 },
+    { key: 'field', width: 28 },
+    { key: 'req', width: 25 },
+    { key: 'desc', width: 68 },
+    { key: 'example', width: 28 },
+  ];
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  };
+
+  // Fila 1: Margen superior limpio
+  ws.getRow(1).height = 10;
+
+  // Fila 2: Banner principal corporativo (B2:E2)
+  ws.mergeCells('B2:E2');
+  const titleRow = ws.getRow(2);
+  titleRow.height = 34;
+  const titleCell = ws.getCell('B2');
+  titleCell.value = `PSPnet Manager  ·  ${params.title}`;
+  titleCell.font = {
+    name: 'Calibri',
+    bold: true,
+    size: 13,
+    color: { argb: 'FFFFFFFF' },
+  };
+  titleCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0F172A' },
+  };
+  titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+  // Fila 3: Banda informativa esmeralda suave (B3:E3)
+  ws.mergeCells('B3:E3');
+  const subRow = ws.getRow(3);
+  subRow.height = 25;
+  const subCell = ws.getCell('B3');
+  subCell.value = `ℹ  ${params.subtitleNotice}`;
+  subCell.font = {
+    name: 'Calibri',
+    bold: true,
+    size: 9.5,
+    color: { argb: 'FF065F46' },
+  };
+  subCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFECFDF5' },
+  };
+  subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  for (let c = 2; c <= 5; c += 1) {
+    subRow.getCell(c).border = {
+      top: { style: 'medium', color: { argb: 'FF10B981' } },
+      bottom: { style: 'thin', color: { argb: 'FFA7F3D0' } },
+      left: c === 2 ? { style: 'thin', color: { argb: 'FFA7F3D0' } } : undefined,
+      right: c === 5 ? { style: 'thin', color: { argb: 'FFA7F3D0' } } : undefined,
+    };
+  }
+
+  // Fila 4: Separador
+  ws.getRow(4).height = 12;
+
+  // Fila 5: Cabecera de la tabla de campos (B5:E5)
+  const tblHeaderRow = ws.getRow(5);
+  tblHeaderRow.height = 26;
+  const colTitles = [
+    'COLUMNA / CAMPO',
+    'REQUISITO Y TIPO',
+    'DESCRIPCIÓN Y REGLA DE RELLENADO',
+    'EJEMPLO VÁLIDO',
+  ];
+  colTitles.forEach((txt, idx) => {
+    const cell = tblHeaderRow.getCell(idx + 2);
+    cell.value = txt;
+    cell.font = {
+      name: 'Calibri',
+      bold: true,
+      size: 10,
+      color: { argb: 'FFFFFFFF' },
+    };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF1E293B' },
+    };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: idx === 1 ? 'center' : 'left',
+      indent: idx === 1 ? 0 : 1,
+    };
+    cell.border = thinBorder;
+  });
+
+  // Filas de campos con cebra, píldora de obligatoriedad y altura auto-ajustada
+  let cursorRow = 6;
+  params.fields.forEach((f, idx) => {
+    const r = ws.getRow(cursorRow);
+    const estLines = Math.max(
+      1,
+      Math.ceil(f.description.length / 60),
+      Math.ceil(f.example.length / 24)
+    );
+    r.height = Math.max(26, estLines * 15 + 10);
+
+    const zebraArgb = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC';
+    const reqUpper = f.requirement.toUpperCase();
+    const isMandatory = reqUpper.startsWith('SÍ') || reqUpper.startsWith('SI');
+    const isRecommended = reqUpper.includes('RECOMENDADO');
+
+    const cField = r.getCell(2);
+    cField.value = f.field;
+    cField.font = {
+      name: 'Calibri',
+      bold: true,
+      size: 10,
+      color: { argb: isMandatory ? 'FF0F172A' : 'FF334155' },
+    };
+    cField.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: zebraArgb },
+    };
+    cField.alignment = {
+      vertical: 'middle',
+      horizontal: 'left',
+      indent: 1,
+      wrapText: true,
+    };
+    cField.border = thinBorder;
+
+    const cReq = r.getCell(3);
+    cReq.value = f.requirement;
+    cReq.font = {
+      name: 'Calibri',
+      bold: isMandatory || isRecommended,
+      size: 9.5,
+      color: {
+        argb: isMandatory
+          ? 'FF065F46'
+          : isRecommended
+            ? 'FF075985'
+            : 'FF475569',
+      },
+    };
+    cReq.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: {
+        argb: isMandatory
+          ? 'FFD1FAE5'
+          : isRecommended
+            ? 'FFE0F2FE'
+            : 'FFF1F5F9',
+      },
+    };
+    cReq.alignment = {
+      vertical: 'middle',
+      horizontal: 'center',
+      wrapText: true,
+    };
+    cReq.border = thinBorder;
+
+    const cDesc = r.getCell(4);
+    cDesc.value = f.description;
+    cDesc.font = {
+      name: 'Calibri',
+      size: 10,
+      color: { argb: 'FF1E293B' },
+    };
+    cDesc.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: zebraArgb },
+    };
+    cDesc.alignment = {
+      vertical: 'middle',
+      horizontal: 'left',
+      indent: 1,
+      wrapText: true,
+    };
+    cDesc.border = thinBorder;
+
+    const cEx = r.getCell(5);
+    cEx.value = f.example;
+    cEx.font = {
+      name: 'Consolas',
+      size: 9.5,
+      color: { argb: 'FF0F766E' },
+    };
+    cEx.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: zebraArgb },
+    };
+    cEx.alignment = {
+      vertical: 'middle',
+      horizontal: 'left',
+      indent: 1,
+      wrapText: true,
+    };
+    cEx.border = thinBorder;
+
+    cursorRow += 1;
+  });
+
+  // Separador antes de la guía paso a paso
+  ws.getRow(cursorRow).height = 16;
+  cursorRow += 1;
+
+  // Cabecera Guía Rápida Paso a Paso
+  ws.mergeCells(`B${cursorRow}:E${cursorRow}`);
+  const guideHdr = ws.getRow(cursorRow);
+  guideHdr.height = 26;
+  const ghCell = ws.getCell(`B${cursorRow}`);
+  ghCell.value = 'GUÍA RÁPIDA DE USO, CONTROL DE DUPLICADOS Y CARGA DIFERENCIAL';
+  ghCell.font = {
+    name: 'Calibri',
+    bold: true,
+    size: 10,
+    color: { argb: 'FFFFFFFF' },
+  };
+  ghCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF334155' },
+  };
+  ghCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  for (let c = 2; c <= 5; c += 1) {
+    guideHdr.getCell(c).border = thinBorder;
+  }
+  cursorRow += 1;
+
+  params.workflowSteps.forEach((st, idx) => {
+    ws.mergeCells(`C${cursorRow}:E${cursorRow}`);
+    const sr = ws.getRow(cursorRow);
+    const stepLines = Math.max(1, Math.ceil(st.detail.length / 95));
+    sr.height = Math.max(26, stepLines * 15 + 10);
+
+    const stepTitleCell = sr.getCell(2);
+    stepTitleCell.value = `${idx + 1}. ${st.stepTitle}`;
+    stepTitleCell.font = {
+      name: 'Calibri',
+      bold: true,
+      size: 9.5,
+      color: { argb: 'FF1E3A8A' },
+    };
+    stepTitleCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFEFF6FF' },
+    };
+    stepTitleCell.alignment = {
+      vertical: 'middle',
+      horizontal: 'left',
+      indent: 1,
+      wrapText: true,
+    };
+
+    const stepDetailCell = sr.getCell(3);
+    stepDetailCell.value = st.detail;
+    stepDetailCell.font = {
+      name: 'Calibri',
+      size: 9.5,
+      color: { argb: 'FF334155' },
+    };
+    stepDetailCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: idx % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC' },
+    };
+    stepDetailCell.alignment = {
+      vertical: 'middle',
+      horizontal: 'left',
+      indent: 1,
+      wrapText: true,
+    };
+
+    for (let c = 2; c <= 5; c += 1) {
+      sr.getCell(c).border = thinBorder;
+    }
+    cursorRow += 1;
+  });
+
+  return ws;
 }
 
 export function resolveRoleFromLabelOrKey(raw: string): DeviceRole {
@@ -286,25 +614,112 @@ export async function downloadNetworkSmartTemplateExcel(
     };
   }
 
-  const wsManual = wb.addWorksheet('Leyenda_y_Manual');
-  [
-    ['MANUAL DE USO Y LEYENDA — PLANTILLA DE RED (PSPnet Manager)'],
-    ['Nota: Esta segunda pestaña («Leyenda_y_Manual») es informativa y la aplicación la ignora al cargar.'],
-    [],
-    ['CAMPO', 'OBLIGATORIO', 'DESCRIPCIÓN TÉCNICA'],
-    ['Dispositivo*', 'SÍ', 'Nombre único identificativo del dispositivo en la instalación (ej. Firewall, Switch, Router, UCS).'],
-    ['Tipo*', 'SÍ (Desplegable)', 'Rol técnico del equipo seleccionable en el desplegable.'],
-    ['Proveedor', 'Opcional', 'Fabricante o marca del hardware.'],
-    ['Modelo', 'Opcional', 'Modelo comercial del equipo.'],
-    ['Nº Serie', 'Opcional', 'Número de serie físico.'],
-    ['Armario', 'Opcional', 'Armario, ubicación o grupo donde está alojado. Si no existe, se crea automáticamente.'],
-    ['IP CORP / Mask / Gateway', 'Opcional', 'Dirección IPv4 corporativa/NAT, su máscara (ej. 255.255.255.240) y puerta de enlace.'],
-    ['IP Local / Mask Local / GW Local', 'Opcional', 'Dirección IPv4 local de planta, máscara local y gateway local.'],
-    ['Observaciones', 'Opcional', 'Notas técnicas adicionales.'],
-  ].forEach((row) => wsManual.addRow(row));
-  wsManual.getColumn(1).width = 28;
-  wsManual.getColumn(2).width = 18;
-  wsManual.getColumn(3).width = 90;
+  buildStyledLegendAndManualSheet(wb, {
+    title: 'Manual de Uso y Leyenda — Plantilla de Red y Direccionamiento IP',
+    subtitleNotice:
+      'Esta segunda pestaña («Leyenda_y_Manual») es sólo de ayuda visual; PSPnet Manager la ignora automáticamente al cargar el archivo.',
+    fields: [
+      {
+        field: 'Dispositivo*',
+        requirement: 'SÍ (Obligatorio)',
+        description:
+          'Nombre identificativo del equipo en la planta y en los esquemas de red. Sirve de clave para detectar modificaciones si recargas una plantilla rellena.',
+        example: 'Firewall / Switch Principal / UCS',
+      },
+      {
+        field: 'Tipo*',
+        requirement: 'SÍ (Desplegable)',
+        description:
+          'Rol técnico del equipo. Haz clic en la celda de la pestaña «Plantilla_Red» y utiliza la flecha desplegable para elegir el tipo oficial.',
+        example: 'Switch / Router / Firewall',
+      },
+      {
+        field: 'Proveedor',
+        requirement: 'Opcional',
+        description: 'Fabricante o marca del hardware o sistema.',
+        example: 'Cisco / Fortinet / Ingeteam',
+      },
+      {
+        field: 'Modelo',
+        requirement: 'Opcional',
+        description: 'Modelo comercial o referencia técnica del fabricante.',
+        example: 'FortiGate 60F / IE-3300',
+      },
+      {
+        field: 'Nº Serie',
+        requirement: 'Opcional',
+        description: 'Número de serie físico del chasis para inventario y mantenimiento.',
+        example: 'FGT60FTK21094812',
+      },
+      {
+        field: 'Armario',
+        requirement: 'Opcional',
+        description:
+          'Armario, bastidor, caseta o CT donde se aloja el dispositivo. Si aún no existe en la instalación, la aplicación lo creará automáticamente.',
+        example: 'Armario Teleco / Armario Control',
+      },
+      {
+        field: 'IP CORP',
+        requirement: 'Opcional (IPv4)',
+        description:
+          'Dirección IPv4 de red corporativa, NAT o Telecontrol (EXP). Admite IP limpia (usando la columna Mask) o formato con prefijo CIDR.',
+        example: '10.205.33.7',
+      },
+      {
+        field: 'Mask',
+        requirement: 'Opcional (Máscara)',
+        description: 'Máscara de subred asociada a la IP CORP (en formato decimal punteado o prefijo CIDR).',
+        example: '255.255.255.240  ó  28',
+      },
+      {
+        field: 'Gateway',
+        requirement: 'Opcional (IPv4)',
+        description: 'Puerta de enlace predeterminada del segmento corporativo.',
+        example: '10.205.33.1',
+      },
+      {
+        field: 'IP Local',
+        requirement: 'Opcional (IPv4)',
+        description: 'Dirección IPv4 perteneciente a la red local de planta.',
+        example: '192.168.1.10',
+      },
+      {
+        field: 'Mask Local',
+        requirement: 'Opcional (Máscara)',
+        description: 'Máscara de subred correspondiente a la IP Local.',
+        example: '255.255.255.0  ó  24',
+      },
+      {
+        field: 'GW Local',
+        requirement: 'Opcional (IPv4)',
+        description: 'Puerta de enlace predeterminada de la red local de planta.',
+        example: '192.168.1.1',
+      },
+      {
+        field: 'Observaciones',
+        requirement: 'Opcional',
+        description: 'Notas libres de ingeniería, ubicación en U, bocas o comentarios operativos.',
+        example: 'Equipo perimetral principal',
+      },
+    ],
+    workflowSteps: [
+      {
+        stepTitle: 'Rellenado en primera pestaña',
+        detail:
+          'Introduce o edita un dispositivo por fila en la pestaña «Plantilla_Red» respetando la fila 1 de cabeceras.',
+      },
+      {
+        stepTitle: 'Instalación nueva o existente',
+        detail:
+          'Al subir el archivo en Importaciones, si eliges crear una instalación nueva nacerá siempre en estado «En preparación». Si cargas sobre una instalación existente, se abrirá el análisis diferencial.',
+      },
+      {
+        stepTitle: 'Revisión de Altas, Cambios y Bajas',
+        detail:
+          'Si descargaste la plantilla rellena de un parque, modificaste IPs/campos o borraste filas, la ventana emergente te mostrará cada alta (+), modificación (~) y baja (-). Para ejecutar eliminaciones te pedirá un código aleatorio de 5 caracteres.',
+      },
+    ],
+  });
 
   const stamp = getSpainFileTimestamp(false);
   const buffer = await wb.xlsx.writeBuffer();
@@ -461,27 +876,102 @@ export async function downloadInstallationsTemplateExcel(
       };
     }
 
-    const wsMan = wb.addWorksheet('Leyenda_y_Manual');
-    [
-      ['MANUAL DE USO Y LEYENDA — PLANTILLA DE INSTALACIONES EÓLICAS'],
-      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La tipología «Planta eólica» y todos sus aerogeneradores se crean automáticamente.'],
-      [],
-      ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-      ['Nombre*', 'SÍ (Único)', 'Nombre oficial del parque eólico (ej. PE Saso Plano).'],
-      ['Siglas', 'Opcional', 'Código o siglas cortas (ej. ESP).'],
-      ['Nominal Mw', 'Opcional (Numérico)', 'Potencia nominal en MW (sólo números).'],
-      ['Liberada Mw', 'Opcional (Numérico)', 'Potencia liberada en MW (sólo números).'],
-      ['Ubicación', 'Opcional', 'Municipio / Provincia.'],
-      ['Nº Aeros*', 'SÍ (Entero >= 1)', 'Cantidad total de aerogeneradores del parque (crea automáticamente AE01..AEN).'],
-      ['Tecnólogo*', 'SÍ (Desplegable / Múltiple)', 'Elige del desplegable o escribe varios separados por comas (ej. Gamesa, Vestas). Si indicas varios, la app te permitirá asignar qué aeros son de cada tecnólogo antes de importar.'],
-      ['Avifauna M', 'Opcional', 'Números de aeros con Avifauna Manual separados por comas (ej. 1,2,3,4), ALL para todos o vacío.'],
-      ['Avifauna A', 'Opcional', 'Números de aeros con Avifauna Automática separados por comas (ej. 5,6,7), ALL para todos o vacío.'],
-      ['Quirópteros', 'Opcional', 'Números de aeros con Quirópteros separados por comas (ej. 1,2,3), ALL para todos o vacío.'],
-      ['Observaciones', 'Opcional', 'Notas adicionales.'],
-    ].forEach((row) => wsMan.addRow(row));
-    wsMan.getColumn(1).width = 18;
-    wsMan.getColumn(2).width = 24;
-    wsMan.getColumn(3).width = 95;
+    buildStyledLegendAndManualSheet(wb, {
+      title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Eólicas',
+      subtitleNotice:
+        'Esta pestaña es informativa y se ignora al importar. La tipología «Planta eólica» y todos sus aerogeneradores (AE01..AEN) se crean automáticamente.',
+      fields: [
+        {
+          field: 'Nombre*',
+          requirement: 'SÍ (Único)',
+          description:
+            'Nombre oficial y único del parque eólico. No se permiten dos instalaciones con el mismo nombre.',
+          example: 'PE Saso Plano',
+        },
+        {
+          field: 'Siglas',
+          requirement: 'Opcional',
+          description: 'Código corto o acrónimo técnico de identificación de la planta.',
+          example: 'ESP',
+        },
+        {
+          field: 'Nominal Mw',
+          requirement: 'Opcional (Numérico)',
+          description: 'Potencia nominal instalada en megavatios (admite enteros o decimales).',
+          example: '50',
+        },
+        {
+          field: 'Liberada Mw',
+          requirement: 'Opcional (Numérico)',
+          description: 'Potencia liberada / evacuable autorizada en megavatios (sólo números).',
+          example: '48.5',
+        },
+        {
+          field: 'Ubicación',
+          requirement: 'Opcional',
+          description: 'Término municipal, provincia o zona geográfica del parque.',
+          example: 'Almudévar (Huesca)',
+        },
+        {
+          field: 'Nº Aeros*',
+          requirement: 'SÍ (Entero >= 1)',
+          description:
+            'Número total de aerogeneradores del parque. Al importar, PSPnet Manager genera automáticamente todas las máquinas (AE01..AEN) en la ficha y en la pestaña Aerogeneradores.',
+          example: '16',
+        },
+        {
+          field: 'Tecnólogo*',
+          requirement: 'SÍ (Desplegable / Múltiple)',
+          description:
+            'Fabricante(s) de los aerogeneradores. Puedes elegir uno del desplegable o escribir varios separados por comas; si indicas varios, el asistente te dejará elegir qué aeros son de cada uno al importar.',
+          example: 'Gamesa   ó   Gamesa, Vestas',
+        },
+        {
+          field: 'Avifauna M',
+          requirement: 'Opcional',
+          description:
+            'Aeros equipados con sistema de Avifauna Manual: escribe sus números separados por comas, ALL si aplica a todos los aeros del parque, o déjalo vacío si no aplica.',
+          example: '1, 2, 3, 4   ó   ALL',
+        },
+        {
+          field: 'Avifauna A',
+          requirement: 'Opcional',
+          description:
+            'Aeros equipados con sistema de Avifauna Automática: números separados por comas, ALL para todos, o vacío.',
+          example: '5, 6, 11, 16   ó   ALL',
+        },
+        {
+          field: 'Quirópteros',
+          requirement: 'Opcional',
+          description:
+            'Aeros equipados con detección de Quirópteros: números separados por comas, ALL para todos, o vacío.',
+          example: 'ALL   ó   1, 4, 8',
+        },
+        {
+          field: 'Observaciones',
+          requirement: 'Opcional',
+          description: 'Comentarios técnicos o notas documentales del parque eólico.',
+          example: 'Parque con parada automática DTBird',
+        },
+      ],
+      workflowSteps: [
+        {
+          stepTitle: 'Control previo Anti-Duplicados',
+          detail:
+            'Si algún parque del Excel ya existe en la app, el análisis previo lo bloqueará en ámbar permitiéndote corregir el nombre en línea, actualizar el parque existente (si partiste de plantilla rellena) u omitir la fila.',
+        },
+        {
+          stepTitle: 'Reparto Multi-Tecnólogo asistido',
+          detail:
+            'Cuando una fila incluya 2 o más tecnólogos en «Tecnólogo*», aparecerá automáticamente en la ventana de análisis el botón «Asignar aeros…» con casillas de verificación.',
+        },
+        {
+          stepTitle: 'Generación integral de máquinas',
+          detail:
+            'Al confirmar la importación, cada parque nuevo se crea en estado «En preparación» con todos sus aerogeneradores individuales, tecnólogos y modos de Avifauna/Quirópteros sincronizados.',
+        },
+      ],
+    });
   } else if (kind === 'pv') {
     const headers = [
       'Nombre*',
@@ -544,24 +1034,73 @@ export async function downloadInstallationsTemplateExcel(
       }
     }
 
-    const wsMan = wb.addWorksheet('Leyenda_y_Manual');
-    [
-      ['MANUAL DE USO Y LEYENDA — PLANTILLA DE INSTALACIONES FOTOVOLTAICAS (SOLAR)'],
-      ['Nota: Esta pestaña es informativa y la app la ignora al cargar.'],
-      [],
-      ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-      ['Nombre*', 'SÍ (Único)', 'Nombre de la planta solar fotovoltaica.'],
-      ['Siglas', 'Opcional', 'Código o siglas cortas.'],
-      ['Nominal Mw', 'Opcional (Numérico)', 'Potencia nominal en MW (sólo números).'],
-      ['Liberada Mw', 'Opcional (Numérico)', 'Potencia liberada en MW (sólo números).'],
-      ['Ubicación', 'Opcional', 'Municipio / Provincia.'],
-      ['Nº CTs', 'Opcional (Entero)', 'Número de Centros de Transformación (CTs) de la planta fotovoltaica.'],
-      ['Nº Trackers', 'Opcional (Entero)', 'Número de Trackers / seguidores solares de la planta.'],
-      ['Observaciones', 'Opcional', 'Notas adicionales.'],
-    ].forEach((row) => wsMan.addRow(row));
-    wsMan.getColumn(1).width = 18;
-    wsMan.getColumn(2).width = 22;
-    wsMan.getColumn(3).width = 85;
+    buildStyledLegendAndManualSheet(wb, {
+      title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Fotovoltaicas (Solar FV)',
+      subtitleNotice:
+        'Esta pestaña es informativa y se ignora automáticamente al cargar. La tipología «Planta fotovoltaica» se asigna de oficio.',
+      fields: [
+        {
+          field: 'Nombre*',
+          requirement: 'SÍ (Único)',
+          description: 'Nombre oficial y único de la planta solar fotovoltaica.',
+          example: 'PFV Aljarafe Solar',
+        },
+        {
+          field: 'Siglas',
+          requirement: 'Opcional',
+          description: 'Código abreviado o siglas identificativas de la planta.',
+          example: 'ALJ',
+        },
+        {
+          field: 'Nominal Mw',
+          requirement: 'Opcional (Numérico)',
+          description: 'Potencia nominal instalada en MW (únicamente valores numéricos >= 0).',
+          example: '49.9',
+        },
+        {
+          field: 'Liberada Mw',
+          requirement: 'Opcional (Numérico)',
+          description: 'Potencia liberada en MW (únicamente valores numéricos >= 0).',
+          example: '45.0',
+        },
+        {
+          field: 'Ubicación',
+          requirement: 'Opcional',
+          description: 'Municipio, provincia o emplazamiento de la planta solar.',
+          example: 'Sanlúcar la Mayor (Sevilla)',
+        },
+        {
+          field: 'Nº CTs',
+          requirement: 'Opcional (Entero)',
+          description: 'Cantidad total de Centros de Transformación (CTs / Power Stations) del campo solar.',
+          example: '8',
+        },
+        {
+          field: 'Nº Trackers',
+          requirement: 'Opcional (Entero)',
+          description: 'Cantidad total de Trackers / seguidores solares gestionados en planta.',
+          example: '420',
+        },
+        {
+          field: 'Observaciones',
+          requirement: 'Opcional',
+          description: 'Notas técnicas adicionales de la instalación fotovoltaica.',
+          example: 'Seguimiento monoeje con PPC central',
+        },
+      ],
+      workflowSteps: [
+        {
+          stepTitle: 'Plantilla vacía o rellena',
+          detail:
+            'Puedes rellenar plantas nuevas desde una plantilla vacía o descargar las plantas actuales desde la app para actualizar potencias, CTs o Trackers en bloque.',
+        },
+        {
+          stepTitle: 'Validación y Anti-Duplicados',
+          detail:
+            'El análisis previo verifica que los MW, CTs y Trackers sean numéricos válidos y bloquea nombres duplicados permitiendo corregirlos antes de importar.',
+        },
+      ],
+    });
   } else {
     // PLANTILLA SET SIN CAMPO LIBERADA MW (eliminado según requerimiento)
     const headers = [
@@ -617,22 +1156,62 @@ export async function downloadInstallationsTemplateExcel(
       };
     }
 
-    const wsMan = wb.addWorksheet('Leyenda_y_Manual');
-    [
-      ['MANUAL DE USO Y LEYENDA — PLANTILLA DE SUBESTACIONES (SET)'],
-      ['Nota: Esta pestaña es informativa y la app la ignora al cargar. La plantilla SET no lleva Potencia Liberada.'],
-      [],
-      ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-      ['Nombre*', 'SÍ (Único)', 'Nombre oficial de la subestación (ej. SET Colectora 220kV).'],
-      ['Siglas', 'Opcional', 'Código o siglas cortas.'],
-      ['Nominal Mw', 'Opcional (Numérico)', 'Potencia nominal en MW (sólo números).'],
-      ['Ubicación', 'Opcional', 'Municipio / Provincia.'],
-      ['Cabecera*', 'SÍ (SI / NO)', 'Desplegable obligatorio: elige SI si es Subestación de Cabecera o NO en caso contrario.'],
-      ['Observaciones', 'Opcional', 'Notas adicionales.'],
-    ].forEach((row) => wsMan.addRow(row));
-    wsMan.getColumn(1).width = 18;
-    wsMan.getColumn(2).width = 22;
-    wsMan.getColumn(3).width = 85;
+    buildStyledLegendAndManualSheet(wb, {
+      title: 'Manual de Uso y Leyenda — Plantilla de Subestaciones Eléctricas (SET)',
+      subtitleNotice:
+        'Esta pestaña es informativa y se ignora al cargar. La tipología «Subestación eléctrica» se asigna automáticamente (sin campo Potencia Liberada).',
+      fields: [
+        {
+          field: 'Nombre*',
+          requirement: 'SÍ (Único)',
+          description: 'Nombre oficial y único de la subestación eléctrica.',
+          example: 'SET Promotores 220kV',
+        },
+        {
+          field: 'Siglas',
+          requirement: 'Opcional',
+          description: 'Código o siglas cortas de la subestación.',
+          example: 'SET-PRO',
+        },
+        {
+          field: 'Nominal Mw',
+          requirement: 'Opcional (Numérico)',
+          description: 'Potencia nominal de transformación en MW (sólo números).',
+          example: '150',
+        },
+        {
+          field: 'Ubicación',
+          requirement: 'Opcional',
+          description: 'Municipio, provincia o nudo eléctrico de conexión.',
+          example: 'Medinaceli (Soria)',
+        },
+        {
+          field: 'Cabecera*',
+          requirement: 'SÍ (Desplegable SI/NO)',
+          description:
+            'Indica mediante el desplegable obligatorio si es una Subestación (SET) de Cabecera (SI) o una subestación de planta/evacuación (NO).',
+          example: 'SI   ó   NO',
+        },
+        {
+          field: 'Observaciones',
+          requirement: 'Opcional',
+          description: 'Notas adicionales sobre posiciones, tensión o evacuación.',
+          example: 'Posición REE 220kV compartida',
+        },
+      ],
+      workflowSteps: [
+        {
+          stepTitle: 'Selección SI / NO en Cabecera*',
+          detail:
+            'Usa el desplegable de la columna E («Cabecera*») en la pestaña «Instalaciones_SET» para garantizar valores válidos SI o NO.',
+        },
+        {
+          stepTitle: 'Asociación de parques evacuados',
+          detail:
+            'Una vez creadas las SETs (cuando «Cabecera*» es NO), puedes vincular los parques que evacúan en ellas tanto desde la ficha de la SET como desde cada parque.',
+        },
+      ],
+    });
   }
 
   const stamp = getSpainFileTimestamp(false);
@@ -779,24 +1358,92 @@ export async function downloadTurbinesSmartTemplateExcel(
     };
   }
 
-  const wsMan = wb.addWorksheet('Leyenda_y_Manual');
-  [
-    ['MANUAL DE USO Y LEYENDA — PLANTILLA DE AEROGENERADORES (PSPnet Manager)'],
-    ['Nota: Esta pestaña es informativa y la app la ignora al cargar.'],
-    [],
-    ['CAMPO', 'OBLIGATORIO', 'REGLA DE RELLENADO'],
-    ['Nº Máquina*', 'SÍ (Único)', 'Código único del aerogenerador en el parque (ej. AE01, AE02). No se permiten duplicados.'],
-    ['Tecnólogo', 'Recomendado', 'Fabricante de la máquina (desplegable o texto libre).'],
-    ['Modelo / Tipo de PLC / Versión SW / Versión Alarmas', 'Opcional', 'Datos técnicos del aerogenerador y su software de control.'],
-    ['Avifauna', 'Opcional (Desplegable)', 'Ninguna, Automática o Manual.'],
-    ['Tecnólogo Avifauna', 'Opcional', 'Tecnólogo independiente del sistema de Avifauna Automática (ej. DTBird, Biodiv).'],
-    ['Quirópteros', 'Opcional (SI / NO)', 'SI cuando dispone de sistema de detección de quirópteros; NO en caso contrario.'],
-    ['Tecnólogo Quirópteros', 'Opcional', 'Tecnólogo independiente del sistema de Quirópteros.'],
-    ['Observaciones', 'Opcional', 'Notas técnicas.'],
-  ].forEach((row) => wsMan.addRow(row));
-  wsMan.getColumn(1).width = 24;
-  wsMan.getColumn(2).width = 22;
-  wsMan.getColumn(3).width = 90;
+  buildStyledLegendAndManualSheet(wb, {
+    title: 'Manual de Uso y Leyenda — Plantilla de Aerogeneradores',
+    subtitleNotice:
+      'Esta pestaña es informativa y se ignora automáticamente al cargar. Los cambios se sincronizan con la ficha general del parque eólico.',
+    fields: [
+      {
+        field: 'Nº Máquina*',
+        requirement: 'SÍ (Único en parque)',
+        description:
+          'Identificador único del aerogenerador dentro del parque destino. La aplicación impide números repetidos (AE01 equivale a AE1).',
+        example: 'AE01, AE02, AE03',
+      },
+      {
+        field: 'Tecnólogo',
+        requirement: 'Recomendado',
+        description: 'Fabricante principal del aerogenerador (seleccionable en desplegable o texto libre).',
+        example: 'Gamesa / Vestas / Nordex',
+      },
+      {
+        field: 'Modelo',
+        requirement: 'Opcional',
+        description: 'Modelo comercial y rotor/potencia unitaria de la máquina.',
+        example: 'G87-2.0MW / V110',
+      },
+      {
+        field: 'Tipo de PLC',
+        requirement: 'Opcional',
+        description: 'Familia o modelo del autómata de control del aerogenerador.',
+        example: 'Bachmann M1 / Siemens S7',
+      },
+      {
+        field: 'Versión SW',
+        requirement: 'Opcional',
+        description: 'Versión activa del firmware o software de control en máquina.',
+        example: 'v4.12.0',
+      },
+      {
+        field: 'Versión Alarmas',
+        requirement: 'Opcional',
+        description: 'Versión del listado o mapa de alarmas cargado.',
+        example: 'ALM_2026_R1',
+      },
+      {
+        field: 'Avifauna',
+        requirement: 'Opcional (Desplegable)',
+        description: 'Modo de protección de avifauna en este aerogenerador: Ninguna, Automática o Manual.',
+        example: 'Automática / Manual / Ninguna',
+      },
+      {
+        field: 'Tecnólogo Avifauna',
+        requirement: 'Opcional',
+        description: 'Proveedor independiente del sistema de Avifauna Automática (cuando Avifauna = Automática).',
+        example: 'DTBird / Artificial Vision',
+      },
+      {
+        field: 'Quirópteros',
+        requirement: 'Opcional (SI / NO)',
+        description: 'Indica con SI o NO en el desplegable si el aerogenerador cuenta con sistema de Quirópteros.',
+        example: 'SI   ó   NO',
+      },
+      {
+        field: 'Tecnólogo Quirópteros',
+        requirement: 'Opcional',
+        description: 'Proveedor independiente del sistema de detección de Quirópteros (cuando Quirópteros = SI).',
+        example: 'Biodiv / Bioseco',
+      },
+      {
+        field: 'Observaciones',
+        requirement: 'Opcional',
+        description: 'Notas particulares de operación, mantenimiento o condicionantes ambientales.',
+        example: 'Revisión anual cámara sector norte',
+      },
+    ],
+    workflowSteps: [
+      {
+        stepTitle: 'Actualización masiva de SW / PLC',
+        detail:
+          'Descarga la plantilla rellena de un parque eólico existente, actualiza versiones de SW, PLC o tecnólogos ambientales en Excel y vuelve a subirla.',
+      },
+      {
+        stepTitle: 'Bloqueo y corrección de duplicados',
+        detail:
+          'Si subes máquinas con números que ya existen en el parque, el análisis previo las marcará como duplicadas permitiéndote cambiar su número ahí mismo, elegir «Actualizar existente» u omitirlas.',
+      },
+    ],
+  });
 
   const stamp = getSpainFileTimestamp(false);
   const buffer = await wb.xlsx.writeBuffer();
