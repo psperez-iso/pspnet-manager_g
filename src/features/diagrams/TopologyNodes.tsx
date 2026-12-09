@@ -56,6 +56,7 @@ export interface EmbeddedChildDeviceItem {
   textColor?: string;
   hasLeftCable?: boolean;
   hasRightCable?: boolean;
+  hasAnyConnection?: boolean;
   ipLines: Array<{
     id: string;
     display: string;
@@ -272,6 +273,74 @@ function renderPerimeterHandles(editMode: boolean, useMultiVlan8Slots = false) {
   );
 }
 
+
+function renderSimpleFourHandles(editMode: boolean) {
+  const visibilityCls = editMode
+    ? '!h-2.5 !w-2.5 !border !border-white opacity-85 hover:opacity-100 hover:scale-125 transition'
+    : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
+
+  return (
+    <>
+      <Handle
+        type="target"
+        position={Position.Top}
+        id="perim-in-top-3"
+        style={{ left: '50%' }}
+        className={`${visibilityCls} !bg-emerald-500`}
+      />
+      <Handle
+        type="source"
+        position={Position.Top}
+        id="perim-out-top-3"
+        style={{ left: '50%' }}
+        className={`${visibilityCls} !bg-sky-500`}
+      />
+      <Handle
+        type="target"
+        position={Position.Bottom}
+        id="perim-in-bottom-3"
+        style={{ left: '50%' }}
+        className={`${visibilityCls} !bg-emerald-500`}
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        id="perim-out-bottom-3"
+        style={{ left: '50%' }}
+        className={`${visibilityCls} !bg-sky-500`}
+      />
+      <Handle
+        type="target"
+        position={Position.Left}
+        id="perim-in-left-3"
+        style={{ top: '50%' }}
+        className={`${visibilityCls} !bg-emerald-500`}
+      />
+      <Handle
+        type="source"
+        position={Position.Left}
+        id="perim-out-left-3"
+        style={{ top: '50%' }}
+        className={`${visibilityCls} !bg-sky-500`}
+      />
+      <Handle
+        type="target"
+        position={Position.Right}
+        id="perim-in-right-3"
+        style={{ top: '50%' }}
+        className={`${visibilityCls} !bg-emerald-500`}
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="perim-out-right-3"
+        style={{ top: '50%' }}
+        className={`${visibilityCls} !bg-sky-500`}
+      />
+    </>
+  );
+}
+
 function getPortPillSummaryClasses(st: ConnectionValidationState): string {
   if (st === 'suggested') {
     return 'border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200';
@@ -297,15 +366,23 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
   );
   const pureIconOnlyMode = !d.showDeviceNames && !d.showDeviceIps;
 
-  // ESQUEMA DE RED SIMPLE: usa EXCLUSIVAMENTE Iconos Realistas SIN recuadro contenedor exterior
+  // ESQUEMA DE RED SIMPLE:
+  // - 4 puntos de unión (arriba, abajo, izq, dcha) en equipos no-Switch; Switch unificado sin VLANs
+  // - Muestra TODAS las IPs del equipo al marcar «IPs»
+  // - Representa los módulos alojados con conexión (ej. iRMC junto a Hyper-V) unidos como un solo bloque inseparable cada uno con su línea
   if (d.isSimpleDiagramMode) {
     const realisticSpec = resolveRealisticIconSpec(
       d.isClusterBox ? 'device_cluster' : d.role,
       d.realisticRoleIcons
     );
-    const hasMultiZones = Boolean(
-      d.isSwitchBus && d.switchVlanZones && d.switchVlanZones.length >= 2
+    const simpleIps = d.showDeviceIps ? d.ipLines : [];
+    const linkedHostedChildren = d.embeddedChildren.filter(
+      (ch) => ch.hasAnyConnection
     );
+
+    const childHandleCls = d.editMode
+      ? '!h-2.5 !w-2.5 !border !border-white opacity-85 hover:opacity-100 transition'
+      : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
 
     return (
       <div
@@ -319,47 +396,160 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           e.stopPropagation();
           if (d.editMode) d.onSelectEdit?.(d.deviceId);
         }}
-        className={`group relative flex flex-col items-center justify-center px-1 py-0.5 transition ${
+        className={`group relative flex items-start gap-2 px-1 py-0.5 transition ${
           selected || d.highlighted
             ? 'rounded-xl ring-2 ring-emerald-500/80'
             : ''
+        } ${
+          linkedHostedChildren.length > 0
+            ? 'rounded-2xl border border-dashed border-sky-500/45 bg-sky-500/[0.04] px-2.5 pt-2 pb-1.5'
+            : ''
         }`}
       >
-        {renderPerimeterHandles(d.editMode, hasMultiZones)}
+        <div className="relative flex flex-col items-center justify-center">
+          {d.isSwitchBus
+            ? renderPerimeterHandles(d.editMode, false)
+            : renderSimpleFourHandles(d.editMode)}
 
-        <RealisticDeviceIllustration
-          spec={realisticSpec}
-          className={d.isSwitchBus ? 'h-14 w-28' : 'h-16 w-20'}
-        />
+          <RealisticDeviceIllustration
+            spec={realisticSpec}
+            className={d.isSwitchBus ? 'h-14 w-28' : 'h-16 w-20'}
+          />
 
-        {d.isClusterBox && (d.clusteredCount ?? 0) > 0 && (
-          <span className="mt-0.5 rounded-full bg-amber-500/90 px-1.5 py-0.2 text-[9px] font-extrabold text-slate-950 shadow">
-            ×{d.clusteredCount}
-          </span>
-        )}
+          {d.isClusterBox && (d.clusteredCount ?? 0) > 0 && (
+            <span className="mt-0.5 rounded-full bg-amber-500/90 px-1.5 py-0.2 text-[9px] font-extrabold text-slate-950 shadow">
+              ×{d.clusteredCount}
+            </span>
+          )}
 
-        {d.showDeviceNames && (
-          <span
-            style={d.textColor ? { color: d.textColor } : undefined}
-            className="mt-1 max-w-[140px] truncate text-center text-[11px] font-bold text-slate-900 drop-shadow-sm dark:text-white"
-          >
-            {d.name}
-          </span>
-        )}
+          {d.showDeviceNames && (
+            <span
+              style={d.textColor ? { color: d.textColor } : undefined}
+              className="mt-1 max-w-[130px] truncate text-center text-[11px] font-bold text-slate-900 drop-shadow-sm dark:text-white"
+            >
+              {d.name}
+            </span>
+          )}
 
-        {visibleIps.length > 0 && (
-          <div className="mt-0.5 flex flex-col items-center font-mono text-[9px] font-semibold text-slate-700 dark:text-slate-300">
-            {visibleIps.slice(0, 2).map((ip) => (
-              <span key={ip.id} className="inline-flex items-center gap-1">
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: ip.colorHex }}
+          {simpleIps.length > 0 && (
+            <div className="mt-0.5 flex flex-col items-center font-mono text-[9px] font-semibold text-slate-700 dark:text-slate-200">
+              {simpleIps.slice(0, 3).map((ip) => (
+                <span key={ip.id} className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: ip.colorHex }}
+                  />
+                  {ip.display}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {linkedHostedChildren.map((ch) => {
+          const childRealisticSpec = resolveRealisticIconSpec(
+            ch.role,
+            d.realisticRoleIcons
+          );
+          const chIps = d.showDeviceIps ? ch.ipLines : [];
+          return (
+            <React.Fragment key={ch.deviceId}>
+              <div className="mt-6 flex flex-col items-center justify-center">
+                <div className="h-[2px] w-3.5 bg-sky-400/80" />
+                <span className="mt-0.5 rounded bg-sky-500/20 px-1 py-0.2 text-[7.5px] font-bold tracking-tight text-sky-600 uppercase dark:text-sky-300">
+                  Alojado
+                </span>
+              </div>
+
+              <div className="relative flex flex-col items-center justify-center">
+                <Handle
+                  type="target"
+                  position={Position.Top}
+                  id={`child-in-top-${ch.deviceId}`}
+                  style={{ left: '50%' }}
+                  className={`${childHandleCls} !bg-emerald-500`}
                 />
-                {ip.display}
-              </span>
-            ))}
-          </div>
-        )}
+                <Handle
+                  type="source"
+                  position={Position.Top}
+                  id={`child-out-top-${ch.deviceId}`}
+                  style={{ left: '50%' }}
+                  className={`${childHandleCls} !bg-sky-500`}
+                />
+                <Handle
+                  type="target"
+                  position={Position.Bottom}
+                  id={`child-in-bottom-${ch.deviceId}`}
+                  style={{ left: '50%' }}
+                  className={`${childHandleCls} !bg-emerald-500`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Bottom}
+                  id={`child-out-bottom-${ch.deviceId}`}
+                  style={{ left: '50%' }}
+                  className={`${childHandleCls} !bg-sky-500`}
+                />
+                <Handle
+                  type="target"
+                  position={Position.Left}
+                  id={`child-in-left-${ch.deviceId}`}
+                  style={{ top: '34%' }}
+                  className={`${childHandleCls} !bg-emerald-500`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Left}
+                  id={`child-out-left-${ch.deviceId}`}
+                  style={{ top: '34%' }}
+                  className={`${childHandleCls} !bg-sky-500`}
+                />
+                <Handle
+                  type="target"
+                  position={Position.Right}
+                  id={`child-in-right-${ch.deviceId}`}
+                  style={{ top: '34%' }}
+                  className={`${childHandleCls} !bg-emerald-500`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Right}
+                  id={`child-out-right-${ch.deviceId}`}
+                  style={{ top: '34%' }}
+                  className={`${childHandleCls} !bg-sky-500`}
+                />
+
+                <RealisticDeviceIllustration
+                  spec={childRealisticSpec}
+                  className="h-12 w-14"
+                />
+
+                {d.showDeviceNames && (
+                  <span
+                    style={ch.textColor ? { color: ch.textColor } : undefined}
+                    className="mt-1 max-w-[110px] truncate text-center text-[10.5px] font-bold text-slate-900 dark:text-white"
+                  >
+                    {ch.name}
+                  </span>
+                )}
+
+                {chIps.length > 0 && (
+                  <div className="mt-0.5 flex flex-col items-center font-mono text-[8.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    {chIps.slice(0, 2).map((cip) => (
+                      <span key={cip.id} className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: cip.colorHex }}
+                        />
+                        {cip.display}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </React.Fragment>
+          );
+        })}
 
         {d.editMode && selected && d.onDeleteFromDiagram && (
           <button

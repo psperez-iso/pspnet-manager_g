@@ -23,3 +23,12 @@ export function generateId(): string {
 export function nowIso(): string {
   return new Date().toISOString();
 }
+
+export function generateChallengeCode(length = 5): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}

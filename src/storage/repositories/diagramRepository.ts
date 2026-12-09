@@ -61,7 +61,7 @@ const DEFAULT_SIMPLE_FLAGS: DiagramLayerFlags = {
   showVlans: false,
   showInterfaces: false,
   showSuggestedLinks: true,
-  showNatIps: false,
+  showNatIps: true,
   showUnconnectedDevices: true,
 };
 
@@ -484,13 +484,36 @@ export class DiagramRepository {
           'Modificación de disposición o tamaño en esquema'
         );
 
+        const movedDevIds = new Set(
+          updates.filter((u) => u.entityKind === 'device').map((u) => u.entityId)
+        );
+        const curEdges = { ...getDiagramModeEdgeLayouts(existing, mode) };
+        if (movedDevIds.size > 0 && Object.keys(curEdges).length > 0) {
+          const allConns = await this.database.connections
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray();
+          const allDevsForRoots = await this.database.devices
+            .where('installationId')
+            .equals(existing.installationId)
+            .toArray();
+          const dMap = new Map(allDevsForRoots.map((d) => [d.id, d]));
+          for (const c of allConns) {
+            const sr = resolveRootHostDeviceId(c.sourceDeviceId, dMap);
+            const tr = resolveRootHostDeviceId(c.targetDeviceId, dMap);
+            if (movedDevIds.has(sr) || movedDevIds.has(tr)) {
+              delete curEdges[c.id];
+            }
+          }
+        }
+
         updated = {
           ...existing,
           ...(mode === 'simple'
-            ? { nodeLayoutsSimple: baseMap }
+            ? { nodeLayoutsSimple: baseMap, edgeLayoutsSimple: curEdges }
             : mode === 'without_cabinets'
-              ? { nodeLayoutsNoCabinets: baseMap }
-              : { nodeLayouts: baseMap }),
+              ? { nodeLayoutsNoCabinets: baseMap, edgeLayoutsNoCabinets: curEdges }
+              : { nodeLayouts: baseMap, edgeLayouts: curEdges }),
           busSegments: nextBuses,
           updatedAt: nowIso(),
         };
@@ -680,8 +703,10 @@ export class DiagramRepository {
           options: {
             viewMode: mode,
             compactSimpleNodes,
-            vlanZoneHints: hints.vlanZoneHints,
-            switchZoneCounts: hints.switchZoneCounts,
+            vlanZoneHints:
+              mode === 'simple' ? new Map() : hints.vlanZoneHints,
+            switchZoneCounts:
+              mode === 'simple' ? new Map() : hints.switchZoneCounts,
           },
         });
         const fineAligned = computeSnapAlignAdjustment({
@@ -726,6 +751,45 @@ export class DiagramRepository {
       }
     );
 
+    return updated;
+  }
+
+  async optimizeConnectionsKeepingPositions(
+    diagramId: string,
+    targetViewMode?: DiagramCabinetViewMode
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        'Optimización de puntos de unión respetando posiciones actuales'
+      );
+    }
+    let updated!: Diagram;
+    await this.database.transaction(
+      'rw',
+      this.database.diagrams,
+      async () => {
+        const rawExisting = await this.database.diagrams.get(diagramId);
+        if (!rawExisting) throw new Error('Esquema no encontrado.');
+        const existing = this.normalizeDiagram(rawExisting);
+        const mode = targetViewMode ?? existing.viewMode ?? 'with_cabinets';
+        if (existing.lockedModes?.[mode]) {
+          updated = existing;
+          return;
+        }
+
+        updated = {
+          ...existing,
+          ...(mode === 'simple'
+            ? { edgeLayoutsSimple: {} }
+            : mode === 'without_cabinets'
+              ? { edgeLayoutsNoCabinets: {} }
+              : { edgeLayouts: {} }),
+          updatedAt: nowIso(),
+        };
+        await this.database.diagrams.put(updated);
+      }
+    );
     return updated;
   }
 

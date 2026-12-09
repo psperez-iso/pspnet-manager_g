@@ -149,7 +149,7 @@ function extractChildDeviceIdFromHandle(
   handleId: string | null | undefined
 ): string | undefined {
   if (!handleId) return undefined;
-  const m = /^child-(?:in|out)-(?:left|right)-(.+)$/.exec(handleId);
+  const m = /^child-(?:in|out)-(?:top|bottom|left|right)-(.+)$/.exec(handleId);
   return m ? m[1] : undefined;
 }
 
@@ -985,6 +985,7 @@ const TopologyCanvasInner: React.FC<{
         height?: number;
         isSwitchBus?: boolean;
         isMultiVlanSwitch?: boolean;
+        singleSlotPerSide?: boolean;
       }
     >();
     const allObstacleBoxes: ObstacleBox[] = [];
@@ -1027,6 +1028,15 @@ const TopologyCanvasInner: React.FC<{
         width,
         height,
       });
+      if (!grp.collapsed) {
+        allObstacleBoxes.push({
+          id: `cabinetHeader::${grp.id}`,
+          x: x + 8,
+          y: y + 8,
+          width: Math.max(120, width - 16),
+          height: 48,
+        });
+      }
     });
 
     // 2. Barras VLAN
@@ -1105,6 +1115,7 @@ const TopologyCanvasInner: React.FC<{
       string,
       { left: boolean; right: boolean }
     >();
+    const connectedChildIds = new Set<string>();
 
     for (const conn of connections) {
       if (
@@ -1127,6 +1138,7 @@ const TopologyCanvasInner: React.FC<{
       if (!sPos || !tPos) continue;
 
       if (conn.sourceDeviceId !== sRoot) {
+        connectedChildIds.add(conn.sourceDeviceId);
         const peerIsStrictlyRight = tPos.x > sPos.x + 110;
         const cur = childCableSides.get(conn.sourceDeviceId) ?? {
           left: false,
@@ -1137,6 +1149,7 @@ const TopologyCanvasInner: React.FC<{
         childCableSides.set(conn.sourceDeviceId, cur);
       }
       if (conn.targetDeviceId !== tRoot) {
+        connectedChildIds.add(conn.targetDeviceId);
         const peerIsStrictlyRight = sPos.x > tPos.x + 110;
         const cur = childCableSides.get(conn.targetDeviceId) ?? {
           left: false,
@@ -1174,20 +1187,24 @@ const TopologyCanvasInner: React.FC<{
           ? manualClusterList.length
           : autoClusterList.length;
 
-      const isMultiVlanSwitch = Boolean(swZones && swZones.length >= 2);
       const isSimpleView = activeViewMode === 'simple';
+      const isMultiVlanSwitch =
+        !isSimpleView && Boolean(swZones && swZones.length >= 2);
+      const linkedChildrenInSimple = isSimpleView
+        ? childrenList.filter((ch) => connectedChildIds.has(ch.id)).length
+        : 0;
       const defaultSwW = isMultiVlanSwitch ? 620 : 480;
       const estWidth = isSimpleView
         ? isSwitchBus
-          ? 120
-          : 92
+          ? 124
+          : 92 + linkedChildrenInSimple * 92
         : pureIconOnly && !isSwitchBus
           ? 64
           : saved?.width ?? (isSwitchBus ? defaultSwW : 245);
       const estHeight = isSimpleView
         ? showDeviceNames || showDeviceIps
-          ? 96
-          : 68
+          ? 104
+          : 72
         : pureIconOnly && !isSwitchBus
           ? 64
           : saved?.height ?? (isSwitchBus ? 88 : 138 + childrenList.length * 72);
@@ -1199,6 +1216,7 @@ const TopologyCanvasInner: React.FC<{
         height: estHeight,
         isSwitchBus,
         isMultiVlanSwitch,
+        singleSlotPerSide: isSimpleView && !isSwitchBus,
       });
 
       allObstacleBoxes.push({
@@ -1225,6 +1243,7 @@ const TopologyCanvasInner: React.FC<{
             ),
             hasLeftCable: sides?.left ?? false,
             hasRightCable: sides?.right ?? false,
+            hasAnyConnection: connectedChildIds.has(ch.id),
             ipLines: (ipsByDevice.get(ch.id) ?? []).map((l) => ({
               id: l.id,
               display: l.display,
@@ -1385,26 +1404,61 @@ const TopologyCanvasInner: React.FC<{
       const srcBox = rootNodePositions.get(sourceRootId);
       const tgtBox = rootNodePositions.get(targetRootId);
 
+      const isSimpleModeEdges = activeViewMode === 'simple';
+
       let childSourceHandle: string | undefined;
       if (conn.sourceDeviceId !== sourceRootId) {
-        const peerRight = (tgtBox?.x ?? 0) > (srcBox?.x ?? 0) + 110;
-        childSourceHandle = `child-out-${peerRight ? 'right' : 'left'}-${conn.sourceDeviceId}`;
+        if (isSimpleModeEdges) {
+          const dyChild = (tgtBox?.y ?? 0) - (srcBox?.y ?? 0);
+          const dxChild = (tgtBox?.x ?? 0) - (srcBox?.x ?? 0);
+          const side: 'top' | 'bottom' | 'left' | 'right' =
+            Math.abs(dyChild) >= Math.abs(dxChild) * 0.55
+              ? dyChild < 0
+                ? 'top'
+                : 'bottom'
+              : dxChild >= 0
+                ? 'right'
+                : 'left';
+          childSourceHandle = `child-out-${side}-${conn.sourceDeviceId}`;
+        } else {
+          const peerRight = (tgtBox?.x ?? 0) > (srcBox?.x ?? 0) + 110;
+          childSourceHandle = `child-out-${peerRight ? 'right' : 'left'}-${conn.sourceDeviceId}`;
+        }
       }
 
       let childTargetHandle: string | undefined;
       if (conn.targetDeviceId !== targetRootId) {
-        const peerRight = (srcBox?.x ?? 0) > (tgtBox?.x ?? 0) + 110;
-        childTargetHandle = `child-in-${peerRight ? 'right' : 'left'}-${conn.targetDeviceId}`;
+        if (isSimpleModeEdges) {
+          const dyChild = (srcBox?.y ?? 0) - (tgtBox?.y ?? 0);
+          const dxChild = (srcBox?.x ?? 0) - (tgtBox?.x ?? 0);
+          const side: 'top' | 'bottom' | 'left' | 'right' =
+            Math.abs(dyChild) >= Math.abs(dxChild) * 0.55
+              ? dyChild < 0
+                ? 'top'
+                : 'bottom'
+              : dxChild >= 0
+                ? 'right'
+                : 'left';
+          childTargetHandle = `child-in-${side}-${conn.targetDeviceId}`;
+        } else {
+          const peerRight = (srcBox?.x ?? 0) > (tgtBox?.x ?? 0) + 110;
+          childTargetHandle = `child-in-${peerRight ? 'right' : 'left'}-${conn.targetDeviceId}`;
+        }
       }
 
-      const srcZoneMatch = multiVlanContext.matchDeviceToSwitchZone(
-        sourceRootId,
-        conn.targetDeviceId
-      );
-      const tgtZoneMatch = multiVlanContext.matchDeviceToSwitchZone(
-        targetRootId,
-        conn.sourceDeviceId
-      );
+      // En Modo Esquema Simple NO se tienen en cuenta las diferentes VLAN del Switch (se comporta como un único elemento de unión)
+      const srcZoneMatch = isSimpleModeEdges
+        ? undefined
+        : multiVlanContext.matchDeviceToSwitchZone(
+            sourceRootId,
+            conn.targetDeviceId
+          );
+      const tgtZoneMatch = isSimpleModeEdges
+        ? undefined
+        : multiVlanContext.matchDeviceToSwitchZone(
+            targetRootId,
+            conn.sourceDeviceId
+          );
 
       let preferredPeerHandleForChildSrc: string | undefined;
       let preferredPeerHandleForChildTgt: string | undefined;
@@ -1737,7 +1791,7 @@ const TopologyCanvasInner: React.FC<{
           : newConnection.target);
 
       // 2) Impedir mover una línea de unión a un punto del Switch que NO corresponda a la VLAN del dispositivo!
-      if (newConnection.sourceHandle) {
+      if (newConnection.sourceHandle && activeViewMode !== 'simple') {
         const reqSrcZone = multiVlanContext.matchDeviceToSwitchZone(
           newConnection.source,
           nextTgtDev
@@ -1756,7 +1810,7 @@ const TopologyCanvasInner: React.FC<{
         }
       }
 
-      if (newConnection.targetHandle) {
+      if (newConnection.targetHandle && activeViewMode !== 'simple') {
         const reqTgtZone = multiVlanContext.matchDeviceToSwitchZone(
           newConnection.target,
           nextSrcDev
@@ -1871,6 +1925,7 @@ const TopologyCanvasInner: React.FC<{
       viewMode: activeViewMode,
       preserveManualHandles,
     });
+    setDiagram(updated);
     setUndoState((prev) =>
       prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
     );
@@ -1878,7 +1933,24 @@ const TopologyCanvasInner: React.FC<{
       void reactFlow.fitView({ padding: 0.12, duration: 350 });
     }, 70);
     setFeedback(
-      'Modo actual ordenado en horizontal agrupando los dispositivos por su tramo VLAN.'
+      'Modo actual ordenado automáticamente.'
+    );
+  };
+
+  const handleOptimizeConnectionsKeepingPositions = async () => {
+    setAutoOrderDialogOpen(false);
+    if (!diagram || isCurrentModeLocked) return;
+    const updated =
+      await diagramRepository.optimizeConnectionsKeepingPositions(
+        diagram.id,
+        activeViewMode
+      );
+    setDiagram(updated);
+    setUndoState((prev) =>
+      prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
+    );
+    setFeedback(
+      'Puntos de unión y rutas optimizados sin cruzar líneas, respetando tus posiciones actuales.'
     );
   };
 
@@ -3164,34 +3236,43 @@ const TopologyCanvasInner: React.FC<{
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Auto-ordenar modo actual ({activeViewMode === 'simple' ? 'Simple' : activeViewMode === 'with_cabinets' ? 'Con Armarios' : 'Sin Armarios'})
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Se organizará únicamente este modo agrupando los equipos según sus VLANs del Switch sin afectar a los otros modos. ¿Qué deseas hacer con los puntos manuales?
+              Elige si deseas conservar exactamente las posiciones actuales donde has colocado los equipos (recalculando sólo los puntos de unión más óptimos sin cruces) o recolocar todo el esquema:
             </p>
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => setAutoOrderDialogOpen(false)}
-                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                onClick={() => void handleOptimizeConnectionsKeepingPositions()}
+                className="w-full rounded-xl bg-sky-600 px-4 py-2.5 text-left text-xs font-bold text-white transition hover:bg-sky-500"
               >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleRunAutoOrderChoice(true)}
-                className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"
-              >
-                Respetar puntos válidos en su VLAN
+                1. Auto-ordenar uniones respetando las posiciones actuales de los dispositivos
               </button>
               <button
                 type="button"
                 onClick={() => void handleRunAutoOrderChoice(false)}
-                className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                className="w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-left text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
               >
-                Recalcular puntos óptimos
+                2. Reordenar posiciones de dispositivos y recalcular puntos de unión óptimos
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRunAutoOrderChoice(true)}
+                className="w-full rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-left text-xs font-bold text-emerald-800 transition hover:bg-emerald-500/25 dark:text-emerald-300"
+              >
+                3. Reordenar posiciones respetando los puntos manuales ya fijados
+              </button>
+            </div>
+            <div className="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setAutoOrderDialogOpen(false)}
+                className="rounded-xl border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
               </button>
             </div>
           </div>

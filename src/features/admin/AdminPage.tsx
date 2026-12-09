@@ -706,8 +706,17 @@ export const AdminPage: React.FC = () => {
                     type="button"
                     disabled={readOnly}
                     onClick={async () => {
-                      await deletionUndoManager.undoById(entry.id);
-                      setFeedback(`Restaurado correctamente: «${entry.label}».`);
+                      setRuleError(null);
+                      try {
+                        await deletionUndoManager.undoById(entry.id);
+                        setFeedback(`Restaurado correctamente: «${entry.label}».`);
+                      } catch (err) {
+                        setRuleError(
+                          err instanceof Error
+                            ? err.message
+                            : 'No se pudo restaurar el elemento.'
+                        );
+                      }
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950 hover:bg-emerald-400"
                   >
@@ -727,157 +736,6 @@ export const AdminPage: React.FC = () => {
             ))}
           </div>
         )}
-      </section>
-
-      {/* SECCIÓN 3: GESTIÓN DE ICONOS Y CREACIÓN MANUAL DE NUEVOS TIPOS (CON ICONO, SIN PALABRA "FOTO") */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-2.5">
-            <Shapes className="h-5 w-5 text-emerald-500" />
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Iconos por defecto y tipos de dispositivo personalizados
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() => setCreatingNewCustomType(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Añadir icono / tipo manual</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={async () => {
-                await settingsRepository.resetRoleDefaultIcons();
-                await refreshSettings();
-                setFeedback('Todos los iconos del sistema restaurados.');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar todos</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-          {SELECTABLE_DEVICE_ROLES.map((r) => {
-            const roleLabel = getRoleDisplayLabel(
-              r,
-              settings?.roleCustomLabels,
-              customDeviceTypes
-            );
-            const roleTextColor = settings?.roleTextColors?.[r];
-
-            return (
-              <div
-                key={r}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50"
-              >
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => setEditingRoleModal(r)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  <span className="rounded-lg ring-1 ring-slate-300/60 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
-                    <DeviceIconBadge
-                      role={r}
-                      roleDefaultIcons={settings?.roleDefaultIcons}
-                      customDeviceTypes={customDeviceTypes}
-                      accentColor={roleTextColor || '#10b981'}
-                      size="sm"
-                    />
-                  </span>
-                  <span
-                    style={roleTextColor ? { color: roleTextColor } : undefined}
-                    className="truncate font-semibold text-slate-900 dark:text-slate-100"
-                  >
-                    {roleLabel}
-                  </span>
-                </button>
-
-                {/* Botón limpio de subida de imagen SIN la palabra "Foto" */}
-                <label
-                  title="Subir imagen personalizada desde el PC"
-                  aria-label={`Subir imagen para ${roleLabel}`}
-                  className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={readOnly}
-                    onChange={(e) => void handleUploadRoleIconDirect(r, e)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            );
-          })}
-
-          {/* Tipos e iconos añadidos manualmente por el usuario */}
-          {customDeviceTypes.map((ct) => (
-            <div
-              key={ct.key}
-              className="flex items-center justify-between gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/[0.06] px-2.5 py-1.5 text-xs"
-            >
-              <button
-                type="button"
-                disabled={readOnly}
-                onClick={() => setEditingRoleModal(ct.key)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              >
-                <span className="rounded-lg ring-1 ring-emerald-500/40">
-                  <DeviceIconBadge
-                    role={ct.key}
-                    customDeviceTypes={customDeviceTypes}
-                    accentColor={ct.textColor || '#10b981'}
-                    size="sm"
-                  />
-                </span>
-                <span
-                  style={ct.textColor ? { color: ct.textColor } : undefined}
-                  className="truncate font-bold text-slate-900 dark:text-white"
-                >
-                  {ct.label}
-                </span>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <label
-                  title="Subir imagen personalizada"
-                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={readOnly}
-                    onChange={(e) => void handleUploadRoleIconDirect(ct.key, e)}
-                    className="hidden"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => void handleDeleteCustomType(ct.key)}
-                  title="Eliminar este tipo personalizado"
-                  className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
       </section>
 
       {/* SECCIÓN 4: INDEXEDDB + PREFERENCIAS DE TEMA Y EXPORTACIÓN PDF (CLARO / OSCURO) */}
@@ -1081,7 +939,7 @@ export const AdminPage: React.FC = () => {
         </section>
       </div>
 
-      {/* SECCIÓN 5: REGLAS GLOBALES DE COLOR CIDR + COLOR DE ELEMENTOS COMBINADOS (CON ICONO) */}
+      {/* SECCIÓN 4: REGLAS GLOBALES DE COLOR POR RANGO CIDR Y ELEMENTOS COMBINADOS */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
@@ -1090,91 +948,34 @@ export const AdminPage: React.FC = () => {
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                 Reglas globales de color por rango CIDR y elementos combinados
               </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                «Restaurar colores iniciales» restablece únicamente los colores base sin eliminar tus reglas CIDR creadas manualmente.
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={async () => {
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={async () => {
+              const updatedSettings =
                 await settingsRepository.resetSubnetColorRules();
-                await updateVisualPreferences({
-                  clusterBoxColorHex: '#f59e0b',
-                  installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
-                });
-                await refreshSettings();
-                setFeedback('Reglas y colores globales restaurados.');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar iniciales</span>
-            </button>
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() =>
-                setEditableRules((prev) => [
-                  ...prev,
-                  {
-                    id: generateId(),
-                    cidr: '172.16.0.0/12',
-                    label: 'Nueva regla de subred',
-                    colorHex: '#a855f7',
-                    enabled: true,
-                  },
-                ])
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Añadir regla CIDR</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Colores editables por Tipología de Instalación con paleta de colores usados por el sistema + color libre */}
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-          <span className="block font-bold text-slate-900 dark:text-white">
-            Colores de icono según Tipología de Instalación (colores del sistema o libre)
-          </span>
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {INSTALLATION_TYPES.map((instType: InstallationType) => {
-              const currentHex =
-                settings?.installationTypeColors?.[instType] ??
-                DEFAULT_INSTALLATION_TYPE_COLORS[instType];
-              return (
-                <div
-                  key={instType}
-                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-950"
-                >
-                  <div className="flex items-center gap-2">
-                    <InstallationTypeBadge
-                      type={instType}
-                      typeColors={settings?.installationTypeColors}
-                    />
-                    <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
-                      {INSTALLATION_TYPE_LABELS[instType]}
-                    </span>
-                  </div>
-                  <AppColorPalettePicker
-                    compact
-                    disabled={readOnly}
-                    value={currentHex}
-                    onChange={(hex) =>
-                      void updateVisualPreferences({
-                        installationTypeColors: {
-                          ...(settings?.installationTypeColors ?? {}),
-                          [instType]: hex,
-                        },
-                      })
-                    }
-                  />
-                </div>
+              setEditableRules(
+                updatedSettings.subnetColorRules.map((r) => ({ ...r }))
               );
-            })}
-          </div>
+              await updateVisualPreferences({
+                clusterBoxColorHex: '#f59e0b',
+              });
+              await refreshSettings();
+              setFeedback(
+                'Colores iniciales restaurados conservando todas tus reglas CIDR personalizadas.'
+              );
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Restaurar colores iniciales</span>
+          </button>
         </div>
 
         {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) */}
@@ -1204,7 +1005,34 @@ export const AdminPage: React.FC = () => {
           />
         </div>
 
-        <form onSubmit={handleSaveRules} className="mt-4 space-y-2.5">
+        {/* Botón Añadir regla CIDR colocado JUSTO ENCIMA del listado de reglas CIDR con sus IPs */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+            Reglas activas de subred IPv4 / CIDR ({editableRules.length})
+          </span>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() =>
+              setEditableRules((prev) => [
+                ...prev,
+                {
+                  id: generateId(),
+                  cidr: '172.16.0.0/12',
+                  label: 'Nueva regla de subred',
+                  colorHex: '#a855f7',
+                  enabled: true,
+                },
+              ])
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Añadir regla CIDR</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveRules} className="mt-2.5 space-y-2.5">
           {editableRules.map((rule) => (
             <div
               key={rule.id}
@@ -1274,7 +1102,9 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={readOnly}
                   onClick={() =>
-                    setEditableRules((prev) => prev.filter((r) => r.id !== rule.id))
+                    setEditableRules((prev) =>
+                      prev.filter((r) => r.id !== rule.id)
+                    )
                   }
                   className="rounded-lg p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
                 >
@@ -1296,31 +1126,227 @@ export const AdminPage: React.FC = () => {
         </form>
       </section>
 
-      {/* Historial */}
+      {/* SECCIÓN INDEPENDIENTE: COLORES DE ICONO SEGÚN TIPOLOGÍA DE INSTALACIÓN */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="h-5 w-5 text-amber-500" />
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Migraciones ({migrations.length}) y últimas operaciones (hora España)
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Palette className="h-5 w-5 text-emerald-500" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Colores de icono según Tipología de Instalación
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Elige entre los colores utilizados por el sistema o cualquier color libre para cada tecnología.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={async () => {
+              await updateVisualPreferences({
+                installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
+              });
+              setFeedback('Colores de tipologías de instalación restaurados.');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Restaurar colores tipología</span>
+          </button>
         </div>
-        <div className="mt-3 space-y-1.5">
-          {recentLogs.map((log) => (
-            <div
-              key={log.id}
-              className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200/70 px-3 py-1.5 text-xs sm:flex-row sm:items-center dark:border-slate-800/80"
+
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {INSTALLATION_TYPES.map((instType: InstallationType) => {
+            const currentHex =
+              settings?.installationTypeColors?.[instType] ??
+              DEFAULT_INSTALLATION_TYPE_COLORS[instType];
+            return (
+              <div
+                key={instType}
+                className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+              >
+                <div className="flex items-center gap-2">
+                  <InstallationTypeBadge
+                    type={instType}
+                    typeColors={settings?.installationTypeColors}
+                  />
+                  <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                    {INSTALLATION_TYPE_LABELS[instType]}
+                  </span>
+                </div>
+                <AppColorPalettePicker
+                  compact
+                  disabled={readOnly}
+                  value={currentHex}
+                  onChange={(hex) =>
+                    void updateVisualPreferences({
+                      installationTypeColors: {
+                        ...(settings?.installationTypeColors ?? {}),
+                        [instType]: hex,
+                      },
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* SECCIÓN 3: GESTIÓN DE ICONOS Y CREACIÓN MANUAL DE NUEVOS TIPOS (CON ICONO, SIN PALABRA "FOTO") */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2.5">
+            <Shapes className="h-5 w-5 text-emerald-500" />
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Iconos por defecto y tipos de dispositivo personalizados
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => setCreatingNewCustomType(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
-              <span className="text-slate-800 dark:text-slate-200">{log.summary}</span>
-              <span className="shrink-0 font-mono text-[11px] text-slate-500">
-                {formatDateTimeEs(log.timestamp)}
-              </span>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir icono / tipo manual</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={async () => {
+                await settingsRepository.resetRoleDefaultIcons();
+                await refreshSettings();
+                setFeedback('Todos los iconos del sistema restaurados.');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Restaurar todos</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+          {SELECTABLE_DEVICE_ROLES.map((r) => {
+            const roleLabel = getRoleDisplayLabel(
+              r,
+              settings?.roleCustomLabels,
+              customDeviceTypes
+            );
+            const roleTextColor = settings?.roleTextColors?.[r];
+
+            return (
+              <div
+                key={r}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50"
+              >
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setEditingRoleModal(r)}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <span className="rounded-lg ring-1 ring-slate-300/60 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
+                    <DeviceIconBadge
+                      role={r}
+                      roleDefaultIcons={settings?.roleDefaultIcons}
+                      customDeviceTypes={customDeviceTypes}
+                      accentColor={roleTextColor || '#10b981'}
+                      size="sm"
+                    />
+                  </span>
+                  <span
+                    style={roleTextColor ? { color: roleTextColor } : undefined}
+                    className="truncate font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    {roleLabel}
+                  </span>
+                </button>
+
+                {/* Botón limpio de subida de imagen SIN la palabra "Foto" */}
+                <label
+                  title="Subir imagen personalizada desde el PC"
+                  aria-label={`Subir imagen para ${roleLabel}`}
+                  className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={readOnly}
+                    onChange={(e) => void handleUploadRoleIconDirect(r, e)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            );
+          })}
+
+          {/* Tipos e iconos añadidos manualmente por el usuario */}
+          {customDeviceTypes.map((ct) => (
+            <div
+              key={ct.key}
+              className="flex items-center justify-between gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/[0.06] px-2.5 py-1.5 text-xs"
+            >
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => setEditingRoleModal(ct.key)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <span className="rounded-lg ring-1 ring-emerald-500/40">
+                  <DeviceIconBadge
+                    role={ct.key}
+                    customDeviceTypes={customDeviceTypes}
+                    accentColor={ct.textColor || '#10b981'}
+                    size="sm"
+                  />
+                </span>
+                <span
+                  style={ct.textColor ? { color: ct.textColor } : undefined}
+                  className="truncate font-bold text-slate-900 dark:text-white"
+                >
+                  {ct.label}
+                </span>
+              </button>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <label
+                  title="Subir imagen personalizada"
+                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={readOnly}
+                    onChange={(e) => void handleUploadRoleIconDirect(ct.key, e)}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => void handleDeleteCustomType(ct.key)}
+                  title="Eliminar este tipo personalizado"
+                  className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Modal edición de icono existente */}
-            {/* NUEVO APARTADO: Iconos Realistas exclusivos del Esquema de Red Simple */}
+      {/* NUEVO APARTADO: Iconos Realistas exclusivos del Esquema de Red Simple */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -1396,7 +1422,7 @@ export const AdminPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+          <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Elegir icono realista para «
@@ -1416,7 +1442,7 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
                 const active =
                   resolveRealisticIconSpec(
@@ -1489,7 +1515,30 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      <RoleIconPickerModal
+      {/* Historial */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="h-5 w-5 text-amber-500" />
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+            Migraciones ({migrations.length}) y últimas operaciones (hora España)
+          </h2>
+        </div>
+        <div className="mt-3 space-y-1.5">
+          {recentLogs.map((log) => (
+            <div
+              key={log.id}
+              className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200/70 px-3 py-1.5 text-xs sm:flex-row sm:items-center dark:border-slate-800/80"
+            >
+              <span className="text-slate-800 dark:text-slate-200">{log.summary}</span>
+              <span className="shrink-0 font-mono text-[11px] text-slate-500">
+                {formatDateTimeEs(log.timestamp)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+            <RoleIconPickerModal
         open={editingRoleModal !== null}
         role={editingRoleModal}
         currentIconSpec={

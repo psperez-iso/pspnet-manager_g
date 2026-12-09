@@ -258,6 +258,8 @@ export function parseWorkbookBuffer(buffer: ArrayBuffer): ParsedWorkbookSheet[] 
   for (const sheetName of workbook.SheetNames) {
     const normSheet = normalizeForSearch(sheetName);
     if (
+      sheetName.startsWith('_') ||
+      normSheet.includes('catalogo') ||
       normSheet.includes('leyenda') ||
       normSheet.includes('manual') ||
       normSheet.includes('instruccion') ||

@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowUpDown,
   CheckSquare,
+  ChevronDown,
   Download,
   FileSpreadsheet,
   FileText,
@@ -167,6 +168,11 @@ export const InstallationsPage: React.FC = () => {
 
   const [overviewInstallation, setOverviewInstallation] =
     useState<Installation | null>(null);
+  const [faunaSummaryPopup, setFaunaSummaryPopup] = useState<{
+    installation: Installation;
+    kind: 'avifauna' | 'chiroptera';
+  } | null>(null);
+  const [setParksDropdownOpen, setSetParksDropdownOpen] = useState(false);
 
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [selectedExportCols, setSelectedExportCols] = useState<string[]>(
@@ -205,6 +211,21 @@ export const InstallationsPage: React.FC = () => {
     [] as string[]
   );
 
+  const faunaPopupTurbines = useLiveQuery(
+    async () => {
+      if (!faunaSummaryPopup) return [];
+      const list = await db.windTurbines
+        .where('installationId')
+        .equals(faunaSummaryPopup.installation.id)
+        .toArray();
+      return list.sort((a, b) =>
+        a.turbineNumber.localeCompare(b.turbineNumber, 'es', { numeric: true })
+      );
+    },
+    [faunaSummaryPopup?.installation.id],
+    []
+  );
+
   // Subestaciones disponibles para asociar evacuación y parques disponibles cuando se crea/edita una SET
   const substationCandidates = useMemo(
     () =>
@@ -218,11 +239,13 @@ export const InstallationsPage: React.FC = () => {
 
   const nonSubstationParks = useMemo(
     () =>
-      allInstallations.filter(
-        (i) =>
-          i.type !== 'substation' &&
-          (!editingInstallation || i.id !== editingInstallation.id)
-      ),
+      allInstallations
+        .filter(
+          (i) =>
+            i.type !== 'substation' &&
+            (!editingInstallation || i.id !== editingInstallation.id)
+        )
+        .sort((a, b) => a.name.localeCompare(b.name, 'es')),
     [allInstallations, editingInstallation]
   );
 
@@ -319,6 +342,7 @@ export const InstallationsPage: React.FC = () => {
     setEvacuationSubstationId('');
     setEvacuationSubstationName('');
     setEvacuatingParkIds([]);
+    setSetParksDropdownOpen(false);
     setNominalPowerMw('');
     setReleasedPowerMw('');
     setTurbineCount('');
@@ -360,6 +384,7 @@ export const InstallationsPage: React.FC = () => {
         .filter((other) => other.evacuationSubstationId === inst.id)
         .map((other) => other.id)
     );
+    setSetParksDropdownOpen(false);
     setNominalPowerMw(
       inst.nominalPowerMw !== undefined ? String(inst.nominalPowerMw) : ''
     );
@@ -595,7 +620,7 @@ export const InstallationsPage: React.FC = () => {
       if (savedSubstationId) {
         await installationRepository.setParksEvacuatingIntoSubstation(
           savedSubstationId,
-          evacuatingParkIds
+          isHeaderSubstation ? [] : evacuatingParkIds
         );
       }
       setModalOpen(false);
@@ -793,16 +818,36 @@ export const InstallationsPage: React.FC = () => {
 
             <div className="flex flex-wrap gap-1">
               {inst.avifaunaConfig?.enabled && (
-                <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFaunaSummaryPopup({
+                      installation: inst,
+                      kind: 'avifauna',
+                    })
+                  }
+                  title="Ver resumen de Avifauna de este parque"
+                  className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 transition hover:bg-sky-500/25 dark:text-sky-300"
+                >
                   {renderIconBySpec('bird_avifauna', 'h-3 w-3')}
                   <span>Avifauna</span>
-                </span>
+                </button>
               )}
               {inst.chiropteraConfig?.enabled && (
-                <span className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFaunaSummaryPopup({
+                      installation: inst,
+                      kind: 'chiroptera',
+                    })
+                  }
+                  title="Ver resumen de Quirópteros de este parque"
+                  className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-700 transition hover:bg-purple-500/25 dark:text-purple-300"
+                >
                   {renderIconBySpec('bat_chiroptera', 'h-3 w-3')}
                   <span>Quirópteros</span>
-                </span>
+                </button>
               )}
             </div>
           </div>
@@ -830,8 +875,8 @@ export const InstallationsPage: React.FC = () => {
                 )}
               </>
             ) : item.evacuationResolvedName ? (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-800 dark:text-purple-300">
-                Evacúa en: <strong>{item.evacuationResolvedName}</strong>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-purple-500/10 px-2 py-0.5 text-[11px] font-bold text-purple-800 dark:text-purple-300">
+                {item.evacuationResolvedName}
               </span>
             ) : (
               <span className="text-slate-400">—</span>
@@ -1386,54 +1431,117 @@ export const InstallationsPage: React.FC = () => {
                       <input
                         type="checkbox"
                         checked={isHeaderSubstation}
-                        onChange={(e) =>
-                          setIsHeaderSubstation(e.target.checked)
-                        }
+                        onChange={(e) => {
+                          const nextVal = e.target.checked;
+                          setIsHeaderSubstation(nextVal);
+                          if (nextVal) {
+                            setEvacuatingParkIds([]);
+                            setSetParksDropdownOpen(false);
+                          }
+                        }}
                         className="h-4 w-4 rounded text-purple-600"
                       />
-                      <span>
-                        Es una Subestación (SET) de Cabecera (recibe evacuación de parques)
-                      </span>
+                      <span>Es una Subestación (SET) de Cabecera</span>
                     </label>
 
-                    <div>
-                      <span className="block font-semibold text-slate-700 dark:text-slate-300">
-                        Parques renovables que evacúan en esta SET ({evacuatingParkIds.length} seleccionados):
-                      </span>
-                      {nonSubstationParks.length === 0 ? (
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          Aún no hay parques creados; podrás asociarlos aquí o desde la ficha de cada parque.
-                        </p>
-                      ) : (
-                        <div className="mt-1.5 grid max-h-36 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
-                          {nonSubstationParks.map((pk) => {
-                            const checked = evacuatingParkIds.includes(pk.id);
-                            return (
-                              <label
-                                key={pk.id}
-                                className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-purple-500/10"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() =>
-                                    setEvacuatingParkIds((prev) =>
-                                      prev.includes(pk.id)
-                                        ? prev.filter((id) => id !== pk.id)
-                                        : [...prev, pk.id]
-                                    )
-                                  }
-                                  className="h-3.5 w-3.5 rounded text-purple-600"
-                                />
-                                <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
-                                  {pk.name}
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
+                    {!isHeaderSubstation && (
+                      <div className="relative">
+                        <span className="block font-semibold text-slate-700 dark:text-slate-300">
+                          Parques que evacúan en esta SET:
+                        </span>
+                        {nonSubstationParks.length === 0 ? (
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            Aún no hay parques creados; podrás asociarlos aquí o desde la ficha de cada parque.
+                          </p>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSetParksDropdownOpen((prev) => !prev)
+                              }
+                              className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 shadow-sm hover:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                            >
+                              <span className="truncate">
+                                {evacuatingParkIds.length === 0
+                                  ? '— Desplegar para elegir parques que evacúan en esta SET —'
+                                  : `${evacuatingParkIds.length} parque(s) seleccionado(s)`}
+                              </span>
+                              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                            </button>
+
+                            {setParksDropdownOpen && (
+                              <div className="mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-purple-500/40 bg-white p-1.5 shadow-xl dark:bg-slate-950">
+                                {nonSubstationParks.map((pk) => {
+                                  const checked = evacuatingParkIds.includes(
+                                    pk.id
+                                  );
+                                  return (
+                                    <label
+                                      key={pk.id}
+                                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-purple-500/10"
+                                    >
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() =>
+                                            setEvacuatingParkIds((prev) =>
+                                              prev.includes(pk.id)
+                                                ? prev.filter(
+                                                    (id) => id !== pk.id
+                                                  )
+                                                : [...prev, pk.id]
+                                            )
+                                          }
+                                          className="h-3.5 w-3.5 rounded text-purple-600"
+                                        />
+                                        <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                                          {pk.name}
+                                        </span>
+                                      </div>
+                                      <span className="shrink-0 text-[10px] text-slate-400">
+                                        {INSTALLATION_TYPE_LABELS[pk.type]}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {evacuatingParkIds.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {evacuatingParkIds.map((pid) => {
+                                  const found = nonSubstationParks.find(
+                                    (p) => p.id === pid
+                                  );
+                                  if (!found) return null;
+                                  return (
+                                    <span
+                                      key={pid}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-purple-500/15 px-2 py-0.5 text-[11px] font-bold text-purple-800 dark:text-purple-200"
+                                    >
+                                      <span>{found.name}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEvacuatingParkIds((prev) =>
+                                            prev.filter((id) => id !== pid)
+                                          )
+                                        }
+                                        className="rounded p-0.5 hover:bg-purple-500/25"
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1995,6 +2103,155 @@ export const InstallationsPage: React.FC = () => {
         }}
         onClose={() => setChecklistTarget(null)}
       />
+
+      {/* Ventana emergente de resumen rápido al pulsar el botón de Avifauna o Quirópteros en la tabla de Instalaciones */}
+      {faunaSummaryPopup && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`rounded-xl p-2 ${
+                    faunaSummaryPopup.kind === 'avifauna'
+                      ? 'bg-sky-500/15 text-sky-500'
+                      : 'bg-purple-500/15 text-purple-500'
+                  }`}
+                >
+                  {renderIconBySpec(
+                    faunaSummaryPopup.kind === 'avifauna'
+                      ? 'bird_avifauna'
+                      : 'bat_chiroptera',
+                    'h-5 w-5'
+                  )}
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {faunaSummaryPopup.kind === 'avifauna'
+                      ? 'Resumen de Sistema de Avifauna'
+                      : 'Resumen de Sistema de Quirópteros'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {faunaSummaryPopup.installation.name} ·{' '}
+                    {faunaSummaryPopup.installation.turbineCount ??
+                      faunaPopupTurbines.length}{' '}
+                    aerogeneradores en el parque
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFaunaSummaryPopup(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {faunaSummaryPopup.kind === 'avifauna' ? (
+              <div className="mt-4 space-y-3 text-xs">
+                <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.06] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sky-800 dark:text-sky-300">
+                      Avifauna Automática
+                    </span>
+                    <span className="rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-800 dark:text-sky-200">
+                      Tecnólogo:{' '}
+                      {faunaSummaryPopup.installation.avifaunaConfig
+                        ?.autoTechnologist ||
+                        faunaPopupTurbines.find(
+                          (t) => t.avifaunaMode === 'auto' && t.avifaunaTechnologist
+                        )?.avifaunaTechnologist ||
+                        'No especificado'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 font-mono text-slate-700 dark:text-slate-200">
+                    {faunaSummaryPopup.installation.avifaunaConfig
+                      ?.allTurbinesAuto
+                      ? 'Todos los aerogeneradores del parque (Automático)'
+                      : faunaSummaryPopup.installation.avifaunaConfig
+                          ?.autoTurbinesList ||
+                        faunaPopupTurbines
+                          .filter((t) => t.avifaunaMode === 'auto')
+                          .map((t) => t.turbineNumber)
+                          .join(', ') ||
+                        'Ningún aerogenerador en modo automático'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3.5">
+                  <span className="block font-bold text-amber-800 dark:text-amber-300">
+                    Avifauna Manual
+                  </span>
+                  <p className="mt-1.5 font-mono text-slate-700 dark:text-slate-200">
+                    {faunaSummaryPopup.installation.avifaunaConfig
+                      ?.allTurbinesManual
+                      ? 'Todos los aerogeneradores del parque (Manual)'
+                      : faunaSummaryPopup.installation.avifaunaConfig
+                          ?.manualTurbinesList ||
+                        faunaPopupTurbines
+                          .filter((t) => t.avifaunaMode === 'manual')
+                          .map((t) => t.turbineNumber)
+                          .join(', ') ||
+                        'Ningún aerogenerador en modo manual'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3 text-xs">
+                <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.06] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-purple-800 dark:text-purple-300">
+                      Detección de Quirópteros Activa
+                    </span>
+                    <span className="rounded bg-purple-500/20 px-2 py-0.5 font-semibold text-purple-800 dark:text-purple-200">
+                      Tecnólogo:{' '}
+                      {faunaSummaryPopup.installation.chiropteraConfig
+                        ?.technologist ||
+                        faunaPopupTurbines.find(
+                          (t) => t.hasChiroptera && t.chiropteraTechnologist
+                        )?.chiropteraTechnologist ||
+                        'No especificado'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 font-mono text-slate-700 dark:text-slate-200">
+                    {faunaSummaryPopup.installation.chiropteraConfig
+                      ?.allTurbinesAuto
+                      ? 'Todos los aerogeneradores del parque'
+                      : faunaSummaryPopup.installation.chiropteraConfig
+                          ?.autoTurbinesList ||
+                        faunaPopupTurbines
+                          .filter((t) => t.hasChiroptera)
+                          .map((t) => t.turbineNumber)
+                          .join(', ') ||
+                        'Ningún aerogenerador registrado'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+              <Link
+                to={`/aerogeneradores?installationId=${faunaSummaryPopup.installation.id}`}
+                onClick={() => setFaunaSummaryPopup(null)}
+                className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+              >
+                Abrir aerogeneradores del parque ↗
+              </Link>
+              <button
+                type="button"
+                onClick={() => setFaunaSummaryPopup(null)}
+                className="rounded-xl bg-emerald-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <InstallationOverviewModal
         open={overviewInstallation !== null}

@@ -15,6 +15,7 @@ export const DeletionUndoBanner: React.FC = () => {
   );
   const [fadingOut, setFadingOut] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
 
   useEffect(() => {
     return deletionUndoManager.subscribe(() => {
@@ -45,8 +46,15 @@ export const DeletionUndoBanner: React.FC = () => {
 
   const handleUndo = async () => {
     setRestoring(true);
+    setUndoError(null);
     try {
       await deletionUndoManager.undoById(toastEntry.id);
+    } catch (err) {
+      setUndoError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo restaurar el elemento eliminado.'
+      );
     } finally {
       setRestoring(false);
     }
@@ -64,6 +72,11 @@ export const DeletionUndoBanner: React.FC = () => {
           Elemento eliminado (disponible en Administración)
         </span>
         <span className="block truncate text-slate-200">{toastEntry.label}</span>
+        {undoError && (
+          <span className="mt-1 block text-[11px] font-semibold text-red-400">
+            {undoError}
+          </span>
+        )}
       </div>
 
       <button

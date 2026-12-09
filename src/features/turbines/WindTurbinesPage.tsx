@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -106,7 +106,44 @@ export const WindTurbinesPage: React.FC = () => {
   );
 
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackFading, setFeedbackFading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorFading, setErrorFading] = useState(false);
+
+  // Ambos avisos (verde de aeros generados y rojo de número ya existente) se desvanecen poco a poco y desaparecen a los 30 segundos
+  useEffect(() => {
+    if (!feedback) {
+      setFeedbackFading(false);
+      return;
+    }
+    setFeedbackFading(false);
+    const fadeTimer = window.setTimeout(() => setFeedbackFading(true), 26_500);
+    const clearTimer = window.setTimeout(() => {
+      setFeedback(null);
+      setFeedbackFading(false);
+    }, 30_000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [feedback]);
+
+  useEffect(() => {
+    if (!errorMsg) {
+      setErrorFading(false);
+      return;
+    }
+    setErrorFading(false);
+    const fadeTimer = window.setTimeout(() => setErrorFading(true), 26_500);
+    const clearTimer = window.setTimeout(() => {
+      setErrorMsg(null);
+      setErrorFading(false);
+    }, 30_000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [errorMsg]);
 
   const allInstallations = useLiveQuery(
     () => installationRepository.listAll(),
@@ -531,12 +568,16 @@ export const WindTurbinesPage: React.FC = () => {
       )}
 
       {feedback && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 transition-opacity duration-[3500ms] dark:text-emerald-200 ${
+            feedbackFading ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
           <span>{feedback}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="underline"
+            className="shrink-0 font-semibold underline hover:text-emerald-950 dark:hover:text-white"
           >
             Cerrar
           </button>
@@ -544,8 +585,19 @@ export const WindTurbinesPage: React.FC = () => {
       )}
 
       {errorMsg && (
-        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 dark:text-red-300">
-          {errorMsg}
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 transition-opacity duration-[3500ms] dark:text-red-300 ${
+            errorFading ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="shrink-0 font-semibold underline hover:text-red-950 dark:hover:text-white"
+          >
+            Cerrar
+          </button>
         </div>
       )}
 
@@ -1118,8 +1170,19 @@ export const WindTurbinesPage: React.FC = () => {
               </div>
 
               {errorMsg && (
-                <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-700 dark:text-red-300">
-                  {errorMsg}
+                <div
+                  className={`flex items-center justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-700 transition-opacity duration-[3500ms] dark:text-red-300 ${
+                    errorFading ? 'opacity-0' : 'opacity-100'
+                  }`}
+                >
+                  <span>{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg(null)}
+                    className="shrink-0 underline hover:text-red-950 dark:hover:text-white"
+                  >
+                    Cerrar
+                  </button>
                 </div>
               )}
 

@@ -156,10 +156,10 @@ export function computeExpandedGroupEnvelope(params: {
   const prevGrp = layouts[groupId];
   if (members.length === 0) return prevGrp ?? null;
 
-  // Márgenes proporcionales y equilibrados a cada lado, bajo cabecera y en el extremo inferior
-  const padX = 28;
-  const padTop = 68;
-  const padBottom = 32;
+  // Márgenes homogéneos en las 4 direcciones (descontando los ~54px de la cabecera superior del armario cuando se ciñe)
+  const padX = forceTighten ? 44 : 42;
+  const padTop = forceTighten ? 98 : 78;
+  const padBottom = forceTighten ? 44 : 40;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -280,8 +280,8 @@ export function computeDeterministicAutoLayout(params: {
   const viewMode: DiagramCabinetViewMode = options.viewMode ?? 'with_cabinets';
   const compactSimple = Boolean(options.compactSimpleNodes);
   const colSpacing = compactSimple ? 165 : options.horizontalGap ?? 300;
-  const grpPadX = options.groupPaddingX ?? 28;
-  const grpPadTop = options.groupPaddingY ?? 68;
+  const grpPadX = options.groupPaddingX ?? 44;
+  const grpPadTop = options.groupPaddingY ?? 98;
   const vlanHints = options.vlanZoneHints ?? new Map<string, SwitchVlanMembershipHint>();
   const switchZoneCounts = options.switchZoneCounts ?? new Map<string, number>();
 
@@ -887,8 +887,8 @@ export function compactAndCenterMembersInsideCabinet(params: {
       }
     }
 
-    const rowGapY = 38; // Separación vertical limpia y compacta entre filas internas
-    const colGapX = 44; // Separación horizontal limpia y simétrica entre equipos de la misma fila
+    const rowGapY = 48; // Separación vertical homogénea entre filas internas del armario
+    const colGapX = 48; // Separación horizontal homogénea entre dispositivos del mismo armario
 
     const rowHeights = rows.map((r) =>
       Math.max(...r.map((d) => getHeight(d)))
@@ -919,9 +919,9 @@ export function compactAndCenterMembersInsideCabinet(params: {
     });
   }
 
-  const padX = 28;
-  const padTop = 68;
-  const padBottom = 30;
+  const padX = 44;
+  const padTop = 98;
+  const padBottom = 44;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -1156,8 +1156,12 @@ function findClosestFreeSlot(
   targetCoord: number,
   usedSlots: Set<number>,
   preferredRange?: [number, number],
-  useMultiVlan8Slots = false
+  useMultiVlan8Slots = false,
+  singleCenterSlotOnly = false
 ): number | null {
+  if (singleCenterSlotOnly) {
+    return usedSlots.has(3) ? null : 3;
+  }
   const slotsArr: readonly number[] =
     useMultiVlan8Slots || Boolean(preferredRange)
       ? MULTI_VLAN_SLOTS
@@ -1230,7 +1234,7 @@ export function chooseDistributedHandlesForEdges(params: {
   }>;
   nodePositions: Map<
     string,
-    { x: number; y: number; width?: number; height?: number; isSwitchBus?: boolean; isMultiVlanSwitch?: boolean }
+    { x: number; y: number; width?: number; height?: number; isSwitchBus?: boolean; isMultiVlanSwitch?: boolean; singleSlotPerSide?: boolean }
   >;
 }): Map<
   string,
@@ -1310,6 +1314,7 @@ export function chooseDistributedHandlesForEdges(params: {
       cy: raw.y + h / 2,
       isSw: Boolean(raw.isSwitchBus),
       isMultiVlan: Boolean(raw.isMultiVlanSwitch),
+      singleSlot: Boolean(raw.singleSlotPerSide),
     };
   };
 
@@ -1357,9 +1362,18 @@ export function chooseDistributedHandlesForEdges(params: {
               peerCoordX,
               used,
               rangeForSide,
-              box.isMultiVlan
+              box.isMultiVlan,
+              box.singleSlot
             )
-          : findClosestFreeSlot(box.y, box.h, peerCoordY, used, undefined, false);
+          : findClosestFreeSlot(
+              box.y,
+              box.h,
+              peerCoordY,
+              used,
+              undefined,
+              false,
+              box.singleSlot
+            );
       if (freeSlot !== null) {
         markUsed(nodeId, side, freeSlot);
         return {
@@ -1369,7 +1383,7 @@ export function chooseDistributedHandlesForEdges(params: {
         };
       }
     }
-    const safeDefault = preferredSlotRange ? preferredSlotRange[0] : 3;
+    const safeDefault = box.singleSlot ? 3 : preferredSlotRange ? preferredSlotRange[0] : 3;
     return {
       handle: `perim-${dirPrefix}-${preferredSide}-${safeDefault}`,
       side: preferredSide,
@@ -1484,6 +1498,139 @@ export function chooseDistributedHandlesForEdges(params: {
       routeLaneOffset,
     });
   });
+
+  // PASO 3: DESCRUCE AUTOMÁTICO DE PUNTOS DE UNIÓN Y ESCALONADO PLANAR DE CARRILES (1.png -> 2.png -> 3.png)
+  interface SideGroupMember {
+    edgeId: string;
+    isSource: boolean;
+    isFixed: boolean;
+    dirPrefix: 'in' | 'out';
+    slot: number;
+    peerCoord: number;
+    ownExitCoord: number;
+    range?: [number, number];
+  }
+
+  const byNodeSide = new Map<string, SideGroupMember[]>();
+  for (const edge of edges) {
+    const cur = result.get(edge.id);
+    if (!cur) continue;
+    const sBox = getBox(edge.sourceId);
+    const tBox = getBox(edge.targetId);
+
+    const pSrc = parseHandleSideAndSlot(cur.sourceHandle);
+    if (pSrc) {
+      const k = `${edge.sourceId}::${pSrc.side}`;
+      const list = byNodeSide.get(k) ?? [];
+      const isHorizSide = pSrc.side === 'top' || pSrc.side === 'bottom';
+      const ratios = sBox.isMultiVlan ? MULTI_VLAN_SLOT_RATIOS : SLOT_RATIOS;
+      list.push({
+        edgeId: edge.id,
+        isSource: true,
+        isFixed: effectiveFixedSrc.has(edge.id),
+        dirPrefix: cur.sourceHandle.startsWith('perim-in-') ? 'in' : 'out',
+        slot: pSrc.slot,
+        peerCoord: isHorizSide ? tBox.cx : tBox.cy,
+        ownExitCoord: isHorizSide
+          ? sBox.x + sBox.w * (ratios[pSrc.slot] ?? 0.5)
+          : sBox.y + sBox.h * (SLOT_RATIOS[pSrc.slot] ?? 0.5),
+        range: edge.preferredSourceSlotRange,
+      });
+      byNodeSide.set(k, list);
+    }
+
+    const pTgt = parseHandleSideAndSlot(cur.targetHandle);
+    if (pTgt) {
+      const k = `${edge.targetId}::${pTgt.side}`;
+      const list = byNodeSide.get(k) ?? [];
+      const isHorizSide = pTgt.side === 'top' || pTgt.side === 'bottom';
+      const ratios = tBox.isMultiVlan ? MULTI_VLAN_SLOT_RATIOS : SLOT_RATIOS;
+      list.push({
+        edgeId: edge.id,
+        isSource: false,
+        isFixed: effectiveFixedTgt.has(edge.id),
+        dirPrefix: cur.targetHandle.startsWith('perim-out-') ? 'out' : 'in',
+        slot: pTgt.slot,
+        peerCoord: isHorizSide ? sBox.cx : sBox.cy,
+        ownExitCoord: isHorizSide
+          ? tBox.x + tBox.w * (ratios[pTgt.slot] ?? 0.5)
+          : tBox.y + tBox.h * (SLOT_RATIOS[pTgt.slot] ?? 0.5),
+        range: edge.preferredTargetSlotRange,
+      });
+      byNodeSide.set(k, list);
+    }
+  }
+
+  for (const [nodeSideKey, members] of byNodeSide.entries()) {
+    if (members.length < 2) continue;
+    const [nodeId, sideStr] = nodeSideKey.split('::') as [string, PerimeterSide];
+    const box = getBox(nodeId);
+    if (box.singleSlot) continue;
+
+    const byRangeKey = new Map<string, SideGroupMember[]>();
+    for (const m of members) {
+      const rk = m.range ? `${m.range[0]}-${m.range[1]}` : 'all';
+      const arr = byRangeKey.get(rk) ?? [];
+      arr.push(m);
+      byRangeKey.set(rk, arr);
+    }
+
+    for (const subGroup of byRangeKey.values()) {
+      const movable = subGroup.filter((m) => !m.isFixed);
+      if (movable.length >= 2) {
+        const sortedSlots = [...movable.map((m) => m.slot)].sort((a, b) => a - b);
+        const sortedByPeer = [...movable].sort(
+          (a, b) => a.peerCoord - b.peerCoord
+        );
+        const ratios =
+          (sideStr === 'top' || sideStr === 'bottom') &&
+          (box.isMultiVlan || Boolean(movable[0]?.range))
+            ? MULTI_VLAN_SLOT_RATIOS
+            : SLOT_RATIOS;
+
+        sortedByPeer.forEach((m, idx) => {
+          const nextSlot = sortedSlots[idx];
+          m.slot = nextSlot;
+          m.ownExitCoord =
+            sideStr === 'top' || sideStr === 'bottom'
+              ? box.x + box.w * (ratios[nextSlot] ?? 0.5)
+              : box.y + box.h * (SLOT_RATIOS[nextSlot] ?? 0.5);
+          const nextHandle = `perim-${m.dirPrefix}-${sideStr}-${nextSlot}`;
+          const rec = result.get(m.edgeId)!;
+          if (m.isSource) rec.sourceHandle = nextHandle;
+          else rec.targetHandle = nextHandle;
+        });
+      }
+    }
+
+    // Escalonado planar de carriles horizontales para evitar tanto cruces como líneas superpuestas
+    if (sideStr === 'top' || sideStr === 'bottom') {
+      const ordered = [...members].sort((a, b) => a.slot - b.slot);
+      const step = 18;
+      const goingRight = ordered.filter((m) => m.peerCoord >= m.ownExitCoord);
+      const goingLeft = ordered.filter((m) => m.peerCoord < m.ownExitCoord);
+
+      if (sideStr === 'top') {
+        goingRight.forEach((m, i) => {
+          const centered = i - (goingRight.length - 1) / 2;
+          result.get(m.edgeId)!.routeLaneOffset = Math.round(centered * step);
+        });
+        goingLeft.forEach((m, i) => {
+          const centered = (goingLeft.length - 1) / 2 - i;
+          result.get(m.edgeId)!.routeLaneOffset = Math.round(centered * step);
+        });
+      } else {
+        goingRight.forEach((m, i) => {
+          const centered = (goingRight.length - 1) / 2 - i;
+          result.get(m.edgeId)!.routeLaneOffset = Math.round(centered * step);
+        });
+        goingLeft.forEach((m, i) => {
+          const centered = i - (goingLeft.length - 1) / 2;
+          result.get(m.edgeId)!.routeLaneOffset = Math.round(centered * step);
+        });
+      }
+    }
+  }
 
   return result;
 }
@@ -1738,18 +1885,22 @@ export function computeLowBendObstacleFreePath(params: {
     const baseMidY = (sOut.y + tOut.y) / 2 + laneOffset;
     const rawCandidateYs = [
       baseMidY,
-      (sOut.y + tOut.y) / 2,
-      baseMidY - 36,
-      baseMidY + 36,
-      Math.min(sOut.y, tOut.y) - 48,
-      Math.max(sOut.y, tOut.y) + 48,
-      Math.min(sourceY, targetY) - 68,
-      Math.max(sourceY, targetY) + 68,
+      baseMidY - 26,
+      baseMidY + 26,
+      baseMidY - 54,
+      baseMidY + 54,
+      baseMidY - 88,
+      baseMidY + 88,
+      Math.min(sOut.y, tOut.y) - 52 + laneOffset * 0.5,
+      Math.max(sOut.y, tOut.y) + 52 + laneOffset * 0.5,
+      Math.min(sourceY, targetY) - 76,
+      Math.max(sourceY, targetY) + 76,
+      Math.min(sourceY, targetY) - 135,
+      Math.max(sourceY, targetY) + 135,
     ];
-    // Jamás doblar hacia atrás atravesando el propio cuerpo del Switch o nodo
     const validMidYs = rawCandidateYs.filter((my) => {
-      const okSrc = sourceSide === 'top' ? my <= sourceY - 14 : my >= sourceY + 14;
-      const okTgt = targetSide === 'top' ? my <= targetY - 14 : my >= targetY + 14;
+      const okSrc = sourceSide === 'top' ? my <= sourceY - 16 : my >= sourceY + 16;
+      const okTgt = targetSide === 'top' ? my <= targetY - 16 : my >= targetY + 16;
       return okSrc && okTgt;
     });
     for (const my of validMidYs.length > 0 ? validMidYs : [sOut.y]) {
@@ -1760,34 +1911,45 @@ export function computeLowBendObstacleFreePath(params: {
         pEnd,
       ]);
     }
-    const leftDetourX = Math.min(sourceX, targetX) - 165 + laneOffset;
-    const rightDetourX = Math.max(sourceX, targetX) + 165 + laneOffset;
-    candidates.push([
-      pStart,
-      sOut,
-      { x: leftDetourX, y: sOut.y },
-      { x: leftDetourX, y: tOut.y },
-      tOut,
-      pEnd,
-    ]);
-    candidates.push([
-      pStart,
-      sOut,
-      { x: rightDetourX, y: sOut.y },
-      { x: rightDetourX, y: tOut.y },
-      tOut,
-      pEnd,
-    ]);
+    for (const pad of [145, 235, 330]) {
+      const leftDetourX = Math.min(sourceX, targetX) - pad + laneOffset * 0.4;
+      const rightDetourX = Math.max(sourceX, targetX) + pad + laneOffset * 0.4;
+      candidates.push([
+        pStart,
+        sOut,
+        { x: leftDetourX, y: sOut.y },
+        { x: leftDetourX, y: tOut.y },
+        tOut,
+        pEnd,
+      ]);
+      candidates.push([
+        pStart,
+        sOut,
+        { x: rightDetourX, y: sOut.y },
+        { x: rightDetourX, y: tOut.y },
+        tOut,
+        pEnd,
+      ]);
+    }
   } else {
     const baseMidX = (sOut.x + tOut.x) / 2 + laneOffset;
-    const candidateXs = [
+    const rawCandidateXs = [
       baseMidX,
-      baseMidX - 50,
-      baseMidX + 50,
-      Math.min(sOut.x, tOut.x) - 70 + laneOffset,
-      Math.max(sOut.x, tOut.x) + 70 + laneOffset,
+      baseMidX - 36,
+      baseMidX + 36,
+      baseMidX - 72,
+      baseMidX + 72,
+      Math.min(sOut.x, tOut.x) - 65 + laneOffset * 0.5,
+      Math.max(sOut.x, tOut.x) + 65 + laneOffset * 0.5,
+      Math.min(sourceX, targetX) - 115,
+      Math.max(sourceX, targetX) + 115,
     ];
-    for (const mx of candidateXs) {
+    const validMidXs = rawCandidateXs.filter((mx) => {
+      const okSrc = sourceSide === 'left' ? mx <= sourceX - 16 : mx >= sourceX + 16;
+      const okTgt = targetSide === 'left' ? mx <= targetX - 16 : mx >= targetX + 16;
+      return okSrc && okTgt;
+    });
+    for (const mx of validMidXs.length > 0 ? validMidXs : [sOut.x]) {
       candidates.push([
         pStart,
         { x: mx, y: sourceY },
@@ -1795,28 +1957,87 @@ export function computeLowBendObstacleFreePath(params: {
         pEnd,
       ]);
     }
-    const topDetourY = Math.min(sourceY, targetY) - 150 + laneOffset;
-    const botDetourY = Math.max(sourceY, targetY) + 150 + laneOffset;
-    candidates.push([
-      pStart,
-      sOut,
-      { x: sOut.x, y: topDetourY },
-      { x: tOut.x, y: topDetourY },
-      tOut,
-      pEnd,
-    ]);
-    candidates.push([
-      pStart,
-      sOut,
-      { x: sOut.x, y: botDetourY },
-      { x: tOut.x, y: botDetourY },
-      tOut,
-      pEnd,
-    ]);
+    for (const pad of [135, 225, 320]) {
+      const topDetourY = Math.min(sourceY, targetY) - pad + laneOffset * 0.4;
+      const botDetourY = Math.max(sourceY, targetY) + pad + laneOffset * 0.4;
+      candidates.push([
+        pStart,
+        sOut,
+        { x: sOut.x, y: topDetourY },
+        { x: tOut.x, y: topDetourY },
+        tOut,
+        pEnd,
+      ]);
+      candidates.push([
+        pStart,
+        sOut,
+        { x: sOut.x, y: botDetourY },
+        { x: tOut.x, y: botDetourY },
+        tOut,
+        pEnd,
+      ]);
+    }
   }
 
-  const chosen =
-    candidates.find((pts) => isPathClear(pts)) ?? candidates[0] ?? [pStart, pEnd];
+  if (srcVertical !== tgtVertical) {
+    for (const extra of [60, -60, 130, -130, 210, -210]) {
+      if (srcVertical) {
+        const my = sOut.y + (sourceSide === 'top' ? -Math.abs(extra) : Math.abs(extra));
+        candidates.push([
+          pStart,
+          { x: sourceX, y: my },
+          { x: tOut.x, y: my },
+          { x: tOut.x, y: targetY },
+          pEnd,
+        ]);
+      } else {
+        const mx = sOut.x + (sourceSide === 'left' ? -Math.abs(extra) : Math.abs(extra));
+        candidates.push([
+          pStart,
+          { x: mx, y: sourceY },
+          { x: mx, y: tOut.y },
+          { x: targetX, y: tOut.y },
+          pEnd,
+        ]);
+      }
+    }
+  }
+
+  const countHits = (rawPts: Array<{ x: number; y: number }>): number => {
+    const pts = simplifyCollinearPoints(rawPts);
+    let hits = 0;
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      for (const ob of obstacles) {
+        if (
+          segmentHitsObstacle(
+            pts[i].x,
+            pts[i].y,
+            pts[i + 1].x,
+            pts[i + 1].y,
+            [ob]
+          )
+        ) {
+          hits += 1;
+        }
+      }
+    }
+    return hits;
+  };
+
+  let chosen = candidates.find((pts) => isPathClear(pts));
+  if (!chosen && candidates.length > 0) {
+    let bestHits = Infinity;
+    let bestCandidate = candidates[0];
+    for (const cand of candidates) {
+      const h = countHits(cand);
+      if (h < bestHits) {
+        bestHits = h;
+        bestCandidate = cand;
+      }
+    }
+    chosen = bestCandidate;
+  }
+  chosen = chosen ?? [pStart, pEnd];
   const cleanChosen = simplifyCollinearPoints(chosen);
 
   let bestSegIdx = 0;

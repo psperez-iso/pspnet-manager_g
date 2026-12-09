@@ -47,10 +47,21 @@ export class SettingsRepository {
           ...DEFAULT_ROLE_ICON_MAP,
           ...(existing.roleDefaultIcons ?? {}),
         },
-        realisticRoleIcons: {
-          ...DEFAULT_REALISTIC_ROLE_ICONS,
-          ...(existing.realisticRoleIcons ?? {}),
-        },
+        realisticRoleIcons: (() => {
+          const merged: Record<string, string> = {
+            ...DEFAULT_REALISTIC_ROLE_ICONS,
+            ...(existing.realisticRoleIcons ?? {}),
+          };
+          if (merged.ups === 'real_ups_tower') merged.ups = 'real_ups_horizontal';
+          if (merged.tracker === 'real_plc_controller') merged.tracker = 'real_solar_tracker';
+          if (merged.rtu === 'real_plc_controller') merged.rtu = 'real_rtu_pc';
+          if (merged.other === 'real_router_box') merged.other = 'real_other_gray';
+          if (merged.reserve === 'real_router_box') merged.reserve = 'real_reserve_ip';
+          if (merged.technologist === 'real_server_towers') merged.technologist = 'real_technologist_unit';
+          if (merged.ppc === 'real_plc_controller') merged.ppc = 'real_ppc_controller';
+          if (merged.ucs === 'real_plc_controller') merged.ucs = 'real_ucs_bay';
+          return merged;
+        })(),
         roleCustomLabels: existing.roleCustomLabels ?? {},
         roleTextColors: existing.roleTextColors ?? {},
         customDeviceTypes: existing.customDeviceTypes ?? [],
@@ -253,9 +264,36 @@ export class SettingsRepository {
   }
 
   async resetSubnetColorRules(): Promise<AppSettings> {
-    return this.updateSubnetColorRules(
-      DEFAULT_SUBNET_COLOR_RULES.map((r) => ({ ...r }))
+    const current = await this.getSettings();
+    const defaultById = new Map(
+      DEFAULT_SUBNET_COLOR_RULES.map((r) => [r.id, r])
     );
+    const defaultByCidr = new Map(
+      DEFAULT_SUBNET_COLOR_RULES.map((r) => [r.cidr, r])
+    );
+
+    const existingRules = current.subnetColorRules ?? [];
+    const seenDefaultIds = new Set<string>();
+
+    const restoredExisting = existingRules.map((rule) => {
+      const def = defaultById.get(rule.id) ?? defaultByCidr.get(rule.cidr);
+      if (def) {
+        seenDefaultIds.add(def.id);
+        return {
+          ...rule,
+          colorHex: def.colorHex,
+        };
+      }
+      return { ...rule };
+    });
+
+    const missingDefaults = DEFAULT_SUBNET_COLOR_RULES.filter(
+      (d) =>
+        !seenDefaultIds.has(d.id) &&
+        !restoredExisting.some((r) => r.cidr === d.cidr)
+    ).map((d) => ({ ...d }));
+
+    return this.updateSubnetColorRules([...missingDefaults, ...restoredExisting]);
   }
 
   async markPersistentStorage(granted: boolean): Promise<AppSettings> {

@@ -12,6 +12,10 @@ import type {
   WindTurbine,
 } from '../../domain/models/entities';
 import { generateId, nowIso } from '../../utils/id';
+import {
+  normalizeTurbineUniqueKey,
+  syncWindTurbinesToInstallation,
+} from './windFarmSyncHelper';
 import { db, type PSPnetDatabase } from '../db';
 
 export const MAX_UNDO_HISTORY_ITEMS = 15;
@@ -183,7 +187,35 @@ class DeletionUndoManager {
           await database.devices.bulkPut(payload.devices);
         }
         if (payload.windTurbines?.length) {
+          const affectedParkIds = Array.from(
+            new Set(payload.windTurbines.map((t) => t.installationId))
+          );
+          const currentInParks = await database.windTurbines
+            .where('installationId')
+            .anyOf(affectedParkIds)
+            .toArray();
+
+          for (const tbToRestore of payload.windTurbines) {
+            const restoreKey = normalizeTurbineUniqueKey(
+              tbToRestore.turbineNumber
+            );
+            const collision = currentInParks.find(
+              (cur) =>
+                cur.installationId === tbToRestore.installationId &&
+                cur.id !== tbToRestore.id &&
+                normalizeTurbineUniqueKey(cur.turbineNumber) === restoreKey
+            );
+            if (collision) {
+              throw new Error(
+                `No se puede deshacer el borrado de «${tbToRestore.turbineNumber}» porque ya existe en el parque otro aerogenerador creado manualmente con ese mismo número (${collision.turbineNumber}).`
+              );
+            }
+          }
+
           await database.windTurbines.bulkPut(payload.windTurbines);
+          for (const pId of affectedParkIds) {
+            await syncWindTurbinesToInstallation(database, pId);
+          }
         }
         if (payload.networks?.length) {
           await database.networks.bulkPut(payload.networks);
