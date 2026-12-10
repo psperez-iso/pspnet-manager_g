@@ -146,12 +146,19 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
               <button
                 type="button"
                 disabled={readOnly}
-                onClick={() => {
+                onClick={async () => {
                   setStrokeColor('');
                   setDashStyle('auto');
                   setStrokeWidth('auto');
                   setAnimated(false);
                   setResetLabelRatio(true);
+                  const upd = await diagramRepository.resetEdgeVisualStyle(
+                    diagram.id,
+                    freeLink.id,
+                    activeViewMode
+                  );
+                  onDiagramUpdated(upd);
+                  onFeedback('Restaurado');
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >

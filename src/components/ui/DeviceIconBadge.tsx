@@ -188,23 +188,30 @@ export function renderIconBySpec(
         </svg>
       );
 
-    // Centro de Control (CC): videowall multipantalla + pupitre de operación
+    // Centro de Control (CC): edificio/sala de control con 3 pantallas panorámicas en arco, gráfica SCADA y antena superior
     case 'control_center_cc':
       return (
         <svg
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.8"
+          strokeWidth="1.75"
           strokeLinecap="round"
           strokeLinejoin="round"
           className={cls}
         >
-          <rect x="2" y="3" width="20" height="11" rx="1.8" />
-          <line x1="12" y1="3" x2="12" y2="14" />
-          <line x1="2" y1="8.5" x2="22" y2="8.5" />
-          <path d="M5 19h14" />
-          <path d="M8 14v5M16 14v5" />
+          {/* Señal / antena de telecontrol superior */}
+          <path d="M12 2v2.5" />
+          <path d="M9.2 3.2a4 4 0 0 1 5.6 0" />
+          {/* Videowall de 3 monitores independientes + pupitre operador */}
+          <rect x="2" y="6" width="5.5" height="6.5" rx="1" />
+          <rect x="8.8" y="5.5" width="6.4" height="7" rx="1" />
+          <rect x="16.5" y="6" width="5.5" height="6.5" rx="1" />
+          <polyline points="10.2,10.3 11.6,8.4 12.8,9.6 14,7.6" />
+          {/* Mesa / consola de operadores */}
+          <path d="M3 16.5h18l-1.8 4.5H4.8L3 16.5z" />
+          <line x1="9" y1="16.5" x2="9" y2="14" />
+          <line x1="15" y1="16.5" x2="15" y2="14" />
         </svg>
       );
 
@@ -443,15 +450,58 @@ export function renderIconBySpec(
     case 'hydro_dam':
       return <Waves className={cls} />;
 
+    // Contenedor de almacenamiento BESS (módulos de baterías en contenedor, distinto de SAI/UPS)
     case 'bess_battery':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="2" y="6" width="20" height="13" rx="2" />
+          <line x1="6" y1="6" x2="6" y2="4" />
+          <line x1="18" y1="6" x2="18" y2="4" />
+          <line x1="9" y1="6" x2="9" y2="19" />
+          <line x1="15" y1="6" x2="15" y2="19" />
+          <path d="M5.5 11v3M4 12.5h3" />
+          <path d="M11 12.5h2" />
+          <path d="M17.5 11v3M16 12.5h3" />
+        </svg>
+      );
+
     case 'ups_power':
       return <BatteryCharging className={cls} />;
+
     case 'thermosolar_sun':
       return <SunMedium className={cls} />;
+
+    // Inversor de Potencia DC (=) -> AC (~), claramente distinto del rayo eléctrico general (`zap`)
     case 'power_inverter':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="3" y="3" width="18" height="18" rx="2.5" />
+          <line x1="5.5" y1="18.5" x2="18.5" y2="5.5" />
+          {/* Símbolo DC arriba izquierda */}
+          <line x1="6" y1="7.5" x2="10.5" y2="7.5" />
+          <line x1="6" y1="10" x2="7.5" y2="10" />
+          <line x1="9" y1="10" x2="10.5" y2="10" />
+          {/* Símbolo onda senoidal AC abajo derecha */}
+          <path d="M13 15.8c.8-1.4 1.8-1.4 2.5 0s1.7 1.4 2.5 0" />
+        </svg>
+      );
+
     case 'zap':
       return <Zap className={cls} />;
+
+    // Torre / Estación Meteorológica con mástil, cazoletas de anemómetro y veleta (distinto de Clima `cloud_sun`)
     case 'meteo_station':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <line x1="12" y1="4" x2="12" y2="21" />
+          <line x1="8" y1="21" x2="16" y2="21" />
+          <line x1="6" y1="8" x2="18" y2="8" />
+          <circle cx="5" cy="8" r="1.5" />
+          <circle cx="19" cy="8" r="1.5" />
+          <path d="M12 13h5l-1.5-1.5M17 13l-1.5 1.5" />
+        </svg>
+      );
+
     case 'cloud_sun':
       return <CloudSun className={cls} />;
     case 'router':
@@ -464,9 +514,21 @@ export function renderIconBySpec(
       return <Wifi className={cls} />;
     case 'fiber_optic':
       return <Spline className={cls} />;
+
+    // Antena Parabólica / VSAT
     case 'radio':
-    case 'rtu_remote':
       return <Radio className={cls} />;
+
+    // Remota Telecontrol (RTU): equipo electrónico con pulso de telemetría y bornas (distinto de `radio`)
+    case 'rtu_remote':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="3" y="6" width="18" height="14" rx="2" />
+          <path d="M7 6V3M17 6V3" />
+          <polyline points="6,13 9,13 10.8,9.8 13.2,16.2 15,13 18,13" />
+        </svg>
+      );
+
     case 'radio_tower':
       return <RadioTower className={cls} />;
     case 'cloud_wan':
@@ -477,14 +539,50 @@ export function renderIconBySpec(
       return <Activity className={cls} />;
     case 'server':
       return <Server className={cls} />;
+
+    // Cabina NAS / RAID multibahía vertical (distinta de `hard_drive`)
     case 'nas_storage':
-      return <HardDrive className={cls} />;
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <rect x="6.5" y="7.5" width="3.5" height="9" rx="0.8" />
+          <rect x="14" y="7.5" width="3.5" height="9" rx="0.8" />
+          <circle cx="8.25" cy="10" r="0.6" fill="currentColor" />
+          <circle cx="15.75" cy="10" r="0.6" fill="currentColor" />
+        </svg>
+      );
+
     case 'db_server':
-    case 'bmc_chip':
       return <Database className={cls} />;
+
+    // Tarjeta Gestión Remota iRMC / iLO: placa electrónica con microchip y puerto RJ45 OOB (100% distinta de BBDD!)
+    case 'bmc_chip':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <rect x="6.5" y="8.5" width="6" height="7" rx="1" />
+          <line x1="8" y1="5" x2="8" y2="3.5" />
+          <line x1="11" y1="5" x2="11" y2="3.5" />
+          <line x1="8" y1="20.5" x2="8" y2="19" />
+          <line x1="11" y1="20.5" x2="11" y2="19" />
+          {/* Boca RJ45 dedicada de gestión derecha */}
+          <rect x="15" y="9.5" width="3.5" height="5" rx="0.6" />
+        </svg>
+      );
+
     case 'layers':
-    case 'cluster_stack':
       return <Layers className={cls} />;
+
+    // Conjunto Agrupado Contraído: tarjetas apiladas desplazadas (distinto de Hipervisor `layers`)
+    case 'cluster_stack':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="3" y="9" width="13" height="11" rx="2" />
+          <path d="M7 9V6.5A1.5 1.5 0 0 1 8.5 5H19a2 2 0 0 1 2 2v8.5a1.5 1.5 0 0 1-1.5 1.5H16" />
+          <path d="M7.5 14.5h4M9.5 12.5v4" />
+        </svg>
+      );
+
     case 'vm_box':
       return <Box className={cls} />;
     case 'monitor':
@@ -495,7 +593,24 @@ export function renderIconBySpec(
       return <Terminal className={cls} />;
     case 'ucs_bay':
       return <Sliders className={cls} />;
+
+    // Autómata Programable (PLC): módulo carril DIN con regleta de bornas superior e inferior (distinto de `cpu` PPC)
     case 'plc_cpu':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="4" y="3" width="16" height="18" rx="2" />
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <line x1="4" y1="17" x2="20" y2="17" />
+          <circle cx="8" cy="5" r="0.7" fill="currentColor" />
+          <circle cx="12" cy="5" r="0.7" fill="currentColor" />
+          <circle cx="16" cy="5" r="0.7" fill="currentColor" />
+          <circle cx="8" cy="19" r="0.7" fill="currentColor" />
+          <circle cx="12" cy="19" r="0.7" fill="currentColor" />
+          <circle cx="16" cy="19" r="0.7" fill="currentColor" />
+          <rect x="7.5" y="10" width="9" height="4" rx="0.8" />
+        </svg>
+      );
+
     case 'cpu':
       return <Cpu className={cls} />;
     case 'gauge':

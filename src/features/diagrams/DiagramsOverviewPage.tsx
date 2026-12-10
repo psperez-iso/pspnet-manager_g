@@ -100,6 +100,7 @@ import {
   type DiagramClipboardPayload,
 } from '../../storage/repositories/diagramRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import {
   getDeviceEffectiveTextColor,
@@ -1191,7 +1192,10 @@ const TopologyCanvasInner: React.FC<{
       const resolvedIcon =
         fn.iconSpec.startsWith('data:image/')
           ? fn.iconSpec
-          : appSettings?.realisticCatalogCustomImages?.[fn.iconSpec] ??
+          : appSettings?.techLogoCustomImages?.[fn.iconSpec] ??
+            appSettings?.customTechLogoIcons?.find((c) => c.key === fn.iconSpec)
+              ?.imageDataUrl ??
+            appSettings?.realisticCatalogCustomImages?.[fn.iconSpec] ??
             appSettings?.customRealisticIcons?.find((c) => c.key === fn.iconSpec)
               ?.imageDataUrl ??
             fn.iconSpec;
@@ -3208,21 +3212,19 @@ const TopologyCanvasInner: React.FC<{
         </div>
       )}
 
-      {feedback && (
-        <div
-          role="status"
-          className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200"
-        >
-          <span>{feedback}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="ml-3 underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
+      <FloatingTopNotice
+        message={feedback}
+        variant={
+          feedback &&
+          (feedback.startsWith('No puedes') ||
+            feedback.includes('ocupado') ||
+            feedback.includes('bloqueado'))
+            ? 'warning'
+            : 'success'
+        }
+        durationMs={feedback === 'Restaurado' ? 3000 : 6000}
+        onClose={() => setFeedback(null)}
+      />
 
       {devices.length === 0 ? (
         <section className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#111921]">

@@ -444,8 +444,14 @@ export interface AppSettings {
   customDeviceTypes?: CustomDeviceTypeDefinition[];
   installationTypeColors?: Partial<Record<InstallationType, string>>;
   customWindTechnologists?: string[];
+  removedDefaultWindTechnologists?: string[];
   customFaunaTechnologists?: string[];
   removedDefaultFaunaTechnologists?: string[];
+  customChiropteraTechnologists?: string[];
+  removedDefaultChiropteraTechnologists?: string[];
+  techLogoCustomLabels?: Record<string, string>;
+  techLogoCustomImages?: Record<string, string>;
+  customTechLogoIcons?: CustomRealisticIconDefinition[];
   installationColumns?: InstallationColumnKey[];
   dashboardWidgets?: DashboardWidgetId[];
   clusterBoxColorHex?: string;

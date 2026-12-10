@@ -628,12 +628,21 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 <button
                   type="button"
                   disabled={readOnly || submitting}
-                  onClick={() => {
+                  onClick={async () => {
                     setCustomStrokeColor('');
                     setCustomDashStyle('auto');
                     setCustomStrokeWidth('auto');
                     setCustomAnimated(false);
                     setResetLabelRatiosRequested(true);
+                    if (diagramId && activeViewMode && editingConnection) {
+                      const upd = await diagramRepository.resetEdgeVisualStyle(
+                        diagramId,
+                        editingConnection.id,
+                        activeViewMode
+                      );
+                      onDiagramUpdated?.(upd);
+                    }
+                    onSaved('Restaurado');
                   }}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                 >

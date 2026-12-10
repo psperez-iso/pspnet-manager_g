@@ -1,9 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  AlertTriangle,
   Check,
-  CheckCircle2,
   Download,
   FileSpreadsheet,
   ListChecks,
@@ -47,6 +45,7 @@ import {
 } from './smartTemplatesService';
 import { TurbineChecklistPickerModal } from '../installations/TurbineChecklistPickerModal';
 import { renderIconBySpec } from '../../components/ui/DeviceIconBadge';
+import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { generateChallengeCode } from '../../utils/id';
 import { normalizeForSearch } from '../../utils/sanitize';
 import { useAppContext } from '../../app/AppContext';
@@ -774,37 +773,15 @@ export const ImportsPage: React.FC = () => {
         </div>
       </div>
 
-      {feedback && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-700 dark:text-red-300">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorMsg(null)}
-            className="underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
+      <FloatingTopNotice
+        message={errorMsg ?? feedback}
+        variant={errorMsg ? 'error' : 'success'}
+        durationMs={errorMsg ? 15000 : 8500}
+        onClose={() => {
+          if (errorMsg) setErrorMsg(null);
+          else setFeedback(null);
+        }}
+      />
 
       {/* PASO DE CARGA DE PLANTILLA */}
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">

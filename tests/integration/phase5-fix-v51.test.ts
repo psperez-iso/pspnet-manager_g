@@ -28,7 +28,10 @@ import {
   DEVICE_ROLE_LABELS,
   REALISTIC_ICON_KEYS,
   REALISTIC_ICON_LABELS,
+  TECH_LOGO_ICON_KEYS,
 } from '../../src/domain/models/catalogs';
+import { SPAIN_LOCATIONS_CATALOG } from '../../src/domain/models/spainLocationsCatalog';
+import { buildSortedTechLogoEntries } from '../../src/components/ui/TechnologistLogoIcons';
 import {
   chooseDistributedHandlesForEdges,
   computeLowBendObstacleFreePath,
@@ -44,7 +47,19 @@ import { computeFirstFreeTurbineCode } from '../../src/storage/repositories/wind
 
 describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->3, Esquema Simple 4 puntos, Plantillas Vacías/Rellenas, Aeros completos y Control Anti-Duplicados', () => {
   it('iguala 52 iconos realistas con 52 estándar, normaliza cabeceras Nº Aeros*, descruza puntos automáticamente y usa 4 puntos en modo Simple', () => {
-    expect(REALISTIC_ICON_KEYS.length).toBe(BUILTIN_ICON_KEYS.length);
+    expect(BUILTIN_ICON_KEYS).toHaveLength(52);
+    expect(REALISTIC_ICON_KEYS).toHaveLength(61);
+    expect(REALISTIC_ICON_KEYS).toContain('real_solar_plant_array');
+    expect(REALISTIC_ICON_KEYS).toContain('real_tracker_cluster_3d');
+    expect(REALISTIC_ICON_KEYS).toContain('real_ct_cluster_3d');
+    expect(REALISTIC_ICON_KEYS).toContain('real_inverter_cluster_3d');
+    expect(REALISTIC_ICON_KEYS).toContain('real_hv_transmission_tower');
+    expect(REALISTIC_ICON_KEYS).toContain('real_set_full_yard');
+    expect(REALISTIC_ICON_KEYS).toContain('real_scada_central_3d');
+    expect(REALISTIC_ICON_KEYS).toContain('real_control_center_3d');
+    expect(REALISTIC_ICON_KEYS).toContain('real_nm_abb_3d');
+    expect(TECH_LOGO_ICON_KEYS.length).toBeGreaterThanOrEqual(30);
+    expect(SPAIN_LOCATIONS_CATALOG.length).toBeGreaterThan(250);
     expect(DEVICE_ROLE_LABELS.scada).toBe('Servidor SCADA / Plant SCADA');
     expect(REALISTIC_ICON_LABELS.real_ups_horizontal).toBe('SAI / UPS');
     expect(normalizeExcelHeaderKey('Nº Aeros*')).toBe('n aeros');
@@ -69,7 +84,9 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
     }
 
     const sortedRealistic = buildSortedRealisticCatalogEntries();
-    expect(sortedRealistic).toHaveLength(52);
+    expect(sortedRealistic).toHaveLength(61);
+    const sortedTechLogos = buildSortedTechLogoEntries();
+    expect(sortedTechLogos.length).toBe(TECH_LOGO_ICON_KEYS.length);
     for (let i = 1; i < sortedRealistic.length; i += 1) {
       expect(
         sortedRealistic[i - 1].label.localeCompare(

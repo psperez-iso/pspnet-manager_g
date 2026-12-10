@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
+  DEFAULT_CHIROPTERA_TECHNOLOGISTS,
   DEFAULT_INSTALLATION_COLUMNS,
   INSTALLATION_COLUMN_KEYS,
   INSTALLATION_COLUMN_LABELS,
@@ -45,6 +46,7 @@ import {
 } from '../../storage/repositories/installationRepository';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { SpainLocationAutocomplete } from '../../components/ui/SpainLocationAutocomplete';
 import {
   InstallationTypeBadge,
   renderIconBySpec,
@@ -249,6 +251,13 @@ export const InstallationsPage: React.FC = () => {
     [allInstallations, editingInstallation]
   );
 
+  const availableWindTechOptions = useMemo(() => {
+    const removedSet = new Set(settings?.removedDefaultWindTechnologists ?? []);
+    return WIND_TECHNOLOGISTS.filter((t) => !removedSet.has(t)).sort((a, b) =>
+      a.localeCompare(b, 'es', { sensitivity: 'base' })
+    );
+  }, [settings?.removedDefaultWindTechnologists]);
+
   const availableFaunaTechOptions = useMemo(() => {
     const removedSet = new Set(settings?.removedDefaultFaunaTechnologists ?? []);
     const defaults = DEFAULT_AVIFAUNA_TECHNOLOGISTS.filter(
@@ -256,10 +265,30 @@ export const InstallationsPage: React.FC = () => {
     );
     return Array.from(
       new Set([...defaults, ...(settings?.customFaunaTechnologists ?? [])])
-    );
+    ).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [
     settings?.customFaunaTechnologists,
     settings?.removedDefaultFaunaTechnologists,
+  ]);
+
+  const availableChiropteraTechOptions = useMemo(() => {
+    const removedSet = new Set(
+      settings?.removedDefaultChiropteraTechnologists ?? []
+    );
+    const defaults = DEFAULT_CHIROPTERA_TECHNOLOGISTS.filter(
+      (t) => !removedSet.has(t)
+    );
+    const customChiro =
+      settings?.customChiropteraTechnologists ??
+      settings?.customFaunaTechnologists ??
+      [];
+    return Array.from(new Set([...defaults, ...customChiro])).sort((a, b) =>
+      a.localeCompare(b, 'es', { sensitivity: 'base' })
+    );
+  }, [
+    settings?.customChiropteraTechnologists,
+    settings?.customFaunaTechnologists,
+    settings?.removedDefaultChiropteraTechnologists,
   ]);
 
   // Aviso inmediato si ya existe otra instalación con el mismo nombre o código
@@ -1386,14 +1415,13 @@ export const InstallationsPage: React.FC = () => {
 
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                    Ubicación / Provincia
+                    Ubicación / Provincia (autocompletado España)
                   </label>
-                  <input
-                    type="text"
+                  <SpainLocationAutocomplete
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="Ej. Zaragoza, Aragón"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    onChange={setLocation}
+                    disabled={readOnly || submitting}
+                    placeholder="Escribe municipio o provincia (ej. Almudévar, Zaragoza, Cádiz…)"
                   />
                 </div>
 
@@ -1693,9 +1721,7 @@ export const InstallationsPage: React.FC = () => {
                         Tecnólogos de máquinas del parque (puedes elegir varios)
                       </label>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {[...WIND_TECHNOLOGISTS]
-                          .sort((a, b) => a.localeCompare(b, 'es'))
-                          .map((wt) => {
+                        {availableWindTechOptions.map((wt) => {
                           const active = selectedTechnologists.includes(wt);
                           return (
                             <button
@@ -1984,7 +2010,7 @@ export const InstallationsPage: React.FC = () => {
                             className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                           >
                             <option value="">— Seleccionar tecnólogo Quirópteros —</option>
-                            {[...availableFaunaTechOptions]
+                            {[...availableChiropteraTechOptions]
                               .sort((a, b) => a.localeCompare(b, 'es'))
                               .map((ft) => (
                               <option key={ft} value={ft}>

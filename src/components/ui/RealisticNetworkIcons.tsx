@@ -10,6 +10,7 @@ import type {
   CustomRealisticIconDefinition,
   RoleIconMapping,
 } from '../../domain/models/entities';
+import { TechnologistLogoIllustration } from './TechnologistLogoIcons';
 
 export function mapStandardIconToDefaultRealisticKey(
   standardSpec: string
@@ -174,6 +175,9 @@ export const RealisticDeviceIllustration: React.FC<{
   spec: string;
   className?: string;
 }> = ({ spec, className = 'h-14 w-16' }) => {
+  if (spec.startsWith('tlogo_') || spec.startsWith('custom_tlogo_')) {
+    return <TechnologistLogoIllustration spec={spec} className={className} />;
+  }
   if (spec.startsWith('data:image/')) {
     return (
       <img
@@ -945,6 +949,267 @@ export const RealisticDeviceIllustration: React.FC<{
               </g>
             ))}
             <path d="M44,34 L39,43 H45 L41,52" stroke="#facc15" strokeWidth="2.2" fill="none" />
+          </svg>
+        </div>
+      );
+
+
+    // NUEVOS ICONOS REALISTAS 3D (Planta Solar, Conjuntos Trackers/CTs/Inversores, Torre AT, SET Completa, SCADA Central, CC y NM ABB)
+    case 'real_solar_plant_array':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 68" className="h-full w-full drop-shadow-md">
+            {/* Sol de referencia + 3 filas escalonadas de mesas fotovoltaicas representando una Planta Solar completa */}
+            <circle cx="80" cy="13" r="6" fill="#facc15" />
+            {[
+              { y: 18, xOff: 8, w: 62 },
+              { y: 33, xOff: 6, w: 72 },
+              { y: 49, xOff: 4, w: 82 },
+            ].map((row, idx) => (
+              <g key={idx}>
+                <polygon
+                  points={`${row.xOff + 6},${row.y} ${row.xOff + row.w},${row.y} ${row.xOff + row.w + 5},${row.y + 11} ${row.xOff},${row.y + 11}`}
+                  fill="#0284c7"
+                  stroke="#e2e8f0"
+                  strokeWidth="1.2"
+                />
+                <line
+                  x1={row.xOff + row.w * 0.35}
+                  y1={row.y}
+                  x2={row.xOff + row.w * 0.35 - 2}
+                  y2={row.y + 11}
+                  stroke="#bae6fd"
+                  strokeWidth="0.9"
+                />
+                <line
+                  x1={row.xOff + row.w * 0.68}
+                  y1={row.y}
+                  x2={row.xOff + row.w * 0.68 + 1}
+                  y2={row.y + 11}
+                  stroke="#bae6fd"
+                  strokeWidth="0.9"
+                />
+              </g>
+            ))}
+            <rect x="6" y="62" width="84" height="3" rx="1.5" fill="#eab308" />
+          </svg>
+        </div>
+      );
+
+    case 'real_tracker_cluster_3d':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 68" className="h-full w-full drop-shadow-md">
+            {[10, 38, 66].map((baseX) => (
+              <g key={baseX}>
+                <rect x={baseX + 8} y="36" width="4" height="24" fill="#94a3b8" />
+                <polygon
+                  points={`${baseX - 4},37 ${baseX + 20},19 ${baseX + 26},26 ${baseX + 2},44`}
+                  fill="#0369a1"
+                  stroke="#e2e8f0"
+                  strokeWidth="1.2"
+                />
+                <circle cx={baseX + 10} cy="34" r="2.8" fill="#f59e0b" />
+              </g>
+            ))}
+            <rect x="6" y="60" width="84" height="3.5" rx="1.5" fill="#f59e0b" />
+          </svg>
+        </div>
+      );
+
+    case 'real_ct_cluster_3d':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 66" className="h-full w-full drop-shadow-md">
+            {[8, 36, 64].map((x, idx) => (
+              <g key={x}>
+                <polygon
+                  points={`${x},22 ${x + 6},16 ${x + 26},16 ${x + 22},22`}
+                  fill="#cbd5e1"
+                />
+                <rect
+                  x={x}
+                  y="22"
+                  width="22"
+                  height="32"
+                  rx="2"
+                  fill={idx === 1 ? '#334155' : '#475569'}
+                  stroke="#94a3b8"
+                  strokeWidth="1.2"
+                />
+                <rect x={x + 3} y="27" width="8" height="18" fill="#1e293b" />
+                <path
+                  d={`M ${x + 16},28 L ${x + 13},35 H ${x + 17} L ${x + 14},42`}
+                  stroke="#facc15"
+                  strokeWidth="1.6"
+                  fill="none"
+                />
+                <text
+                  x={x + 11}
+                  y="51"
+                  textAnchor="middle"
+                  fontSize="5.5"
+                  fontWeight="bold"
+                  fill="#e2e8f0"
+                >
+                  CT
+                </text>
+              </g>
+            ))}
+            <rect x="6" y="57" width="84" height="3" rx="1.5" fill="#eab308" />
+          </svg>
+        </div>
+      );
+
+    case 'real_inverter_cluster_3d':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 94 66" className="h-full w-full drop-shadow-md">
+            {[10, 36, 62].map((x) => (
+              <g key={x}>
+                <rect
+                  x={x}
+                  y="14"
+                  width="22"
+                  height="40"
+                  rx="3"
+                  fill="#eab308"
+                  stroke="#a16207"
+                  strokeWidth="1.3"
+                />
+                <rect x={x + 3} y="19" width="16" height="12" rx="1.5" fill="#0f172a" />
+                <rect x={x + 5} y="22" width="12" height="5" rx="1" fill="#10b981" />
+                <circle cx={x + 7} cy="40" r="1.8" fill="#22c55e" />
+                <circle cx={x + 14} cy="40" r="1.8" fill="#0284c7" />
+              </g>
+            ))}
+            <rect x="8" y="57" width="78" height="3" rx="1.5" fill="#10b981" />
+          </svg>
+        </div>
+      );
+
+    case 'real_hv_transmission_tower':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 80 76" className="h-full w-full drop-shadow-md">
+            {/* Celosía metálica de Torre de Alta Tensión */}
+            <polygon
+              points="40,6 24,70 56,70"
+              fill="none"
+              stroke="#cbd5e1"
+              strokeWidth="2.3"
+            />
+            {/* Crucetas dobles de alta tensión + aisladores */}
+            <line x1="14" y1="22" x2="66" y2="22" stroke="#e2e8f0" strokeWidth="2.4" />
+            <line x1="10" y1="36" x2="70" y2="36" stroke="#e2e8f0" strokeWidth="2.4" />
+            <path d="M40,6 L14,22 M40,6 L66,22 M33,22 L10,36 M47,22 L70,36" stroke="#94a3b8" strokeWidth="1.4" />
+            {/* Celosía cruzada central */}
+            <path d="M32,36 L52,54 M48,36 L28,54 M28,54 L56,70 M52,54 L24,70" stroke="#94a3b8" strokeWidth="1.3" />
+            {/* Aisladores colgantes */}
+            {[14, 66].map((ix) => (
+              <line key={`u-${ix}`} x1={ix} y1="22" x2={ix} y2="28" stroke="#38bdf8" strokeWidth="2.4" />
+            ))}
+            {[10, 70].map((ix) => (
+              <line key={`l-${ix}`} x1={ix} y1="36" x2={ix} y2="43" stroke="#38bdf8" strokeWidth="2.4" />
+            ))}
+            <rect x="18" y="70" width="44" height="3.5" rx="1.5" fill="#64748b" />
+          </svg>
+        </div>
+      );
+
+    case 'real_set_full_yard':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 68" className="h-full w-full drop-shadow-md">
+            {/* Pórtico embarrado AT + Trafo de potencia con radiadores + Edificio de control SET */}
+            <line x1="10" y1="14" x2="60" y2="14" stroke="#cbd5e1" strokeWidth="2.4" />
+            <line x1="14" y1="14" x2="14" y2="58" stroke="#94a3b8" strokeWidth="2.4" />
+            <line x1="56" y1="14" x2="56" y2="58" stroke="#94a3b8" strokeWidth="2.4" />
+            {/* Bornas AT */}
+            {[24, 35, 46].map((bx) => (
+              <g key={bx}>
+                <rect x={bx - 2} y="20" width="4" height="12" rx="1" fill="#e2e8f0" />
+                <circle cx={bx} cy="19" r="2" fill="#a855f7" />
+              </g>
+            ))}
+            {/* Transformador principal */}
+            <rect x="20" y="32" width="30" height="24" rx="2.5" fill="#475569" stroke="#a855f7" strokeWidth="1.5" />
+            <path d="M36,36 L32,44 H37 L34,52" stroke="#facc15" strokeWidth="2" fill="none" />
+            {/* Caseta / Sala de celdas SET */}
+            <rect x="62" y="28" width="26" height="28" rx="2" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.3" />
+            <text x="75" y="44" textAnchor="middle" fontSize="7.5" fontWeight="bold" fill="#e9d5ff">
+              SET
+            </text>
+            <rect x="6" y="58" width="86" height="3.5" rx="1.5" fill="#8b5cf6" />
+          </svg>
+        </div>
+      );
+
+    case 'real_scada_central_3d':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 68" className="h-full w-full drop-shadow-md">
+            {/* Videowall central SCADA + 2 servidores redundantes debajo */}
+            <rect x="8" y="8" width="80" height="34" rx="3" fill="#0f172a" stroke="#0ea5e9" strokeWidth="1.6" />
+            <line x1="35" y1="8" x2="35" y2="42" stroke="#1e293b" strokeWidth="1.4" />
+            <line x1="62" y1="8" x2="62" y2="42" stroke="#1e293b" strokeWidth="1.4" />
+            <polyline points="12,32 19,22 25,27 32,16" fill="none" stroke="#22c55e" strokeWidth="2" />
+            <circle cx="48.5" cy="25" r="8" fill="none" stroke="#38bdf8" strokeWidth="2.2" />
+            <rect x="67" y="16" width="15" height="6" rx="1" fill="#10b981" />
+            <rect x="67" y="26" width="11" height="6" rx="1" fill="#f59e0b" />
+            {/* Chasis rack redundante inferior */}
+            <rect x="16" y="46" width="64" height="14" rx="2.5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.2" />
+            <text x="48" y="55.5" textAnchor="middle" fontSize="6.8" fontWeight="bold" fill="#bae6fd">
+              SCADA CENTRAL
+            </text>
+            <circle cx="23" cy="53" r="1.8" fill="#22c55e" />
+            <circle cx="73" cy="53" r="1.8" fill="#22c55e" />
+          </svg>
+        </div>
+      );
+
+    case 'real_control_center_3d':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 68" className="h-full w-full drop-shadow-md">
+            {/* Centro de Control (CC): gran videowall curvo de 4 pantallas + pupitre de operación con consolas */}
+            <polygon points="8,12 30,8 66,8 88,12 88,36 66,33 30,33 8,36" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
+            <line x1="30" y1="8" x2="30" y2="33" stroke="#1e293b" strokeWidth="1.3" />
+            <line x1="48" y1="8" x2="48" y2="33" stroke="#1e293b" strokeWidth="1.3" />
+            <line x1="66" y1="8" x2="66" y2="33" stroke="#1e293b" strokeWidth="1.3" />
+            <polyline points="12,26 19,19 26,22" fill="none" stroke="#10b981" strokeWidth="1.8" />
+            <text x="48" y="23" textAnchor="middle" fontSize="8" fontWeight="900" fill="#7dd3fc">
+              CC 24/7
+            </text>
+            <polyline points="70,25 77,17 84,21" fill="none" stroke="#f59e0b" strokeWidth="1.8" />
+            {/* Pupitre de operadores en perspectiva */}
+            <polygon points="18,45 78,45 88,59 8,59" fill="#334155" stroke="#94a3b8" strokeWidth="1.3" />
+            <rect x="28" y="38" width="14" height="8" rx="1" fill="#0284c7" stroke="#e2e8f0" strokeWidth="0.9" />
+            <rect x="54" y="38" width="14" height="8" rx="1" fill="#0284c7" stroke="#e2e8f0" strokeWidth="0.9" />
+          </svg>
+        </div>
+      );
+
+    case 'real_nm_abb_3d':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 62" className="h-full w-full drop-shadow-md">
+            {/* Servidor/Sistema NM (Network Manager ABB) con franja corporativa roja ABB y topología EMS/DMS */}
+            <polygon points="8,14 18,7 86,7 82,14" fill="#475569" />
+            <rect x="6" y="14" width="78" height="38" rx="3.5" fill="#0f172a" stroke="#ef4444" strokeWidth="1.5" />
+            <rect x="11" y="19" width="22" height="10" rx="1.5" fill="#FF000F" />
+            <text x="22" y="26.5" textAnchor="middle" fontSize="7.5" fontWeight="900" fontFamily="sans-serif" fill="#ffffff">
+              ABB
+            </text>
+            <text x="58" y="26.5" textAnchor="middle" fontSize="8.5" fontWeight="900" fontFamily="sans-serif" fill="#f8fafc">
+              NM SCADA
+            </text>
+            {/* Diagrama unifilar/red en pantalla integrada */}
+            <rect x="11" y="33" width="68" height="13" rx="1.5" fill="#1e293b" />
+            <line x1="17" y1="39.5" x2="73" y2="39.5" stroke="#38bdf8" strokeWidth="1.5" />
+            {[23, 40, 57, 70].map((cx, i) => (
+              <circle key={cx} cx={cx} cy="39.5" r="2.4" fill={i === 0 ? '#ef4444' : '#22c55e'} />
+            ))}
           </svg>
         </div>
       );

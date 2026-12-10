@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { Cloud, Layers, Plus, RotateCcw, Shapes, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Award,
+  Check,
+  Cloud,
+  Layers,
+  Plus,
+  RotateCcw,
+  Shapes,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   AppSettings,
   Device,
@@ -13,6 +23,11 @@ import {
   RealisticDeviceIllustration,
   resolveRealisticIconSpec,
 } from '../../components/ui/RealisticNetworkIcons';
+import {
+  buildSortedTechLogoEntries,
+  resolveTechLogoPreviewSpec,
+  TechnologistLogoIllustration,
+} from '../../components/ui/TechnologistLogoIcons';
 import { readAndResizeIconImageFile } from '../../components/ui/DeviceIconBadge';
 
 export interface ParkClusterRealisticItem {
@@ -54,16 +69,16 @@ export const DiagramRealisticIconsModal: React.FC<
     isSimpleMode ? 'devices' : 'free'
   );
 
-  // Target en edición: puede ser un dispositivo individual `{ kind: 'device', id, name }` o un conjunto `{ kind: 'cluster', key, name }`
   const [pickingTarget, setPickingTarget] = useState<
     | { kind: 'device'; id: string; name: string }
     | { kind: 'cluster'; key: string; name: string }
     | null
   >(null);
 
-  const [freeLabel, setFreeLabel] = useState('WAN / Operador');
+  // Sin selección inicial -> recuadro de etiqueta vacío hasta elegir un icono (o escribir libremente)
+  const [freeIconSpec, setFreeIconSpec] = useState<string>('');
+  const [freeLabel, setFreeLabel] = useState<string>('');
   const [freeShowLabel, setFreeShowLabel] = useState(true);
-  const [freeIconSpec, setFreeIconSpec] = useState<string>('real_cloud_wan');
   const [freeModes, setFreeModes] = useState<
     Record<DiagramCabinetViewMode, boolean>
   >({
@@ -72,11 +87,47 @@ export const DiagramRealisticIconsModal: React.FC<
     simple: activeViewMode === 'simple',
   });
 
+  // Borradores para editar el nombre de los iconos libres ya insertados en la instalación
+  const [insertedLabelDrafts, setInsertedLabelDrafts] = useState<
+    Record<string, string>
+  >({});
+
+  useEffect(() => {
+    if (!open) return;
+    setActiveTab(activeViewMode === 'simple' ? 'devices' : 'free');
+    setPickingTarget(null);
+    setFreeIconSpec('');
+    setFreeLabel('');
+    setFreeShowLabel(true);
+    setFreeModes({
+      with_cabinets: activeViewMode === 'with_cabinets',
+      without_cabinets: activeViewMode === 'without_cabinets',
+      simple: activeViewMode === 'simple',
+    });
+    const drafts: Record<string, string> = {};
+    for (const fn of diagram.freeRealisticNodes ?? []) {
+      drafts[fn.id] = fn.label;
+    }
+    setInsertedLabelDrafts(drafts);
+  }, [open, activeViewMode]);
+
+  useEffect(() => {
+    if (!open) return;
+    setInsertedLabelDrafts((prev) => {
+      const next = { ...prev };
+      for (const fn of diagram.freeRealisticNodes ?? []) {
+        if (next[fn.id] === undefined) {
+          next[fn.id] = fn.label;
+        }
+      }
+      return next;
+    });
+  }, [diagram.freeRealisticNodes, open]);
+
   if (!open) return null;
 
   const effectiveTab = isSimpleMode ? activeTab : 'free';
 
-  // Dispositivos individuales visibles (excluyendo los contenedores `device_cluster` y los miembros actualmente contraídos dentro de un conjunto)
   const clusterKeysSet = new Set(parkClusters.map((c) => c.clusterKey));
   const individualDevices = devices
     .filter(
@@ -95,14 +146,43 @@ export const DiagramRealisticIconsModal: React.FC<
 
   const freeNodes = diagram.freeRealisticNodes ?? [];
 
-  const resolveCatalogPreview = (rawSpec: string) => {
+  const sortedSystemRealisticEntries = buildSortedRealisticCatalogEntries(
+    settings?.realisticCatalogCustomLabels,
+    settings?.realisticCatalogCustomImages,
+    settings?.customRealisticIcons
+  );
+
+  const sortedTechLogoEntries = buildSortedTechLogoEntries(
+    settings?.techLogoCustomLabels,
+    settings?.techLogoCustomImages,
+    settings?.customTechLogoIcons
+  );
+
+  const resolveAnyFreeNodePreview = (rawSpec: string) => {
     if (rawSpec.startsWith('data:image/')) return rawSpec;
+    if (rawSpec.startsWith('tlogo_') || rawSpec.startsWith('custom_tlogo_')) {
+      return resolveTechLogoPreviewSpec(
+        rawSpec,
+        settings?.techLogoCustomImages,
+        settings?.customTechLogoIcons
+      );
+    }
     if (settings?.realisticCatalogCustomImages?.[rawSpec]) {
       return settings.realisticCatalogCustomImages[rawSpec];
     }
     const c = settings?.customRealisticIcons?.find((x) => x.key === rawSpec);
     if (c) return c.imageDataUrl;
     return rawSpec;
+  };
+
+  const handleToggleSelectFreeIcon = (iconKey: string, iconName: string) => {
+    if (freeIconSpec === iconKey) {
+      setFreeIconSpec('');
+      setFreeLabel('');
+    } else {
+      setFreeIconSpec(iconKey);
+      setFreeLabel(iconName);
+    }
   };
 
   const handleAssignToCurrentTarget = async (spec?: string) => {
@@ -120,7 +200,7 @@ export const DiagramRealisticIconsModal: React.FC<
       onFeedback(
         spec
           ? `Icono 3D actualizado para el conjunto «${target.name}» exclusivamente en este parque.`
-          : `Conjunto «${target.name}» restaurado al icono realista de agrupación por defecto.`
+          : 'Restaurado'
       );
       return;
     }
@@ -131,7 +211,7 @@ export const DiagramRealisticIconsModal: React.FC<
     onFeedback(
       spec
         ? `Icono realista actualizado para «${target.name}» en esta instalación.`
-        : `Dispositivo «${target.name}» restaurado al icono realista por defecto.`
+        : 'Restaurado'
     );
   };
 
@@ -145,9 +225,7 @@ export const DiagramRealisticIconsModal: React.FC<
     if (pickingTarget?.kind === 'cluster' && pickingTarget.key === c.clusterKey) {
       setPickingTarget(null);
     }
-    onFeedback(
-      `Conjunto «${c.title}» restaurado al icono realista de agrupación por defecto.`
-    );
+    onFeedback('Restaurado');
   };
 
   const handleResetDeviceDirect = async (dev: Device) => {
@@ -155,29 +233,44 @@ export const DiagramRealisticIconsModal: React.FC<
     if (pickingTarget?.kind === 'device' && pickingTarget.id === dev.id) {
       setPickingTarget(null);
     }
-    onFeedback(
-      `Dispositivo «${dev.name}» restaurado al icono realista por defecto.`
-    );
+    onFeedback('Restaurado');
   };
 
   const handleInsertFreeRealisticNode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!freeIconSpec) return;
+
     const anyMode =
       freeModes.with_cabinets || freeModes.without_cabinets || freeModes.simple;
     const modesToSave = anyMode
       ? freeModes
       : { ...freeModes, [activeViewMode]: true };
 
+    const finalLabel = freeLabel.trim();
     const upd = await diagramRepository.addFreeRealisticNode(diagram.id, {
-      label: freeLabel.trim() || 'WAN / Operador',
-      showLabel: freeShowLabel,
+      label: finalLabel || 'Elemento libre',
+      showLabel: freeShowLabel && Boolean(finalLabel),
       iconSpec: freeIconSpec,
       visibleInModes: modesToSave,
     });
     onDiagramUpdated(upd);
+    setFreeIconSpec('');
+    setFreeLabel('');
     onFeedback(
-      `Icono libre «${freeLabel.trim() || 'WAN / Operador'}» añadido al esquema. Puedes arrastrar una línea desde sus puntos hacia el Router o cualquier equipo.`
+      `Icono libre «${finalLabel || 'Elemento libre'}» añadido al esquema.`
     );
+  };
+
+  const handleSaveInsertedFreeNodeName = async (freeNodeId: string) => {
+    const draft = (insertedLabelDrafts[freeNodeId] ?? '').trim();
+    if (!draft) return;
+    const upd = await diagramRepository.updateFreeRealisticNode(
+      diagram.id,
+      freeNodeId,
+      { label: draft }
+    );
+    onDiagramUpdated(upd);
+    onFeedback(`Nombre del icono libre actualizado a «${draft}».`);
   };
 
   return (
@@ -194,12 +287,12 @@ export const DiagramRealisticIconsModal: React.FC<
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {isSimpleMode
                   ? 'Iconos Realistas de esta Instalación (Conjuntos y Equipos) e Iconos Libres'
-                  : 'Insertar y Gestionar Iconos Realistas Libres (sin dispositivo asignado)'}
+                  : 'Insertar y Gestionar Iconos Realistas Libres y Logos de Tecnólogos'}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isSimpleMode
-                  ? 'Cambia por separado los iconos 3D de cada conjunto agrupado (Trackers, Inversores…) o equipo de este parque sin afectar a otras plantas.'
-                  : 'Los iconos realistas sin dispositivo asignado (ej. Nube WAN / Operador) pueden incluirse y unirse manualmente en los 3 tipos de esquema.'}
+                  ? 'Personaliza por separado los iconos 3D de conjuntos o equipos de este parque, o inserta iconos libres y logos oficiales de tecnólogos.'
+                  : 'Los iconos realistas libres y los logos de tecnólogos sin dispositivo asignado pueden incluirse y unirse manualmente en los 3 tipos de esquema.'}
               </p>
             </div>
           </div>
@@ -240,7 +333,7 @@ export const DiagramRealisticIconsModal: React.FC<
             >
               <Cloud className="h-3.5 w-3.5" />
               <span>
-                Iconos libres sin dispositivo (WAN / Nube) ({freeNodes.length})
+                Iconos libres y Logos de Tecnólogos ({freeNodes.length})
               </span>
             </button>
           </div>
@@ -248,7 +341,6 @@ export const DiagramRealisticIconsModal: React.FC<
 
         {effectiveTab === 'devices' && isSimpleMode && (
           <div className="mt-4 space-y-5 text-xs">
-            {/* BLOQUE 1: CONJUNTOS DE AGRUPACIONES DE ESTA PLANTA (Trackers, Inversores... cada uno independiente!) */}
             {sortedClusters.length > 0 && (
               <div className="space-y-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/[0.05] p-4">
                 <div className="flex items-center gap-2">
@@ -337,7 +429,6 @@ export const DiagramRealisticIconsModal: React.FC<
               </div>
             )}
 
-            {/* BLOQUE 2: DISPOSITIVOS INDIVIDUALES DE ESTA PLANTA */}
             <div className="space-y-2.5">
               <span className="block font-bold text-slate-800 dark:text-slate-200">
                 Dispositivos individuales de esta planta ({individualDevices.length}):
@@ -424,7 +515,6 @@ export const DiagramRealisticIconsModal: React.FC<
               )}
             </div>
 
-            {/* GALERÍA SELECTORA ORDENADA ALFABÉTICAMENTE PARA EL CONJUNTO O DISPOSITIVO PULSADO */}
             {pickingTarget && (
               <div className="rounded-2xl border border-sky-500/40 bg-sky-500/[0.05] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -457,11 +547,7 @@ export const DiagramRealisticIconsModal: React.FC<
                 </div>
 
                 <div className="mt-3 grid max-h-60 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4">
-                  {buildSortedRealisticCatalogEntries(
-                    settings?.realisticCatalogCustomLabels,
-                    settings?.realisticCatalogCustomImages,
-                    settings?.customRealisticIcons
-                  ).map((item) => (
+                  {sortedSystemRealisticEntries.map((item) => (
                     <button
                       key={item.key}
                       type="button"
@@ -483,14 +569,15 @@ export const DiagramRealisticIconsModal: React.FC<
           </div>
         )}
 
+        {/* PESTAÑA B: INSERTAR / GESTIONAR ICONOS REALISTAS LIBRES Y LOGOS DE TECNÓLOGOS (SEPARADOS EN SECCIÓN PROPIA) */}
         {effectiveTab === 'free' && (
           <div className="mt-4 space-y-5 text-xs">
             <form
               onSubmit={handleInsertFreeRealisticNode}
-              className="space-y-3.5 rounded-2xl border border-sky-500/35 bg-sky-500/[0.04] p-4"
+              className="space-y-4 rounded-2xl border border-sky-500/35 bg-sky-500/[0.04] p-4"
             >
               <span className="block font-bold text-slate-900 dark:text-white">
-                Añadir nuevo icono realista sin dispositivo asignado (ej. Nube WAN / Operador / Antena):
+                Añadir nuevo icono realista libre o logo de tecnólogo al esquema (sin dispositivo asignado):
               </span>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -502,7 +589,11 @@ export const DiagramRealisticIconsModal: React.FC<
                     type="text"
                     value={freeLabel}
                     onChange={(e) => setFreeLabel(e.target.value)}
-                    placeholder="Ej. WAN / Operador / Internet / REE…"
+                    placeholder={
+                      freeIconSpec
+                        ? 'Escribe el nombre que quieras…'
+                        : 'Selecciona abajo un icono para autocompletar (o escribe aquí)…'
+                    }
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                   <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
@@ -550,20 +641,22 @@ export const DiagramRealisticIconsModal: React.FC<
                 </div>
               </div>
 
-              <div>
-                <span className="block font-semibold text-slate-700 dark:text-slate-300">
-                  Elige el icono realista a insertar (ordenado por nombre):
-                </span>
-                <div className="mt-2 grid max-h-48 grid-cols-3 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 sm:grid-cols-5 dark:border-slate-800 dark:bg-slate-950">
-                  {buildSortedRealisticCatalogEntries(
-                    settings?.realisticCatalogCustomLabels,
-                    settings?.realisticCatalogCustomImages,
-                    settings?.customRealisticIcons
-                  ).map((item) => (
+              {/* GALERÍA 1: ICONOS REALISTAS DE INFRAESTRUCTURA, EQUIPOS Y PLANTA */}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                  <Shapes className="h-3.5 w-3.5 text-sky-500" />
+                  <span>
+                    1. Iconos Realistas del Sistema ({sortedSystemRealisticEntries.length}):
+                  </span>
+                </div>
+                <div className="grid max-h-44 grid-cols-3 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 sm:grid-cols-5 dark:border-slate-800 dark:bg-slate-950">
+                  {sortedSystemRealisticEntries.map((item) => (
                     <button
                       key={item.key}
                       type="button"
-                      onClick={() => setFreeIconSpec(item.key)}
+                      onClick={() =>
+                        handleToggleSelectFreeIcon(item.key, item.label)
+                      }
                       className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-center text-[10px] transition ${
                         freeIconSpec === item.key
                           ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
@@ -582,38 +675,153 @@ export const DiagramRealisticIconsModal: React.FC<
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              {/* GALERÍA 2 (SECCIÓN PROPIA SEPARADA): ICONOS CON LOGOS OFICIALES DE TECNÓLOGOS */}
+              <div className="space-y-1.5 rounded-xl border border-amber-500/35 bg-amber-500/[0.04] p-3">
+                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                  <Award className="h-3.5 w-3.5 text-amber-500" />
+                  <span>
+                    2. Logos Oficiales de Tecnólogos ({sortedTechLogoEntries.length}) — sección independiente:
+                  </span>
+                </div>
+                <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-amber-500/25 bg-white p-2 sm:grid-cols-4 dark:bg-slate-950">
+                  {sortedTechLogoEntries.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() =>
+                        handleToggleSelectFreeIcon(item.key, item.label)
+                      }
+                      className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-center text-[10px] transition ${
+                        freeIconSpec === item.key
+                          ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
+                          : 'border-slate-200 hover:border-amber-400 dark:border-slate-800'
+                      }`}
+                    >
+                      <TechnologistLogoIllustration
+                        spec={item.previewSpec}
+                        className="h-9 w-14"
+                      />
+                      <span className="line-clamp-1 font-semibold text-slate-800 dark:text-slate-200">
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {freeIconSpec
+                    ? 'Icono seleccionado listo para insertar (puedes ajustar arriba su etiqueta antes de añadirlo).'
+                    : 'Selecciona un icono realista o un logo de tecnólogo para habilitar la inserción.'}
+                </span>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 font-bold text-white hover:bg-sky-500"
+                  disabled={!freeIconSpec}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 font-bold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Insertar icono realista libre en esquema</span>
+                  <span>Insertar icono libre en esquema</span>
                 </button>
               </div>
             </form>
 
+            {/* ICONOS LIBRES YA INSERTADOS CON EDICIÓN DIRECTA DE NOMBRE */}
             {freeNodes.length > 0 && (
               <div className="space-y-2">
                 <span className="block font-bold text-slate-800 dark:text-slate-200">
-                  Iconos libres ya insertados en esta instalación ({freeNodes.length}):
+                  Iconos libres ya insertados en esta instalación ({freeNodes.length}) — puedes modificar su nombre aquí mismo:
                 </span>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {freeNodes.map((fn) => (
-                    <div
-                      key={fn.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <RealisticDeviceIllustration
-                          spec={resolveCatalogPreview(fn.iconSpec)}
-                          className="h-9 w-12 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <span className="block truncate font-bold text-slate-900 dark:text-white">
-                            {fn.label}
-                          </span>
-                          <div className="mt-0.5 flex flex-wrap gap-1 text-[10px]">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {freeNodes.map((fn) => {
+                    const draftVal = insertedLabelDrafts[fn.id] ?? fn.label;
+                    const nameChanged =
+                      draftVal.trim().length > 0 && draftVal.trim() !== fn.label;
+
+                    return (
+                      <div
+                        key={fn.id}
+                        className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/60"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <RealisticDeviceIllustration
+                              spec={resolveAnyFreeNodePreview(fn.iconSpec)}
+                              className="h-9 w-14 shrink-0"
+                            />
+                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={draftVal}
+                                onChange={(e) =>
+                                  setInsertedLabelDrafts((prev) => ({
+                                    ...prev,
+                                    [fn.id]: e.target.value,
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleSaveInsertedFreeNodeName(fn.id);
+                                  }
+                                }}
+                                aria-label="Nombre del icono libre"
+                                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                              />
+                              {nameChanged && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleSaveInsertedFreeNodeName(fn.id)
+                                  }
+                                  title="Guardar nuevo nombre"
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2 py-1 text-[10.5px] font-bold text-slate-950 hover:bg-emerald-400"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  <span>Guardar</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const upd =
+                                await diagramRepository.removeFreeRealisticNode(
+                                  diagram.id,
+                                  fn.id
+                                );
+                              onDiagramUpdated(upd);
+                              onFeedback('Icono libre eliminado del esquema.');
+                            }}
+                            className="rounded-lg p-1.5 text-red-500 hover:bg-red-500/10"
+                            title="Eliminar icono libre"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px]">
+                          <label className="inline-flex cursor-pointer items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                            <input
+                              type="checkbox"
+                              checked={fn.showLabel}
+                              onChange={async (e) => {
+                                const upd =
+                                  await diagramRepository.updateFreeRealisticNode(
+                                    diagram.id,
+                                    fn.id,
+                                    { showLabel: e.target.checked }
+                                  );
+                                onDiagramUpdated(upd);
+                              }}
+                              className="h-3 w-3 rounded text-sky-600"
+                            />
+                            <span>Mostrar texto</span>
+                          </label>
+
+                          <div className="flex flex-wrap gap-1">
                             {(
                               [
                                 ['with_cabinets', 'Con arm.'],
@@ -653,25 +861,8 @@ export const DiagramRealisticIconsModal: React.FC<
                           </div>
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const upd =
-                            await diagramRepository.removeFreeRealisticNode(
-                              diagram.id,
-                              fn.id
-                            );
-                          onDiagramUpdated(upd);
-                          onFeedback('Icono libre eliminado del esquema.');
-                        }}
-                        className="rounded-lg p-1.5 text-red-500 hover:bg-red-500/10"
-                        title="Eliminar icono libre"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

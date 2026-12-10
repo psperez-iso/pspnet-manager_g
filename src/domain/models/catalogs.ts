@@ -71,6 +71,15 @@ export const DEFAULT_AVIFAUNA_TECHNOLOGISTS = [
   'Vestas',
 ] as const;
 
+export const DEFAULT_CHIROPTERA_TECHNOLOGISTS = [
+  'Biodiv',
+  'Bioseco',
+  'DTBird',
+  '3D Observer',
+  'Artificial Vision',
+  'Isotrol',
+] as const;
+
 export const INSTALLATION_COLUMN_KEYS = [
   'park',
   'powerTech',
@@ -152,6 +161,15 @@ export const REALISTIC_ICON_KEYS = [
   'real_avifauna_cam',
   'real_chiroptera_mic',
   'real_substation_3d',
+  'real_set_full_yard',
+  'real_hv_transmission_tower',
+  'real_solar_plant_array',
+  'real_tracker_cluster_3d',
+  'real_ct_cluster_3d',
+  'real_inverter_cluster_3d',
+  'real_scada_central_3d',
+  'real_control_center_3d',
+  'real_nm_abb_3d',
   'real_cloud_wan',
 ] as const;
 
@@ -209,7 +227,102 @@ export const REALISTIC_ICON_LABELS: Record<RealisticIconKey, string> = {
   real_avifauna_cam: 'Cámara / Radar Detección Avifauna',
   real_chiroptera_mic: 'Detector Acústico Quirópteros',
   real_substation_3d: 'Pórtico / Transformador Subestación SET',
+  real_set_full_yard: 'SET (Subestación Eléctrica Completa)',
+  real_hv_transmission_tower: 'Torre de Alta Tensión (Línea AT)',
+  real_solar_plant_array: 'Conjunto de Placas Solares (Planta Solar)',
+  real_tracker_cluster_3d: 'Conjunto de Trackers Solares',
+  real_ct_cluster_3d: 'Conjunto de CTs (Centros de Transformación)',
+  real_inverter_cluster_3d: 'Conjunto de Inversores Fotovoltaicos',
+  real_scada_central_3d: 'SCADA Central',
+  real_control_center_3d: 'CC (Centro de Control)',
+  real_nm_abb_3d: 'NM (Network Manager ABB)',
   real_cloud_wan: 'Nube WAN / Operador / Red Externa',
+};
+
+/**
+ * Catálogo oficial y homogéneo de iconos de Logos de Tecnólogos reales de Energías Renovables,
+ * Control y Monitorización Ambiental (incluye 2-3 variantes oficiales en fabricantes con evolución histórica o co-branding).
+ * Se gestionan en su propia sección de Administración y se utilizan como iconos libres en los 3 modos de esquema.
+ */
+export const TECH_LOGO_ICON_KEYS = [
+  // Gamesa / Siemens Gamesa (3 variantes oficiales)
+  'tlogo_siemens_gamesa_teal',
+  'tlogo_gamesa_classic_green',
+  'tlogo_sgre_dark',
+  // Vestas (2 variantes oficiales)
+  'tlogo_vestas_blue',
+  'tlogo_vestas_navy',
+  // GE / GE Vernova (3 variantes oficiales)
+  'tlogo_ge_vernova_evergreen',
+  'tlogo_ge_monogram_blue',
+  'tlogo_ge_vernova_lime',
+  // Nordex / Acciona (3 variantes oficiales)
+  'tlogo_nordex_blue',
+  'tlogo_nordex_acciona',
+  'tlogo_acciona_red',
+  // Enercon (2 variantes oficiales)
+  'tlogo_enercon_teal',
+  'tlogo_enercon_arches',
+  // ABB (2 variantes oficiales)
+  'tlogo_abb_red',
+  'tlogo_abb_dark_plate',
+  // Ingeteam (2 variantes oficiales)
+  'tlogo_ingeteam_red',
+  'tlogo_ingeteam_dark',
+  // Otros tecnólogos eólicos y solares reales
+  'tlogo_isotrol_blue',
+  'tlogo_sma_solar',
+  'tlogo_huawei_fusion',
+  'tlogo_sungrow_orange',
+  'tlogo_envision_cyan',
+  'tlogo_goldwind_blue',
+  'tlogo_suzlon_green',
+  'tlogo_alstom_power',
+  'tlogo_ecotecnia_wind',
+  'tlogo_made_endesa',
+  // Tecnólogos reales de Avifauna y Quirópteros
+  'tlogo_dtbird',
+  'tlogo_biodiv_wind',
+  'tlogo_bioseco',
+  'tlogo_3d_observer',
+  'tlogo_artificial_vision',
+] as const;
+
+export type TechLogoIconKey = (typeof TECH_LOGO_ICON_KEYS)[number];
+
+export const TECH_LOGO_ICON_LABELS: Record<TechLogoIconKey, string> = {
+  tlogo_siemens_gamesa_teal: 'Siemens Gamesa (Oficial Turquesa)',
+  tlogo_gamesa_classic_green: 'Gamesa Corporativo (Clásico Verde)',
+  tlogo_sgre_dark: 'Siemens Gamesa SGRE (Placa Oscura)',
+  tlogo_vestas_blue: 'Vestas Wind Systems (Azul Oficial)',
+  tlogo_vestas_navy: 'Vestas (Placa Marina Industrial)',
+  tlogo_ge_vernova_evergreen: 'GE Vernova (Oficial Evergreen)',
+  tlogo_ge_monogram_blue: 'GE Renewable Energy (Monograma Clásico)',
+  tlogo_ge_vernova_lime: 'GE Vernova (Contraste Lima / Carbón)',
+  tlogo_nordex_blue: 'Nordex Group (Azul Corporativo)',
+  tlogo_nordex_acciona: 'Nordex Acciona Windpower (Conjunto)',
+  tlogo_acciona_red: 'Acciona Energía (Rojo Oficial)',
+  tlogo_enercon_teal: 'Enercon (Verde Esmeralda Oficial)',
+  tlogo_enercon_arches: 'Enercon (Emblema Arcos Eólicos)',
+  tlogo_abb_red: 'ABB (Rojo Oficial Industrial)',
+  tlogo_abb_dark_plate: 'ABB Power Grids / NM (Placa Grafito)',
+  tlogo_ingeteam_red: 'Ingeteam (Rojo Corporativo)',
+  tlogo_ingeteam_dark: 'Ingeteam Power Plants (Placa Técnica)',
+  tlogo_isotrol_blue: 'Isotrol Bluence (Azul SCADA)',
+  tlogo_sma_solar: 'SMA Solar Technology (Azul/Rojo Oficial)',
+  tlogo_huawei_fusion: 'Huawei FusionSolar (Rojo Oficial)',
+  tlogo_sungrow_orange: 'Sungrow Power (Naranja Oficial)',
+  tlogo_envision_cyan: 'Envision Energy (Azul Cian)',
+  tlogo_goldwind_blue: 'Goldwind (Azul Eólico)',
+  tlogo_suzlon_green: 'Suzlon Energy (Verde/Azul)',
+  tlogo_alstom_power: 'Alstom Wind / Power (Azul/Rojo)',
+  tlogo_ecotecnia_wind: 'Ecotècnia (Verde Eólico)',
+  tlogo_made_endesa: 'MADE Tecnologías Renovables (Azul)',
+  tlogo_dtbird: 'DTBird & DTBat (Avifauna / Quirópteros)',
+  tlogo_biodiv_wind: 'Biodiv-Wind (Detección Ambiental)',
+  tlogo_bioseco: 'Bioseco Bird Protection',
+  tlogo_3d_observer: '3D Observer (Visión Avifauna)',
+  tlogo_artificial_vision: 'Artificial Vision (Detección Óptica)',
 };
 
 export const DEFAULT_REALISTIC_ROLE_ICONS: Record<DeviceRole, RealisticIconKey> = {

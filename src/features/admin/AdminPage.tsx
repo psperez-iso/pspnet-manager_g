@@ -59,6 +59,7 @@ import {
   type BackupFreshnessComparison,
 } from '../../storage/localFolderSync';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { SyncDiscrepanciesInspectorModal } from '../../components/ui/SyncDiscrepanciesInspectorModal';
 import {
   buildSortedRoleOptions,
@@ -69,6 +70,7 @@ import {
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
+import { AdminTechnologistsAndLogosPanels } from './AdminTechnologistsAndLogosPanels';
 import {
   buildSortedRealisticCatalogEntries,
   mapStandardIconToDefaultRealisticKey,
@@ -140,44 +142,8 @@ export const AdminPage: React.FC = () => {
   } | null>(null);
 
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [feedbackFading, setFeedbackFading] = useState(false);
   const [ruleError, setRuleError] = useState<string | null>(null);
-  const [ruleErrorFading, setRuleErrorFading] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-
-  useEffect(() => {
-    if (!feedback) {
-      setFeedbackFading(false);
-      return;
-    }
-    setFeedbackFading(false);
-    const fadeT = window.setTimeout(() => setFeedbackFading(true), 26_500);
-    const clearT = window.setTimeout(() => {
-      setFeedback(null);
-      setFeedbackFading(false);
-    }, 30_000);
-    return () => {
-      window.clearTimeout(fadeT);
-      window.clearTimeout(clearT);
-    };
-  }, [feedback]);
-
-  useEffect(() => {
-    if (!ruleError) {
-      setRuleErrorFading(false);
-      return;
-    }
-    setRuleErrorFading(false);
-    const fadeT = window.setTimeout(() => setRuleErrorFading(true), 26_500);
-    const clearT = window.setTimeout(() => {
-      setRuleError(null);
-      setRuleErrorFading(false);
-    }, 30_000);
-    return () => {
-      window.clearTimeout(fadeT);
-      window.clearTimeout(clearT);
-    };
-  }, [ruleError]);
 
   const migrations = useLiveQuery(
     () => settingsRepository.getMigrationHistory(),
@@ -596,41 +562,15 @@ export const AdminPage: React.FC = () => {
         </p>
       </div>
 
-      {feedback && (
-        <div
-          role="status"
-          className={`flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 transition-opacity duration-[3500ms] dark:text-emerald-200 ${
-            feedbackFading ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          <span>{feedback}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="shrink-0 underline hover:text-emerald-950 dark:hover:text-white"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {ruleError && (
-        <div
-          role="alert"
-          className={`flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-700 transition-opacity duration-[3500ms] dark:text-red-300 ${
-            ruleErrorFading ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          <span>{ruleError}</span>
-          <button
-            type="button"
-            onClick={() => setRuleError(null)}
-            className="shrink-0 underline hover:text-red-950 dark:hover:text-white"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
+      <FloatingTopNotice
+        message={ruleError ?? feedback}
+        variant={ruleError ? 'error' : 'success'}
+        durationMs={ruleError ? 30000 : 8500}
+        onClose={() => {
+          if (ruleError) setRuleError(null);
+          else setFeedback(null);
+        }}
+      />
 
       {/* SECCIÓN 1: SINCRONIZACIÓN Y COPIAS JSON */}
       <section className="rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
@@ -2028,6 +1968,15 @@ export const AdminPage: React.FC = () => {
         confirmLabel="Sí, importar JSON"
         onConfirm={() => void executeConfirmedAdminJsonImport()}
         onCancel={() => setPendingAdminJsonImport(null)}
+      />
+
+      {/* GESTIÓN DE TECNÓLOGOS (AEROS, AVIFAUNA, QUIRÓPTEROS) E ICONOS DE LOGOS OFICIALES DE TECNÓLOGOS */}
+      <AdminTechnologistsAndLogosPanels
+        settings={settings}
+        readOnly={readOnly}
+        updateVisualPreferences={updateVisualPreferences}
+        onFeedback={(msg) => setFeedback(msg)}
+        onError={(msg) => setRuleError(msg)}
       />
 
       {/* Historial */}

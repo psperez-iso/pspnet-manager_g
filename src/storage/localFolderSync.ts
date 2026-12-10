@@ -411,49 +411,500 @@ function formatReadableFieldValue(
   return String(val);
 }
 
-function describeNodeLayoutsSpecificChanges(
-  appLayouts: unknown,
-  jsonLayouts: unknown,
-  devNameMap: Map<string, string>,
-  grpNameMap: Map<string, string>
-): string | null {
-  const aRec = (appLayouts && typeof appLayouts === 'object' ? appLayouts : {}) as Record<
-    string,
-    Record<string, unknown>
-  >;
-  const jRec = (jsonLayouts && typeof jsonLayouts === 'object' ? jsonLayouts : {}) as Record<
-    string,
-    Record<string, unknown>
-  >;
-  const allIds = Array.from(new Set([...Object.keys(aRec), ...Object.keys(jRec)]));
-  const changedNames: string[] = [];
+interface DiffHumanContext {
+  instNameMap: Map<string, string>;
+  devNameMap: Map<string, string>;
+  grpNameMap: Map<string, string>;
+  connNameMap: Map<string, string>;
+}
 
-  for (const id of allIds) {
-    if (JSON.stringify(aRec[id] ?? null) !== JSON.stringify(jRec[id] ?? null)) {
-      changedNames.push(devNameMap.get(id) ?? grpNameMap.get(id) ?? id.slice(0, 8));
+const MODE_HUMAN_LABELS: Record<string, string> = {
+  with_cabinets: 'Con Armarios',
+  without_cabinets: 'Sin Armarios',
+  simple: 'Esquema Simple',
+};
+
+const DASH_HUMAN_LABELS: Record<string, string> = {
+  solid: 'continuo',
+  dashed: 'discontinuo',
+  dotted: 'punteado',
+};
+
+const LAYER_FLAG_HUMAN_LABELS: Record<string, string> = {
+  showDeviceNames: 'Nombres',
+  showDeviceIps: 'IPs',
+  showLineLabels: 'Texto en líneas',
+  showInterfaces: 'Puertos ETH',
+  showVlans: 'VLANs',
+  showNatIps: 'NAT',
+  showSuggestedLinks: 'Sugeridos',
+  showUnconnectedDevices: 'Sin conexión',
+};
+
+function explainDiagramFieldDifference(
+  fieldKey: string,
+  appVal: unknown,
+  jsonVal: unknown,
+  appDiagramRaw: Record<string, unknown> | undefined,
+  jsonDiagramRaw: Record<string, unknown> | undefined,
+  ctx: DiffHumanContext
+): {
+  shortSummary: string;
+  appText: string;
+  jsonText: string;
+} | null {
+  // 1. Posiciones y tamaños de dispositivos y armarios (nodeLayouts / nodeLayoutsNoCabinets / nodeLayoutsSimple)
+  if (fieldKey.startsWith('nodeLayouts')) {
+    const modeTitle =
+      fieldKey === 'nodeLayoutsSimple'
+        ? 'Esquema Simple'
+        : fieldKey === 'nodeLayoutsNoCabinets'
+          ? 'Sin Armarios'
+          : 'Con Armarios';
+
+    const aRec = (appVal && typeof appVal === 'object' ? appVal : {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const jRec = (jsonVal && typeof jsonVal === 'object' ? jsonVal : {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const allIds = Array.from(
+      new Set([...Object.keys(aRec), ...Object.keys(jRec)])
+    );
+
+    const movedNames: string[] = [];
+    const resizedNames: string[] = [];
+    const visChangedNames: string[] = [];
+    const appDetails: string[] = [];
+    const jsonDetails: string[] = [];
+
+    for (const id of allIds) {
+      const aNode = aRec[id];
+      const jNode = jRec[id];
+      if (JSON.stringify(aNode ?? null) === JSON.stringify(jNode ?? null)) {
+        continue;
+      }
+      const name =
+        ctx.devNameMap.get(id) ??
+        ctx.grpNameMap.get(id) ??
+        `Elemento ${id.slice(0, 6)}`;
+      const isCabinet = ctx.grpNameMap.has(id) || aNode?.entityKind === 'group' || jNode?.entityKind === 'group';
+      const prefix = isCabinet ? `Armario «${name}»` : `«${name}»`;
+
+      if (aNode && !jNode) {
+        movedNames.push(name);
+        appDetails.push(
+          `${prefix}: ubicado en posición (X:${aNode.x}, Y:${aNode.y})`
+        );
+        jsonDetails.push(`${prefix}: aún no tenía posición guardada en este modo`);
+        continue;
+      }
+      if (!aNode && jNode) {
+        movedNames.push(name);
+        appDetails.push(`${prefix}: sin posición personalizada en la App`);
+        jsonDetails.push(
+          `${prefix}: estaba ubicado en (X:${jNode.x}, Y:${jNode.y})`
+        );
+        continue;
+      }
+      if (aNode && jNode) {
+        const posChanged = aNode.x !== jNode.x || aNode.y !== jNode.y;
+        const sizeChanged =
+          aNode.width !== jNode.width || aNode.height !== jNode.height;
+        const hidChanged = Boolean(aNode.hidden) !== Boolean(jNode.hidden);
+
+        if (posChanged) movedNames.push(name);
+        if (sizeChanged) resizedNames.push(name);
+        if (hidChanged) visChangedNames.push(name);
+
+        const aParts: string[] = [];
+        const jParts: string[] = [];
+        if (posChanged) {
+          aParts.push(`movido a (X:${aNode.x}, Y:${aNode.y})`);
+          jParts.push(`estaba en (X:${jNode.x}, Y:${jNode.y})`);
+        }
+        if (sizeChanged) {
+          aParts.push(
+            `tamaño ${aNode.width ?? 'auto'}×${aNode.height ?? 'auto'} px`
+          );
+          jParts.push(
+            `tamaño ${jNode.width ?? 'auto'}×${jNode.height ?? 'auto'} px`
+          );
+        }
+        if (hidChanged) {
+          aParts.push(aNode.hidden ? 'oculto' : 'visible');
+          jParts.push(jNode.hidden ? 'oculto' : 'visible');
+        }
+        appDetails.push(`${prefix}: ${aParts.join(', ') || 'ajustado'}`);
+        jsonDetails.push(`${prefix}: ${jParts.join(', ') || 'estado previo'}`);
+      }
     }
+
+    const summaryChunks: string[] = [];
+    if (movedNames.length > 0) {
+      summaryChunks.push(
+        `se ha movido ${movedNames.slice(0, 3).map((n) => `«${n}»`).join(', ')}${movedNames.length > 3 ? ` (+${movedNames.length - 3})` : ''}`
+      );
+    }
+    if (resizedNames.length > 0) {
+      summaryChunks.push(
+        `cambiado tamaño de ${resizedNames.slice(0, 2).map((n) => `«${n}»`).join(', ')}`
+      );
+    }
+    if (visChangedNames.length > 0) {
+      summaryChunks.push(
+        `visibilidad cambiada en ${visChangedNames.slice(0, 2).map((n) => `«${n}»`).join(', ')}`
+      );
+    }
+
+    return {
+      shortSummary: `${modeTitle}: ${summaryChunks.join(' y ') || 'disposición visual actualizada'}`,
+      appText: appDetails.slice(0, 8).join('  |  ') + (appDetails.length > 8 ? ' …' : ''),
+      jsonText: jsonDetails.slice(0, 8).join('  |  ') + (jsonDetails.length > 8 ? ' …' : ''),
+    };
   }
-  if (changedNames.length === 0) return null;
-  return `${changedNames.length} nodo(s) movidos/ajustados: ${changedNames.slice(0, 6).join(', ')}${changedNames.length > 6 ? '…' : ''}`;
+
+  // 2. Uniones manuales, colores/estilos de línea y posición de etiquetas (edgeLayouts*)
+  if (fieldKey.startsWith('edgeLayouts')) {
+    const modeTitle =
+      fieldKey === 'edgeLayoutsSimple'
+        ? 'Esquema Simple'
+        : fieldKey === 'edgeLayoutsNoCabinets'
+          ? 'Sin Armarios'
+          : 'Con Armarios';
+
+    const aRec = (appVal && typeof appVal === 'object' ? appVal : {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const jRec = (jsonVal && typeof jsonVal === 'object' ? jsonVal : {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const allIds = Array.from(
+      new Set([...Object.keys(aRec), ...Object.keys(jRec)])
+    );
+
+    const shortParts: string[] = [];
+    const appDetails: string[] = [];
+    const jsonDetails: string[] = [];
+
+    const describeEdgeEntry = (entry?: Record<string, unknown>): string => {
+      if (!entry) return 'Automático por defecto (sin estilo ni puntos forzados)';
+      const st = (entry.styleOverride ?? {}) as Record<string, unknown>;
+      const bits: string[] = [];
+      if (st.strokeColor) bits.push(`color ${String(st.strokeColor)}`);
+      if (st.dashStyle) {
+        bits.push(`trazo ${DASH_HUMAN_LABELS[String(st.dashStyle)] ?? String(st.dashStyle)}`);
+      }
+      if (st.strokeWidth !== undefined) bits.push(`grosor ${st.strokeWidth} px`);
+      if (st.animated) bits.push('animación activa');
+      if (
+        st.centerLabelPosRatio !== undefined ||
+        st.sourcePillPosRatio !== undefined ||
+        st.targetPillPosRatio !== undefined
+      ) {
+        bits.push('etiqueta desplazada sobre la línea');
+      }
+      if (entry.manualSourceHandle || entry.manualTargetHandle) {
+        bits.push('punto de unión fijado manualmente');
+      }
+      return bits.length > 0 ? bits.join(', ') : 'Automático por defecto';
+    };
+
+    for (const cid of allIds) {
+      const aE = aRec[cid];
+      const jE = jRec[cid];
+      if (JSON.stringify(aE ?? null) === JSON.stringify(jE ?? null)) continue;
+
+      const cName = ctx.connNameMap.get(cid) ?? `Línea #${cid.slice(0, 6)}`;
+      const aSt = (aE?.styleOverride ?? {}) as Record<string, unknown>;
+      const jSt = (jE?.styleOverride ?? {}) as Record<string, unknown>;
+
+      const whatChanged: string[] = [];
+      if (aSt.strokeColor !== jSt.strokeColor) whatChanged.push('color');
+      if (aSt.dashStyle !== jSt.dashStyle) whatChanged.push('tipo de trazo');
+      if (aSt.strokeWidth !== jSt.strokeWidth) whatChanged.push('grosor');
+      if (Boolean(aSt.animated) !== Boolean(jSt.animated)) whatChanged.push('animación');
+      if (
+        aSt.centerLabelPosRatio !== jSt.centerLabelPosRatio ||
+        aSt.sourcePillPosRatio !== jSt.sourcePillPosRatio ||
+        aSt.targetPillPosRatio !== jSt.targetPillPosRatio
+      ) {
+        whatChanged.push('posición de etiqueta en la línea');
+      }
+      if (
+        aE?.manualSourceHandle !== jE?.manualSourceHandle ||
+        aE?.manualTargetHandle !== jE?.manualTargetHandle
+      ) {
+        whatChanged.push('punto de unión');
+      }
+
+      shortParts.push(
+        `${cName} (${whatChanged.join(', ') || 'estilo restaurado'})`
+      );
+      appDetails.push(`${cName}: ${describeEdgeEntry(aE)}`);
+      jsonDetails.push(`${cName}: ${describeEdgeEntry(jE)}`);
+    }
+
+    return {
+      shortSummary: `${modeTitle}: cambio en línea ${shortParts.slice(0, 2).join(' · ')}${shortParts.length > 2 ? ` (+${shortParts.length - 2})` : ''}`,
+      appText: appDetails.join('  |  ') || 'Estilo por defecto',
+      jsonText: jsonDetails.join('  |  ') || 'Estilo por defecto',
+    };
+  }
+
+  // 3. Iconos realistas libres y Logos de Tecnólogos (freeRealisticNodes)
+  if (fieldKey === 'freeRealisticNodes') {
+    const aArr = (Array.isArray(appVal) ? appVal : []) as Array<
+      Record<string, unknown>
+    >;
+    const jArr = (Array.isArray(jsonVal) ? jsonVal : []) as Array<
+      Record<string, unknown>
+    >;
+    const aMap = new Map(aArr.map((x) => [String(x.id), x]));
+    const jMap = new Map(jArr.map((x) => [String(x.id), x]));
+    const allIds = Array.from(new Set([...aMap.keys(), ...jMap.keys()]));
+
+    const actions: string[] = [];
+    const appDetails: string[] = [];
+    const jsonDetails: string[] = [];
+
+    for (const id of allIds) {
+      const aF = aMap.get(id);
+      const jF = jMap.get(id);
+      if (JSON.stringify(aF ?? null) === JSON.stringify(jF ?? null)) continue;
+
+      if (aF && !jF) {
+        actions.push(`añadido icono libre «${aF.label}»`);
+        appDetails.push(`«${aF.label}»: insertado en el esquema`);
+        jsonDetails.push(`«${aF.label}»: no existía en el JSON`);
+      } else if (!aF && jF) {
+        actions.push(`eliminado icono libre «${jF.label}»`);
+        appDetails.push(`«${jF.label}»: eliminado en la App`);
+        jsonDetails.push(`«${jF.label}»: existía en el JSON`);
+      } else if (aF && jF) {
+        const subChanges: string[] = [];
+        if (aF.label !== jF.label) {
+          subChanges.push(`renombrado de «${jF.label}» a «${aF.label}»`);
+        }
+        if (aF.iconSpec !== jF.iconSpec) {
+          subChanges.push('cambiado su icono/logo');
+        }
+        if (
+          JSON.stringify(aF.positionsByMode ?? {}) !==
+          JSON.stringify(jF.positionsByMode ?? {})
+        ) {
+          const aPos = (aF.positionsByMode ?? {}) as Record<
+            string,
+            { x?: number; y?: number }
+          >;
+          const jPos = (jF.positionsByMode ?? {}) as Record<
+            string,
+            { x?: number; y?: number }
+          >;
+          const movedModes = Object.keys({ ...aPos, ...jPos })
+            .filter((m) => JSON.stringify(aPos[m]) !== JSON.stringify(jPos[m]))
+            .map((m) => MODE_HUMAN_LABELS[m] ?? m);
+          subChanges.push(
+            `movido de posición (${movedModes.join(', ') || 'esquema'})`
+          );
+        }
+        if (
+          JSON.stringify(aF.visibleInModes ?? {}) !==
+          JSON.stringify(jF.visibleInModes ?? {})
+        ) {
+          subChanges.push('cambiada visibilidad por modo');
+        }
+        if (Boolean(aF.showLabel) !== Boolean(jF.showLabel)) {
+          subChanges.push(aF.showLabel ? 'texto mostrado' : 'texto ocultado');
+        }
+
+        const desc = subChanges.join(', ') || 'modificado';
+        actions.push(`icono libre «${aF.label}» (${desc})`);
+        appDetails.push(`«${aF.label}»: ${desc}`);
+        jsonDetails.push(`«${jF.label}»: estado anterior en el JSON`);
+      }
+    }
+
+    return {
+      shortSummary: actions.slice(0, 2).join(' · ') + (actions.length > 2 ? ` (+${actions.length - 2})` : ''),
+      appText: appDetails.join('  |  ') || 'Sin iconos libres',
+      jsonText: jsonDetails.join('  |  ') || 'Sin iconos libres',
+    };
+  }
+
+  // 4. Líneas de unión de iconos libres / logos de tecnólogos (freeRealisticLinks)
+  if (fieldKey === 'freeRealisticLinks') {
+    const aArr = (Array.isArray(appVal) ? appVal : []) as Array<
+      Record<string, unknown>
+    >;
+    const jArr = (Array.isArray(jsonVal) ? jsonVal : []) as Array<
+      Record<string, unknown>
+    >;
+    const freeNodeNames = new Map<string, string>();
+    for (const rawDiag of [appDiagramRaw, jsonDiagramRaw]) {
+      const fnList = (
+        Array.isArray(rawDiag?.freeRealisticNodes)
+          ? rawDiag!.freeRealisticNodes
+          : []
+      ) as Array<Record<string, unknown>>;
+      for (const fn of fnList) {
+        if (fn.id && fn.label) {
+          freeNodeNames.set(String(fn.id), String(fn.label));
+        }
+      }
+    }
+
+    const resolveEndpoint = (epId: string) =>
+      freeNodeNames.get(epId) ?? ctx.devNameMap.get(epId) ?? epId.slice(0, 6);
+
+    const aMap = new Map(aArr.map((x) => [String(x.id), x]));
+    const jMap = new Map(jArr.map((x) => [String(x.id), x]));
+    const allIds = Array.from(new Set([...aMap.keys(), ...jMap.keys()]));
+
+    const actions: string[] = [];
+    const appDetails: string[] = [];
+    const jsonDetails: string[] = [];
+
+    for (const id of allIds) {
+      const aL = aMap.get(id);
+      const jL = jMap.get(id);
+      if (JSON.stringify(aL ?? null) === JSON.stringify(jL ?? null)) continue;
+
+      const ref = aL ?? jL!;
+      const pairTitle = `Línea «${resolveEndpoint(String(ref.sourceId))} ↔ ${resolveEndpoint(String(ref.targetId))}»`;
+
+      if (aL && !jL) {
+        actions.push(`añadida ${pairTitle}`);
+        appDetails.push(
+          `${pairTitle}: creada${aL.label ? ` con etiqueta «${aL.label}»` : ''}`
+        );
+        jsonDetails.push(`${pairTitle}: no existía en el JSON`);
+      } else if (!aL && jL) {
+        actions.push(`eliminada ${pairTitle}`);
+        appDetails.push(`${pairTitle}: eliminada en la App`);
+        jsonDetails.push(`${pairTitle}: existía en el JSON`);
+      } else if (aL && jL) {
+        const sub: string[] = [];
+        if ((aL.label ?? '') !== (jL.label ?? '')) {
+          sub.push(
+            `texto cambiado («${jL.label || 'sin texto'}» → «${aL.label || 'sin texto'}»)`
+          );
+        }
+        if (
+          JSON.stringify(aL.styleByMode ?? {}) !==
+          JSON.stringify(jL.styleByMode ?? {})
+        ) {
+          sub.push('cambiado color, estilo o posición de etiqueta');
+        }
+        if (
+          aL.sourceHandle !== jL.sourceHandle ||
+          aL.targetHandle !== jL.targetHandle
+        ) {
+          sub.push('cambiado punto de unión');
+        }
+        const desc = sub.join(', ') || 'actualizada';
+        actions.push(`${pairTitle} (${desc})`);
+        appDetails.push(`${pairTitle}: ${desc}`);
+        jsonDetails.push(`${pairTitle}: configuración anterior en el JSON`);
+      }
+    }
+
+    return {
+      shortSummary: actions.slice(0, 2).join(' · ') + (actions.length > 2 ? ` (+${actions.length - 2})` : ''),
+      appText: appDetails.join('  |  ') || 'Sin líneas libres',
+      jsonText: jsonDetails.join('  |  ') || 'Sin líneas libres',
+    };
+  }
+
+  // 5. Checks visibles de capas (layerFlags / layerFlagsNoCabinets / layerFlagsSimple)
+  if (fieldKey.startsWith('layerFlags')) {
+    const modeTitle =
+      fieldKey === 'layerFlagsSimple'
+        ? 'Esquema Simple'
+        : fieldKey === 'layerFlagsNoCabinets'
+          ? 'Sin Armarios'
+          : 'Con Armarios';
+    const aObj = (appVal && typeof appVal === 'object' ? appVal : {}) as Record<
+      string,
+      unknown
+    >;
+    const jObj = (jsonVal && typeof jsonVal === 'object' ? jsonVal : {}) as Record<
+      string,
+      unknown
+    >;
+
+    const toggled: string[] = [];
+    for (const [fKey, fLbl] of Object.entries(LAYER_FLAG_HUMAN_LABELS)) {
+      if (Boolean(aObj[fKey]) !== Boolean(jObj[fKey])) {
+        toggled.push(`${fLbl} (${aObj[fKey] ? 'activado' : 'desactivado'})`);
+      }
+    }
+    if (toggled.length === 0) return null;
+
+    return {
+      shortSummary: `${modeTitle}: capas cambiadas — ${toggled.join(', ')}`,
+      appText: `Capas cambiadas en la App: ${toggled.join(', ')}`,
+      jsonText: 'Estado anterior de las casillas de capas en el JSON',
+    };
+  }
+
+  // 6. Iconos 3D personalizados de conjuntos agrupados (clusterRealisticIcons)
+  if (fieldKey === 'clusterRealisticIcons') {
+    const aObj = (appVal && typeof appVal === 'object' ? appVal : {}) as Record<
+      string,
+      string
+    >;
+    const jObj = (jsonVal && typeof jsonVal === 'object' ? jsonVal : {}) as Record<
+      string,
+      string
+    >;
+    const keys = Array.from(new Set([...Object.keys(aObj), ...Object.keys(jObj)]));
+    const names = keys
+      .filter((k) => aObj[k] !== jObj[k])
+      .map((k) => ctx.devNameMap.get(k) ?? `Conjunto ${k.slice(0, 6)}`);
+    return {
+      shortSummary: `Esquema Simple: cambiado icono 3D del conjunto ${names.map((n) => `«${n}»`).join(', ')}`,
+      appText:
+        names
+          .map((n, i) => `«${n}»: ${aObj[keys[i]] || 'icono por defecto'}`)
+          .join(' · ') || 'Por defecto',
+      jsonText:
+        names
+          .map((n, i) => `«${n}»: ${jObj[keys[i]] || 'icono por defecto'}`)
+          .join(' · ') || 'Por defecto',
+    };
+  }
+
+  // 7. Modo activo de esquema (viewMode)
+  if (fieldKey === 'viewMode') {
+    const aM = MODE_HUMAN_LABELS[String(appVal ?? '')] ?? String(appVal ?? '—');
+    const jM = MODE_HUMAN_LABELS[String(jsonVal ?? '')] ?? String(jsonVal ?? '—');
+    return {
+      shortSummary: `Pestaña de esquema activa cambiada (${jM} → ${aM})`,
+      appText: `Modo abierto actualmente: ${aM}`,
+      jsonText: `Modo abierto al guardar el JSON: ${jM}`,
+    };
+  }
+
+  return null;
 }
 
 function buildFieldDiffsForPair(
+  storeKey: SyncStoreKey,
   appRaw: Record<string, unknown> | undefined,
   jsonRaw: Record<string, unknown> | undefined,
-  ctx: {
-    instNameMap: Map<string, string>;
-    devNameMap: Map<string, string>;
-    grpNameMap: Map<string, string>;
-  }
-): FieldDiffEntry[] {
+  ctx: DiffHumanContext
+): { diffs: FieldDiffEntry[]; humanHighlights: string[] } {
   const allKeys = Array.from(
-    new Set([
-      ...Object.keys(appRaw ?? {}),
-      ...Object.keys(jsonRaw ?? {}),
-    ])
+    new Set([...Object.keys(appRaw ?? {}), ...Object.keys(jsonRaw ?? {})])
   ).filter((k) => !IGNORED_META_KEYS.has(k));
 
   const out: FieldDiffEntry[] = [];
+  const humanHighlights: string[] = [];
 
   for (const key of allKeys) {
     const aVal = appRaw?.[key];
@@ -462,7 +913,28 @@ function buildFieldDiffsForPair(
     const jCanon = JSON.stringify(jVal ?? null);
     const isDifferent = aCanon !== jCanon;
 
-    // En elementos modificados mostramos todas las propiedades que difieren y los campos principales no vacíos de contexto
+    if (storeKey === 'diagrams' && isDifferent && appRaw && jsonRaw) {
+      const diagExplained = explainDiagramFieldDifference(
+        key,
+        aVal,
+        jVal,
+        appRaw,
+        jsonRaw,
+        ctx
+      );
+      if (diagExplained) {
+        humanHighlights.push(diagExplained.shortSummary);
+        out.push({
+          fieldKey: key,
+          fieldLabel: HUMAN_FIELD_LABELS[key] ?? key,
+          appValue: diagExplained.appText,
+          jsonValue: diagExplained.jsonText,
+          isDifferent: true,
+        });
+        continue;
+      }
+    }
+
     const aFormatted = appRaw
       ? formatReadableFieldValue(key, aVal, ctx)
       : '— (No existe en App)';
@@ -474,32 +946,30 @@ function buildFieldDiffsForPair(
       continue;
     }
 
-    let finalAppText = aFormatted;
-    let finalJsonText = jFormatted;
-    if (isDifferent && key.startsWith('nodeLayouts') && appRaw && jsonRaw) {
-      const movedNote = describeNodeLayoutsSpecificChanges(
-        aVal,
-        jVal,
-        ctx.devNameMap,
-        ctx.grpNameMap
-      );
-      if (movedNote) {
-        finalAppText = `${aFormatted}  [${movedNote}]`;
+    if (isDifferent && appRaw && jsonRaw) {
+      const lbl = HUMAN_FIELD_LABELS[key] ?? key;
+      if (
+        aFormatted.length <= 36 &&
+        jFormatted.length <= 36 &&
+        !aFormatted.startsWith('[Imagen')
+      ) {
+        humanHighlights.push(`${lbl}: «${jFormatted}» → «${aFormatted}»`);
+      } else {
+        humanHighlights.push(lbl);
       }
     }
 
     out.push({
       fieldKey: key,
       fieldLabel: HUMAN_FIELD_LABELS[key] ?? key,
-      appValue: finalAppText,
-      jsonValue: finalJsonText,
+      appValue: aFormatted,
+      jsonValue: jFormatted,
       isDifferent,
     });
   }
 
-  // Poner primero los campos que difieren para lectura inmediata
   out.sort((a, b) => Number(b.isDifferent) - Number(a.isDifferent));
-  return out;
+  return { diffs: out, humanHighlights };
 }
 
 function diffEntityCollectionDetailed(
@@ -507,11 +977,7 @@ function diffEntityCollectionDetailed(
   label: string,
   appItems: Array<Record<string, unknown>>,
   jsonItems: Array<Record<string, unknown>>,
-  ctx: {
-    instNameMap: Map<string, string>;
-    devNameMap: Map<string, string>;
-    grpNameMap: Map<string, string>;
-  }
+  ctx: DiffHumanContext
 ): { counter: EntityDiffCounter; rows: DiscrepancyItemDetail[] } {
   const canonicalizeWithoutTimestamps = (raw: Record<string, unknown>): string => {
     const filtered: Record<string, unknown> = {};
@@ -566,7 +1032,12 @@ function diffEntityCollectionDetailed(
 
     if (!jsonEntry) {
       onlyInApp += 1;
-      const fieldDiffs = buildFieldDiffsForPair(appEntry.raw, undefined, ctx);
+      const { diffs: fieldDiffs } = buildFieldDiffsForPair(
+        storeKey,
+        appEntry.raw,
+        undefined,
+        ctx
+      );
       rows.push({
         id: `${storeKey}-${id}-app`,
         storeKey,
@@ -581,7 +1052,8 @@ function diffEntityCollectionDetailed(
         fieldDiffs,
       });
     } else if (appEntry.str !== jsonEntry.str) {
-      const fieldDiffs = buildFieldDiffsForPair(
+      const { diffs: fieldDiffs, humanHighlights } = buildFieldDiffsForPair(
+        storeKey,
         appEntry.raw,
         jsonEntry.raw,
         ctx
@@ -594,11 +1066,11 @@ function diffEntityCollectionDetailed(
         typeof jsonEntry.raw.updatedAt === 'string'
           ? jsonEntry.raw.updatedAt
           : undefined;
-      const previewNames = changedOnly
-        .slice(0, 3)
-        .map((f) => f.fieldLabel)
-        .join(', ');
-      const summary = `${previewNames}${changedOnly.length > 3 ? ` (+${changedOnly.length - 3} más)` : ''} (${changedOnly.length} campo${changedOnly.length === 1 ? '' : 's'})`;
+
+      const summary =
+        humanHighlights.length > 0
+          ? `${humanHighlights.slice(0, 2).join('  ·  ')}${humanHighlights.length > 2 ? ` (+${humanHighlights.length - 2} cambio(s) más)` : ''}`
+          : `${changedOnly.map((f) => f.fieldLabel).slice(0, 3).join(', ')}`;
 
       rows.push({
         id: `${storeKey}-${id}-mod`,
@@ -611,7 +1083,7 @@ function diffEntityCollectionDetailed(
         changedFieldsSummary: summary,
         appUpdatedAt: appUpd,
         jsonUpdatedAt: jsonUpd,
-        professionalDetail: `Campos con distinto valor: ${summary}. Pincha para comparar antes y después.`,
+        professionalDetail: summary,
         fieldDiffs,
       });
     }
@@ -631,7 +1103,12 @@ function diffEntityCollectionDetailed(
         typeof jsonEntry.raw.updatedAt === 'string'
           ? jsonEntry.raw.updatedAt
           : undefined;
-      const fieldDiffs = buildFieldDiffsForPair(undefined, jsonEntry.raw, ctx);
+      const { diffs: fieldDiffs } = buildFieldDiffsForPair(
+        storeKey,
+        undefined,
+        jsonEntry.raw,
+        ctx
+      );
       rows.push({
         id: `${storeKey}-${id}-json`,
         storeKey,
@@ -714,6 +1191,21 @@ export async function computeDiscrepanciesAgainstSnapshot(
     }
   }
 
+  const connNameMap = new Map<string, string>();
+  for (const c of appConns) {
+    const s = devNameMap.get(c.sourceDeviceId) ?? 'Equipo A';
+    const t = devNameMap.get(c.targetDeviceId) ?? 'Equipo B';
+    connNameMap.set(c.id, `«${s} ↔ ${t}»`);
+  }
+  for (const rawC of asArr(parsedData.connections)) {
+    const cid = String(rawC.id ?? '');
+    if (cid && !connNameMap.has(cid)) {
+      const s = devNameMap.get(String(rawC.sourceDeviceId ?? '')) ?? 'Equipo A';
+      const t = devNameMap.get(String(rawC.targetDeviceId ?? '')) ?? 'Equipo B';
+      connNameMap.set(cid, `«${s} ↔ ${t}»`);
+    }
+  }
+
   const specs: Array<
     [SyncStoreKey, string, Array<Record<string, unknown>>, Array<Record<string, unknown>>]
   > = [
@@ -731,7 +1223,12 @@ export async function computeDiscrepanciesAgainstSnapshot(
 
   const categories: EntityDiffCounter[] = [];
   const items: DiscrepancyItemDetail[] = [];
-  const ctx = { instNameMap, devNameMap, grpNameMap };
+  const ctx: DiffHumanContext = {
+    instNameMap,
+    devNameMap,
+    grpNameMap,
+    connNameMap,
+  };
 
   for (const [sKey, lbl, aList, jList] of specs) {
     const res = diffEntityCollectionDetailed(sKey, lbl, aList, jList, ctx);

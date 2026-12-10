@@ -106,7 +106,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
   const [installationId, setInstallationId] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<DeviceRole | string>('switch');
+  const [role, setRole] = useState<DeviceRole | string>('');
   const [vendor, setVendor] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
@@ -177,7 +177,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           : installations[0]?.id ?? '';
       setInstallationId(initialInst);
       setName('');
-      setRole('switch');
+      setRole('');
       setVendor('');
       setModel('');
       setSerialNumber('');
@@ -321,6 +321,10 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!role || !String(role).trim()) {
+      setError('Debes elegir un Tipo / Rol técnico antes de crear el dispositivo.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
@@ -504,7 +508,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <DeviceIconBadge
-              role={role}
+              role={role || 'other'}
               iconOverride={iconOverride}
               roleDefaultIcons={settings?.roleDefaultIcons}
               customDeviceTypes={settings?.customDeviceTypes}
@@ -615,11 +619,15 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
               <select
                 id="dev-role"
+                required
                 disabled={readOnly || submitting}
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
+                <option value="" disabled>
+                  — Seleccionar tipo / rol técnico —
+                </option>
                 {buildSortedRoleOptions(
                   settings?.roleCustomLabels,
                   settings?.customDeviceTypes
@@ -1120,8 +1128,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={readOnly || submitting}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              disabled={readOnly || submitting || !role}
+              title={!role ? 'Selecciona un Tipo / Rol técnico para continuar' : undefined}
+              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {editingDevice ? 'Guardar cambios' : 'Crear dispositivo'}
             </button>

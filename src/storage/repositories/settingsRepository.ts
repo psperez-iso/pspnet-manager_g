@@ -71,9 +71,20 @@ export class SettingsRepository {
           ...(existing.installationTypeColors ?? {}),
         },
         customWindTechnologists: existing.customWindTechnologists ?? [],
+        removedDefaultWindTechnologists:
+          existing.removedDefaultWindTechnologists ?? [],
         customFaunaTechnologists: existing.customFaunaTechnologists ?? [],
         removedDefaultFaunaTechnologists:
           existing.removedDefaultFaunaTechnologists ?? [],
+        customChiropteraTechnologists:
+          existing.customChiropteraTechnologists ??
+          existing.customFaunaTechnologists ??
+          [],
+        removedDefaultChiropteraTechnologists:
+          existing.removedDefaultChiropteraTechnologists ?? [],
+        techLogoCustomLabels: existing.techLogoCustomLabels ?? {},
+        techLogoCustomImages: existing.techLogoCustomImages ?? {},
+        customTechLogoIcons: existing.customTechLogoIcons ?? [],
         installationColumns:
           existing.installationColumns && existing.installationColumns.length > 0
             ? existing.installationColumns
@@ -113,8 +124,14 @@ export class SettingsRepository {
     customDeviceTypes?: CustomDeviceTypeDefinition[];
     installationTypeColors?: Partial<Record<InstallationType, string>>;
     customWindTechnologists?: string[];
+    removedDefaultWindTechnologists?: string[];
     customFaunaTechnologists?: string[];
     removedDefaultFaunaTechnologists?: string[];
+    customChiropteraTechnologists?: string[];
+    removedDefaultChiropteraTechnologists?: string[];
+    techLogoCustomLabels?: Record<string, string>;
+    techLogoCustomImages?: Record<string, string>;
+    customTechLogoIcons?: CustomRealisticIconDefinition[];
     installationColumns?: InstallationColumnKey[];
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
@@ -200,6 +217,33 @@ export class SettingsRepository {
             : {}),
           ...(parsed.customWindTechnologists !== undefined
             ? { customWindTechnologists: parsed.customWindTechnologists }
+            : {}),
+          ...(parsed.removedDefaultWindTechnologists !== undefined
+            ? {
+                removedDefaultWindTechnologists:
+                  parsed.removedDefaultWindTechnologists,
+              }
+            : {}),
+          ...(parsed.customChiropteraTechnologists !== undefined
+            ? {
+                customChiropteraTechnologists:
+                  parsed.customChiropteraTechnologists,
+              }
+            : {}),
+          ...(parsed.removedDefaultChiropteraTechnologists !== undefined
+            ? {
+                removedDefaultChiropteraTechnologists:
+                  parsed.removedDefaultChiropteraTechnologists,
+              }
+            : {}),
+          ...(parsed.techLogoCustomLabels !== undefined
+            ? { techLogoCustomLabels: parsed.techLogoCustomLabels }
+            : {}),
+          ...(parsed.techLogoCustomImages !== undefined
+            ? { techLogoCustomImages: parsed.techLogoCustomImages }
+            : {}),
+          ...(parsed.customTechLogoIcons !== undefined
+            ? { customTechLogoIcons: parsed.customTechLogoIcons }
             : {}),
           ...(parsed.customFaunaTechnologists !== undefined
             ? { customFaunaTechnologists: parsed.customFaunaTechnologists }

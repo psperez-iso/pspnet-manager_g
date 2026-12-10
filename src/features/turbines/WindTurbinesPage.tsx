@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
+  DEFAULT_CHIROPTERA_TECHNOLOGISTS,
   WIND_TECHNOLOGISTS,
 } from '../../domain/models/catalogs';
 import type { WindTurbine } from '../../domain/models/entities';
@@ -29,6 +30,7 @@ import {
   type WindTurbineListItem,
 } from '../../storage/repositories/windTurbineRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { renderIconBySpec } from '../../components/ui/DeviceIconBadge';
 import {
   exportTableToExcelWithContext,
@@ -114,27 +116,8 @@ export const WindTurbinesPage: React.FC = () => {
   );
 
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [feedbackFading, setFeedbackFading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorFading, setErrorFading] = useState(false);
-
-  // Ambos avisos (verde de aeros generados y rojo de número ya existente) se desvanecen poco a poco y desaparecen a los 30 segundos
-  useEffect(() => {
-    if (!feedback) {
-      setFeedbackFading(false);
-      return;
-    }
-    setFeedbackFading(false);
-    const fadeTimer = window.setTimeout(() => setFeedbackFading(true), 26_500);
-    const clearTimer = window.setTimeout(() => {
-      setFeedback(null);
-      setFeedbackFading(false);
-    }, 30_000);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [feedback]);
 
   useEffect(() => {
     if (!errorMsg) {
@@ -235,14 +218,36 @@ export const WindTurbinesPage: React.FC = () => {
     });
   };
 
+  const availableChiropteraTechnologists = useMemo(() => {
+    const removedSet = new Set(
+      settings?.removedDefaultChiropteraTechnologists ?? []
+    );
+    const defaults = DEFAULT_CHIROPTERA_TECHNOLOGISTS.filter(
+      (t) => !removedSet.has(t)
+    );
+    const customs =
+      settings?.customChiropteraTechnologists ??
+      settings?.customFaunaTechnologists ??
+      [];
+    return Array.from(new Set([...defaults, ...customs])).sort((a, b) =>
+      a.localeCompare(b, 'es', { sensitivity: 'base' })
+    );
+  }, [
+    settings?.customChiropteraTechnologists,
+    settings?.customFaunaTechnologists,
+    settings?.removedDefaultChiropteraTechnologists,
+  ]);
+
   const allKnownWindTechs = useMemo(() => {
+    const removedSet = new Set(settings?.removedDefaultWindTechnologists ?? []);
+    const base = WIND_TECHNOLOGISTS.filter((t) => !removedSet.has(t));
     return Array.from(
-      new Set([
-        ...WIND_TECHNOLOGISTS,
-        ...(settings?.customWindTechnologists ?? []),
-      ])
+      new Set([...base, ...(settings?.customWindTechnologists ?? [])])
     ).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
-  }, [settings?.customWindTechnologists]);
+  }, [
+    settings?.customWindTechnologists,
+    settings?.removedDefaultWindTechnologists,
+  ]);
 
   const ALL_TURBINE_FILTER_OPTIONS = [
     { id: 'park', label: 'Parque eólico' },
@@ -665,39 +670,15 @@ export const WindTurbinesPage: React.FC = () => {
         </section>
       )}
 
-      {feedback && (
-        <div
-          className={`flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 transition-opacity duration-[3500ms] dark:text-emerald-200 ${
-            feedbackFading ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          <span>{feedback}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="shrink-0 font-semibold underline hover:text-emerald-950 dark:hover:text-white"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div
-          className={`flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 transition-opacity duration-[3500ms] dark:text-red-300 ${
-            errorFading ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          <span>{errorMsg}</span>
-          <button
-            type="button"
-            onClick={() => setErrorMsg(null)}
-            className="shrink-0 font-semibold underline hover:text-red-950 dark:hover:text-white"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
+      <FloatingTopNotice
+        message={!modalOpen ? (errorMsg ?? feedback) : null}
+        variant={errorMsg ? 'error' : 'success'}
+        durationMs={30000}
+        onClose={() => {
+          if (errorMsg) setErrorMsg(null);
+          else setFeedback(null);
+        }}
+      />
 
       {selectableInstallations.length > 0 && (
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
@@ -1372,7 +1353,7 @@ export const WindTurbinesPage: React.FC = () => {
                             className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                           >
                             <option value="">— Seleccionar tecnólogo Quirópteros —</option>
-                            {availableFaunaTechnologists.map((ft) => (
+                            {availableChiropteraTechnologists.map((ft) => (
                               <option key={ft} value={ft}>
                                 {ft}
                               </option>

@@ -350,8 +350,22 @@ export const updatePreferencesSchema = z.object({
     .optional(),
   installationTypeColors: z.record(z.string(), z.string()).optional(),
   customWindTechnologists: z.array(z.string()).optional(),
+  removedDefaultWindTechnologists: z.array(z.string()).optional(),
   customFaunaTechnologists: z.array(z.string()).optional(),
   removedDefaultFaunaTechnologists: z.array(z.string()).optional(),
+  customChiropteraTechnologists: z.array(z.string()).optional(),
+  removedDefaultChiropteraTechnologists: z.array(z.string()).optional(),
+  techLogoCustomLabels: z.record(z.string(), z.string()).optional(),
+  techLogoCustomImages: z.record(z.string(), z.string()).optional(),
+  customTechLogoIcons: z
+    .array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        imageDataUrl: z.string(),
+      })
+    )
+    .optional(),
   installationColumns: z.array(z.enum(INSTALLATION_COLUMN_KEYS)).min(1).optional(),
   dashboardWidgets: z.array(z.enum(DASHBOARD_WIDGET_IDS)).optional(),
   pdfDefaultTheme: z.enum(['dark', 'light']).optional(),
