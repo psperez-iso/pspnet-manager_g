@@ -61,6 +61,7 @@ import {
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SyncDiscrepanciesInspectorModal } from '../../components/ui/SyncDiscrepanciesInspectorModal';
 import {
+  buildSortedRoleOptions,
   DeviceIconBadge,
   getRoleDisplayLabel,
   InstallationTypeBadge,

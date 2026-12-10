@@ -344,6 +344,10 @@ export const updatePreferencesSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  freeLinkDefaultColorHex: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
   installationTypeColors: z.record(z.string(), z.string()).optional(),
   customWindTechnologists: z.array(z.string()).optional(),
   customFaunaTechnologists: z.array(z.string()).optional(),

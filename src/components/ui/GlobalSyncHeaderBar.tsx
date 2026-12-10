@@ -374,7 +374,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                 ))}
               </ul>
 
-              {detailedItems.length > 0 && (
+              {(health.newestFileComparison?.discrepancyReport.items.length ?? 0) > 0 && (
                 <button
                   type="button"
                   onClick={() => {

@@ -1805,6 +1805,10 @@ export function computeLowBendObstacleFreePath(params: {
       centerY: (sourceY + targetY) / 2,
       sourcePortPill: { x: sourceX, y: sourceY + sv.dy * pillDist },
       targetPortPill: { x: sourceX, y: targetY + tv.dy * pillDist },
+      polylinePoints: [
+        { x: sourceX, y: sourceY },
+        { x: sourceX, y: targetY },
+      ],
     };
   }
 
@@ -1820,6 +1824,10 @@ export function computeLowBendObstacleFreePath(params: {
       centerY: sourceY,
       sourcePortPill: { x: sourceX + sv.dx * pillDist, y: sourceY },
       targetPortPill: { x: targetX + tv.dx * pillDist, y: sourceY },
+      polylinePoints: [
+        { x: sourceX, y: sourceY },
+        { x: targetX, y: sourceY },
+      ],
     };
   }
 
