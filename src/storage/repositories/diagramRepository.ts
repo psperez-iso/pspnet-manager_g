@@ -1,4 +1,4 @@
-import { DEFAULT_AUX_TABLE_COLUMNS } from '../../domain/models/catalogs';
+import { DEFAULT_AUX_TABLE_COLUMNS, type ConnectionMediumType } from '../../domain/models/catalogs';
 import type {
   BusSegmentVisual,
   Device,
@@ -6,6 +6,8 @@ import type {
   DiagramCabinetViewMode,
   DiagramLayerFlags,
   EdgeLayoutEntry,
+  FreeRealisticLinkVisual,
+  FreeRealisticNodeVisual,
   NodeLayoutEntry,
 } from '../../domain/models/entities';
 import {
@@ -126,6 +128,8 @@ export class DiagramRepository {
       layerFlags: getDiagramModeLayerFlags(d, 'with_cabinets'),
       layerFlagsNoCabinets: getDiagramModeLayerFlags(d, 'without_cabinets'),
       layerFlagsSimple: getDiagramModeLayerFlags(d, 'simple'),
+      freeRealisticNodes: d.freeRealisticNodes ?? [],
+      freeRealisticLinks: d.freeRealisticLinks ?? [],
       lockedModes: d.lockedModes ?? {},
       unconfiguredInLockedModes: d.unconfiguredInLockedModes ?? {},
     };
@@ -350,7 +354,7 @@ export class DiagramRepository {
     diagramId: string,
     updates: Array<{
       entityId: string;
-      entityKind: 'device' | 'group' | 'bus';
+      entityKind: 'device' | 'group' | 'bus' | 'free';
       x?: number;
       y?: number;
       width?: number;
@@ -378,8 +382,26 @@ export class DiagramRepository {
 
         const baseMap = { ...getDiagramModeNodeLayouts(existing, mode) };
         const nextBuses = existing.busSegments.map((b) => ({ ...b }));
+        const nextFreeNodes = (existing.freeRealisticNodes ?? []).map((fn) => ({
+          ...fn,
+          positionsByMode: { ...(fn.positionsByMode ?? {}) },
+        }));
 
         for (const item of updates) {
+          if (item.entityKind === 'free') {
+            const fIdx = nextFreeNodes.findIndex((fn) => fn.id === item.entityId);
+            if (fIdx >= 0) {
+              const curPos = nextFreeNodes[fIdx].positionsByMode[mode] ?? {
+                x: 180,
+                y: 120,
+              };
+              nextFreeNodes[fIdx].positionsByMode[mode] = {
+                x: item.x !== undefined ? Math.round(item.x) : curPos.x,
+                y: item.y !== undefined ? Math.round(item.y) : curPos.y,
+              };
+            }
+            continue;
+          }
           if (item.entityKind === 'bus') {
             const busIdx = nextBuses.findIndex((b) => b.id === item.entityId);
             if (busIdx >= 0) {
@@ -515,6 +537,7 @@ export class DiagramRepository {
               ? { nodeLayoutsNoCabinets: baseMap, edgeLayoutsNoCabinets: curEdges }
               : { nodeLayouts: baseMap, edgeLayouts: curEdges }),
           busSegments: nextBuses,
+          freeRealisticNodes: nextFreeNodes,
           updatedAt: nowIso(),
         };
 
@@ -1003,6 +1026,211 @@ export class DiagramRepository {
     return updated;
   }
 
+  async addFreeRealisticNode(
+    diagramId: string,
+    input: {
+      label: string;
+      showLabel: boolean;
+      iconSpec: string;
+      visibleInModes: Partial<Record<DiagramCabinetViewMode, boolean>>;
+      x?: number;
+      y?: number;
+    }
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        `Añadir icono libre «${input.label}» en esquema`
+      );
+    }
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const count = (existing.freeRealisticNodes ?? []).length;
+    const defaultPos = {
+      x: input.x ?? 180 + (count % 4) * 190,
+      y: input.y ?? 90 + Math.floor(count / 4) * 140,
+    };
+
+    const nextNode: FreeRealisticNodeVisual = {
+      id: `free-${generateId()}`,
+      label: sanitizeText(input.label) || 'Nube WAN / Operador',
+      showLabel: input.showLabel,
+      iconSpec: input.iconSpec || 'real_cloud_wan',
+      visibleInModes: input.visibleInModes,
+      positionsByMode: {
+        with_cabinets: { ...defaultPos },
+        without_cabinets: { ...defaultPos },
+        simple: { ...defaultPos },
+      },
+    };
+
+    const updated: Diagram = {
+      ...existing,
+      freeRealisticNodes: [...(existing.freeRealisticNodes ?? []), nextNode],
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async updateFreeRealisticNode(
+    diagramId: string,
+    freeNodeId: string,
+    patch: Partial<
+      Pick<
+        FreeRealisticNodeVisual,
+        'label' | 'showLabel' | 'iconSpec' | 'visibleInModes'
+      >
+    >
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const updated: Diagram = {
+      ...existing,
+      freeRealisticNodes: (existing.freeRealisticNodes ?? []).map((fn) =>
+        fn.id === freeNodeId
+          ? {
+              ...fn,
+              ...(patch.label !== undefined
+                ? { label: sanitizeText(patch.label) || fn.label }
+                : {}),
+              ...(patch.showLabel !== undefined
+                ? { showLabel: patch.showLabel }
+                : {}),
+              ...(patch.iconSpec !== undefined
+                ? { iconSpec: patch.iconSpec }
+                : {}),
+              ...(patch.visibleInModes !== undefined
+                ? { visibleInModes: patch.visibleInModes }
+                : {}),
+            }
+          : fn
+      ),
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async removeFreeRealisticNode(
+    diagramId: string,
+    freeNodeId: string
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        'Eliminar icono realista libre del esquema'
+      );
+    }
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const updated: Diagram = {
+      ...existing,
+      freeRealisticNodes: (existing.freeRealisticNodes ?? []).filter(
+        (fn) => fn.id !== freeNodeId
+      ),
+      freeRealisticLinks: (existing.freeRealisticLinks ?? []).filter(
+        (lk) => lk.sourceId !== freeNodeId && lk.targetId !== freeNodeId
+      ),
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async addFreeRealisticLink(
+    diagramId: string,
+    input: {
+      sourceId: string;
+      targetId: string;
+      sourceHandle?: string;
+      targetHandle?: string;
+      mediumType?: ConnectionMediumType;
+      label?: string;
+    }
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        'Unir icono realista libre en esquema'
+      );
+    }
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const nextLink: FreeRealisticLinkVisual = {
+      id: `freelink-${generateId()}`,
+      sourceId: input.sourceId,
+      targetId: input.targetId,
+      sourceHandle: input.sourceHandle,
+      targetHandle: input.targetHandle,
+      mediumType: input.mediumType ?? 'ethernet',
+      label: input.label ? sanitizeText(input.label) : undefined,
+    };
+
+    const updated: Diagram = {
+      ...existing,
+      freeRealisticLinks: [...(existing.freeRealisticLinks ?? []), nextLink],
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async reconnectFreeRealisticLink(
+    diagramId: string,
+    linkId: string,
+    patch: {
+      sourceId: string;
+      targetId: string;
+      sourceHandle?: string;
+      targetHandle?: string;
+    }
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const updated: Diagram = {
+      ...existing,
+      freeRealisticLinks: (existing.freeRealisticLinks ?? []).map((lk) =>
+        lk.id === linkId ? { ...lk, ...patch } : lk
+      ),
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  async removeFreeRealisticLink(
+    diagramId: string,
+    linkId: string
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const updated: Diagram = {
+      ...existing,
+      freeRealisticLinks: (existing.freeRealisticLinks ?? []).filter(
+        (lk) => lk.id !== linkId
+      ),
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
   async removeBusSegment(diagramId: string, busId: string): Promise<Diagram> {
     this.database.assertWritable();
     const rawExisting = await this.database.diagrams.get(diagramId);
@@ -1028,6 +1256,8 @@ export class DiagramRepository {
       edgeLayoutsNoCabinets?: Record<string, EdgeLayoutEntry>;
       edgeLayoutsSimple?: Record<string, EdgeLayoutEntry>;
       busSegments: BusSegmentVisual[];
+      freeRealisticNodes?: FreeRealisticNodeVisual[];
+      freeRealisticLinks?: FreeRealisticLinkVisual[];
     }
   ): Promise<Diagram> {
     this.database.assertWritable();
@@ -1048,6 +1278,10 @@ export class DiagramRepository {
       edgeLayoutsSimple:
         state.edgeLayoutsSimple ?? existing.edgeLayoutsSimple ?? {},
       busSegments: state.busSegments,
+      freeRealisticNodes:
+        state.freeRealisticNodes ?? existing.freeRealisticNodes ?? [],
+      freeRealisticLinks:
+        state.freeRealisticLinks ?? existing.freeRealisticLinks ?? [],
       updatedAt: nowIso(),
     };
     await this.database.diagrams.put(updated);

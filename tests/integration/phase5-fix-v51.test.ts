@@ -21,6 +21,7 @@ import {
   buildNetworkSmartDiffPlan,
   buildTurbinesSmartDiffPlan,
   normalizeExcelHeaderKey,
+  parseNumericTurbineToAeCode,
 } from '../../src/features/imports/smartTemplatesService';
 import {
   BUILTIN_ICON_KEYS,
@@ -45,6 +46,9 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
     expect(normalizeExcelHeaderKey('Nº Aeros*')).toBe('n aeros');
     expect(normalizeExcelHeaderKey('N° CTs')).toBe('n cts');
     expect(normalizeExcelHeaderKey('Nº Máquina*')).toBe('n maquina');
+    expect(parseNumericTurbineToAeCode('1', 20).canonicalCode).toBe('AE01');
+    expect(parseNumericTurbineToAeCode('2', 20).canonicalCode).toBe('AE02');
+    expect(parseNumericTurbineToAeCode('10', 20).canonicalCode).toBe('AE10');
 
     expect(MULTI_VLAN_SLOT_RATIOS).toHaveLength(8);
     expect(getSlotRangeForVlanZone(0, 2)).toEqual([0, 3]);
@@ -256,8 +260,8 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
     // 3) Plantilla de Aerogeneradores rellena: bloquea duplicado AE01 salvo que se marque `update_existing`, y añade AE07
     const tbPlan = await buildTurbinesSmartDiffPlan({
       rows: [
-        { 'Nº Máquina*': 'AE01', Tecnólogo: 'Gamesa', 'Versión SW': 'v5.0.1' },
-        { 'Nº Máquina*': 'AE07', Tecnólogo: 'Vestas', 'Versión SW': 'v2.1.0' },
+        { 'Nº Máquina*': '1', Tecnólogo: 'Gamesa', 'Versión SW': 'v5.0.1' },
+        { 'Nº Máquina*': '7', Tecnólogo: 'Vestas', 'Versión SW': 'v2.1.0' },
       ],
       targetInstallationId: createdParks[0].id,
       database: testDb,
@@ -362,6 +366,26 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
       'with_cabinets'
     );
     expect(getDiagramModeLayerFlags(afterOpt, 'simple').showNatIps).toBe(true);
+
+    // 6) Icono realista libre (Nube WAN) + enlace manual y limpieza de tecnólogos al borrar todos los aeros
+    const withCloud = await diagRepo.addFreeRealisticNode(primaryDiag.id, {
+      label: 'Nube WAN Operador',
+      showLabel: true,
+      iconSpec: 'real_cloud_wan',
+      visibleInModes: { with_cabinets: true, without_cabinets: true, simple: true },
+    });
+    expect(withCloud.freeRealisticNodes).toHaveLength(1);
+    const withLink = await diagRepo.addFreeRealisticLink(primaryDiag.id, {
+      sourceId: withCloud.freeRealisticNodes![0].id,
+      targetId: nport.id,
+    });
+    expect(withLink.freeRealisticLinks).toHaveLength(1);
+
+    const allParkTbs = await wtRepo.listByInstallation(createdParks[0].id);
+    await wtRepo.deleteMany(allParkTbs.map((t) => t.id));
+    const clearedPark = await testDb.installations.get(createdParks[0].id);
+    expect(clearedPark?.turbineCount).toBe(0);
+    expect(clearedPark?.turbineTechnologists).toEqual([]);
 
     testDb.close();
     await testDb.delete();

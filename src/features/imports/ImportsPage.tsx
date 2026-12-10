@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   ListChecks,
   Network,
+  Pencil,
   Plus,
   ShieldAlert,
   Sun,
@@ -37,6 +39,7 @@ import {
   downloadInstallationsTemplateExcel,
   downloadNetworkSmartTemplateExcel,
   downloadTurbinesSmartTemplateExcel,
+  parseNumericTurbineToAeCode,
   type DiffChangeEntry,
   type DuplicateResolutionMode,
   type InstallationTemplateKind,
@@ -113,6 +116,11 @@ export const ImportsPage: React.FC = () => {
   const [applyDeletionsInDiff, setApplyDeletionsInDiff] = useState(false);
   const [deleteChallengeCode, setDeleteChallengeCode] = useState('');
   const [typedChallengeCode, setTypedChallengeCode] = useState('');
+
+  const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
+  const [manuallyEditingKeys, setManuallyEditingKeys] = useState<Set<string>>(
+    new Set()
+  );
 
   // Selector de aeros por tecnólogo dentro del análisis de Plantilla de Instalaciones Eólicas
   const [multiTechChecklistState, setMultiTechChecklistState] = useState<{
@@ -271,6 +279,8 @@ export const ImportsPage: React.FC = () => {
         setApplyDeletionsInDiff(false);
         setDeleteChallengeCode(generateChallengeCode(5));
         setTypedChallengeCode('');
+        setRenameDrafts({});
+        setManuallyEditingKeys(new Set());
         setDiffModalPlan(plan);
         return;
       }
@@ -299,6 +309,8 @@ export const ImportsPage: React.FC = () => {
         setApplyDeletionsInDiff(false);
         setDeleteChallengeCode(generateChallengeCode(5));
         setTypedChallengeCode('');
+        setRenameDrafts({});
+        setManuallyEditingKeys(new Set());
         setDiffModalPlan(plan);
         return;
       }
@@ -327,13 +339,11 @@ export const ImportsPage: React.FC = () => {
     }
   };
 
-  // Corregir en vivo el nombre de una instalación o número de aerogenerador duplicado dentro de la ventana de análisis
-  const handleInlineRenameDuplicateEntry = (
-    entryKey: string,
-    nextIdentifierRaw: string
-  ) => {
+  const handleApplyRenameDraft = (entryKey: string) => {
     if (!diffModalPlan) return;
-    const trimmed = nextIdentifierRaw.trim();
+    const targetEntry = diffModalPlan.entries.find((e) => e.key === entryKey);
+    if (!targetEntry) return;
+    const rawDraft = (renameDrafts[entryKey] ?? targetEntry.title).trim();
 
     setDiffModalPlan((prev) => {
       if (!prev) return null;
@@ -341,10 +351,11 @@ export const ImportsPage: React.FC = () => {
         if (entry.key !== entryKey) return entry;
 
         if (prev.domain === 'installations') {
-          const normNext = normalizeForSearch(trimmed);
-          const collidesDb =
-            Boolean(normNext) &&
-            installations.some((i) => normalizeForSearch(i.name) === normNext);
+          const normNext = normalizeForSearch(rawDraft);
+          const matchedDb = normNext
+            ? installations.find((i) => normalizeForSearch(i.name) === normNext)
+            : undefined;
+          const collidesDb = Boolean(matchedDb);
           const collidesOtherRow =
             Boolean(normNext) &&
             prev.entries.some(
@@ -358,7 +369,7 @@ export const ImportsPage: React.FC = () => {
           const baseErrors = entry.validationErrors.filter(
             (e) => !e.includes('Nombre*')
           );
-          if (trimmed.length < 2) {
+          if (rawDraft.length < 2) {
             baseErrors.push(
               'Falta el campo obligatorio «Nombre*» (mínimo 2 caracteres).'
             );
@@ -367,12 +378,9 @@ export const ImportsPage: React.FC = () => {
           const stillDup = collidesDb || collidesOtherRow;
           return {
             ...entry,
-            title: trimmed,
+            title: rawDraft,
             action: 'add' as const,
-            targetEntityId: collidesDb
-              ? installations.find((i) => normalizeForSearch(i.name) === normNext)
-                  ?.id
-              : undefined,
+            targetEntityId: matchedDb?.id,
             duplicateKind: collidesOtherRow
               ? ('duplicate_in_excel' as const)
               : collidesDb
@@ -382,18 +390,20 @@ export const ImportsPage: React.FC = () => {
               ? ('block_until_resolved' as const)
               : undefined,
             detail: stillDup
-              ? `«${trimmed}» sigue coincidiendo con un registro existente.`
-              : `Nombre corregido a «${trimmed}» (se creará como nueva instalación sin duplicar).`,
+              ? `«${rawDraft}» sigue coincidiendo con una instalación existente.`
+              : `Nombre aplicado: «${rawDraft}» (se creará como nueva instalación válida).`,
             validationErrors: baseErrors,
             payload: {
               ...entry.payload,
-              name: trimmed,
+              name: rawDraft,
             },
           };
         }
 
         if (prev.domain === 'turbines') {
-          const uKey = normalizeTurbineUniqueKey(trimmed);
+          const parsedAe = parseNumericTurbineToAeCode(rawDraft, 99);
+          const finalCode = parsedAe.canonicalCode || rawDraft;
+          const uKey = normalizeTurbineUniqueKey(finalCode);
           const parkTbs = prev.targetInstallationId
             ? allTurbines.filter(
                 (t) => t.installationId === prev.targetInstallationId
@@ -414,12 +424,14 @@ export const ImportsPage: React.FC = () => {
           const baseErrors = entry.validationErrors.filter(
             (e) => !e.includes('Nº Máquina*')
           );
-          if (!trimmed) baseErrors.push('Falta «Nº Máquina*».');
+          if (parsedAe.error) {
+            baseErrors.push(parsedAe.error);
+          }
 
           const stillDup = Boolean(matchedDb) || collidesOtherRow;
           return {
             ...entry,
-            title: trimmed,
+            title: finalCode,
             action: 'add' as const,
             targetEntityId: matchedDb?.id,
             duplicateKind: collidesOtherRow
@@ -431,12 +443,13 @@ export const ImportsPage: React.FC = () => {
               ? ('block_until_resolved' as const)
               : undefined,
             detail: stillDup
-              ? `«${trimmed}» sigue estando ocupado en el parque o en el Excel.`
-              : `Código corregido a «${trimmed}» (se creará como nuevo aerogenerador único).`,
+              ? `«${finalCode}» sigue estando ocupado en el parque o repetido en el Excel.`
+              : `Código aplicado: «${finalCode}» (a partir de «${rawDraft}»). Puedes volver a pulsar «Editar nombre» si deseas cambiarlo.`,
             validationErrors: baseErrors,
             payload: {
               ...entry.payload,
-              turbineNumber: trimmed,
+              rawExcelNumber: rawDraft,
+              turbineNumber: finalCode,
             },
           };
         }
@@ -445,6 +458,24 @@ export const ImportsPage: React.FC = () => {
       });
 
       return { ...prev, entries: updatedEntries };
+    });
+
+    setManuallyEditingKeys((prevSet) => {
+      const next = new Set(prevSet);
+      next.delete(entryKey);
+      return next;
+    });
+  };
+
+  const openManualEditForEntry = (entry: DiffChangeEntry) => {
+    setRenameDrafts((prev) => ({
+      ...prev,
+      [entry.key]: prev[entry.key] ?? entry.title,
+    }));
+    setManuallyEditingKeys((prev) => {
+      const next = new Set(prev);
+      next.add(entry.key);
+      return next;
     });
   };
 
@@ -1131,6 +1162,35 @@ export const ImportsPage: React.FC = () => {
                 </div>
               </div>
 
+              {diffModalPlan.domain === 'turbines' && (
+                <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs text-sky-950 dark:text-sky-100">
+                  <span className="font-bold">
+                    Conversión automática «AE + número»:
+                  </span>{' '}
+                  Vas a añadir{' '}
+                  <strong>{planSummaryStats.addCount} aerogenerador(es)</strong>{' '}
+                  nuevos
+                  {planSummaryStats.modCount > 0
+                    ? ` (y actualizar ${planSummaryStats.modCount})`
+                    : ''}
+                  . Ejemplo de cómo se verá el nombre en el sistema:{' '}
+                  <code className="rounded bg-sky-950/15 px-2 py-0.5 font-mono font-bold dark:bg-sky-400/15">
+                    {(() => {
+                      const samples = diffModalPlan.entries
+                        .filter((e) => e.duplicateResolution !== 'skip_row')
+                        .slice(0, 3)
+                        .map(
+                          (e) =>
+                            `${String(e.payload.rawExcelNumber ?? '1')} → ${e.title}`
+                        );
+                      return samples.length > 0
+                        ? samples.join('  |  ')
+                        : '1 → AE01  |  2 → AE02  |  10 → AE10';
+                    })()}
+                  </code>
+                </div>
+              )}
+
               {/* Atajo rápido cuando se carga una plantilla rellena con registros ya existentes en la app */}
               {planSummaryStats.dbDuplicatesCount > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 p-3">
@@ -1266,45 +1326,96 @@ export const ImportsPage: React.FC = () => {
                           </p>
                         </div>
 
-                        {/* Controles para subsanar o rechazar duplicados en Instalaciones y Aerogeneradores */}
-                        {(it.duplicateKind || isBlockedDup) && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {(diffModalPlan.domain === 'installations' ||
-                              diffModalPlan.domain === 'turbines') && (
-                              <input
-                                type="text"
-                                value={it.title}
-                                onChange={(e) =>
-                                  handleInlineRenameDuplicateEntry(
-                                    it.key,
-                                    e.target.value
-                                  )
-                                }
-                                title="Edita aquí el nombre o código para deshacer el duplicado"
-                                placeholder="Corregir nombre/código…"
-                                className="w-40 rounded-lg border border-amber-500 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-900 dark:bg-slate-950 dark:text-white"
-                              />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(diffModalPlan.domain === 'installations' ||
+                            diffModalPlan.domain === 'turbines') &&
+                            !isSkipped && (
+                              <>
+                                {isBlockedDup ||
+                                manuallyEditingKeys.has(it.key) ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      value={renameDrafts[it.key] ?? it.title}
+                                      onChange={(e) =>
+                                        setRenameDrafts((prev) => ({
+                                          ...prev,
+                                          [it.key]: e.target.value,
+                                        }))
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          handleApplyRenameDraft(it.key);
+                                        }
+                                      }}
+                                      placeholder={
+                                        diffModalPlan.domain === 'turbines'
+                                          ? 'Ej. 12 ó AE12…'
+                                          : 'Nuevo nombre…'
+                                      }
+                                      className="w-36 rounded-lg border border-amber-500 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-900 dark:bg-slate-950 dark:text-white"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyRenameDraft(it.key)
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-slate-950 hover:bg-emerald-400"
+                                    >
+                                      <Check className="h-3 w-3" />
+                                      <span>Aplicar</span>
+                                    </button>
+                                    {!isBlockedDup && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setManuallyEditingKeys((prev) => {
+                                            const next = new Set(prev);
+                                            next.delete(it.key);
+                                            return next;
+                                          })
+                                        }
+                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                      >
+                                        Cancelar
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => openManualEditForEntry(it)}
+                                    title="Volver a editar el nombre o número de esta fila"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  >
+                                    <Pencil className="h-2.5 w-2.5" />
+                                    <span>Editar nombre</span>
+                                  </button>
+                                )}
+                              </>
                             )}
 
-                            {it.duplicateKind === 'existing_in_db' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleSetDuplicateResolution(
-                                    it.key,
-                                    'update_existing'
-                                  )
-                                }
-                                className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
-                                  isApprovedUpdate
-                                    ? 'bg-sky-600 text-white'
-                                    : 'border border-sky-500/50 bg-sky-500/10 text-sky-800 dark:text-sky-300'
-                                }`}
-                              >
-                                Actualizar existente
-                              </button>
-                            )}
+                          {it.duplicateKind === 'existing_in_db' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetDuplicateResolution(
+                                  it.key,
+                                  'update_existing'
+                                )
+                              }
+                              className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                                isApprovedUpdate
+                                  ? 'bg-sky-600 text-white'
+                                  : 'border border-sky-500/50 bg-sky-500/10 text-sky-800 dark:text-sky-300'
+                              }`}
+                            >
+                              Actualizar existente
+                            </button>
+                          )}
 
+                          {(it.duplicateKind || isBlockedDup || isSkipped) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1319,8 +1430,8 @@ export const ImportsPage: React.FC = () => {
                             >
                               {isSkipped ? 'Reactivar fila' : 'Omitir fila'}
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
 
                       {/* Errores de validación de campos del Excel */}

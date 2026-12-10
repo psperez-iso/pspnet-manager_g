@@ -82,6 +82,7 @@ export type UpdateDevicePatch = Partial<
     | 'clusterParentId'
     | 'natFirewallDeviceId'
     | 'iconOverride'
+    | 'realisticIconOverride'
     | 'textColorOverride'
     | 'isHidden'
     | 'isVirtual'
@@ -465,6 +466,7 @@ export class DeviceRepository {
           model: validated.model,
           serialNumber: validated.serialNumber,
           iconOverride: validated.iconOverride,
+          realisticIconOverride: validated.realisticIconOverride,
           textColorOverride: validated.textColorOverride,
           isHidden: validated.isHidden,
           isVirtual: validated.isVirtual,
@@ -647,6 +649,10 @@ export class DeviceRepository {
             'iconOverride' in patch
               ? patch.iconOverride?.trim() || undefined
               : existing.iconOverride,
+          realisticIconOverride:
+            'realisticIconOverride' in patch
+              ? patch.realisticIconOverride?.trim() || undefined
+              : existing.realisticIconOverride,
           textColorOverride:
             'textColorOverride' in patch
               ? sanitizeText(patch.textColorOverride) || undefined
@@ -1347,6 +1353,27 @@ export class DeviceRepository {
     );
 
     return releasedCount;
+  }
+  /**
+   * Al eliminar un tipo de dispositivo personalizado desde Administración,
+   * reasigna a «other» cualquier dispositivo que lo tuviese para mantener 100 % sincronizado el inventario.
+   */
+  async reassignCustomRoleToOther(deletedRoleKey: string): Promise<number> {
+    this.database.assertWritable();
+    const affected = await this.database.devices
+      .where('role')
+      .equals(deletedRoleKey)
+      .toArray();
+    if (affected.length === 0) return 0;
+    const now = nowIso();
+    await this.database.devices.bulkPut(
+      affected.map((d) => ({
+        ...d,
+        role: 'other',
+        updatedAt: now,
+      }))
+    );
+    return affected.length;
   }
 }
 

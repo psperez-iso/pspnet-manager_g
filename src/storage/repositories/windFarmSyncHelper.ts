@@ -1,6 +1,14 @@
 import type { Installation, WindTurbine } from '../../domain/models/entities';
-import type { PSPnetDatabase } from '../db';
+import { db, type PSPnetDatabase } from '../db';
 import { generateId, nowIso } from '../../utils/id';
+
+export interface WindFarmSyncDiscrepancy {
+  installationId: string;
+  installationName: string;
+  reasons: string[];
+  installationSummary: string;
+  turbinesTableSummary: string;
+}
 
 export function formatCanonicalTurbineCode(
   index1Based: number,
@@ -10,10 +18,6 @@ export function formatCanonicalTurbineCode(
   return `AE${String(index1Based).padStart(pad, '0')}`;
 }
 
-/**
- * Extrae el índice numérico si el código es tipo `AE01`, `AE1`, `WTG-05` o `5`,
- * o devuelve la cadena limpia en mayúsculas para comparar unicidad sin ambigüedad.
- */
 export function extractTurbineOrdinal(raw: string): number | null {
   const clean = raw.trim().toUpperCase();
   const m = /^(?:AE|WTG|AERO)?[-_\s]*0*(\d+)$/.exec(clean);
@@ -28,11 +32,6 @@ export function normalizeTurbineUniqueKey(raw: string): string {
   return `RAW#${raw.trim().toUpperCase()}`;
 }
 
-/**
- * Calcula el primer número de aerogenerador libre (sin duplicar):
- * Por ejemplo, si existen AE01..AE04 y AE06..AE10 (faltando el 5), devuelve `AE05`;
- * cuando estén del 1 al 10 completos, devolverá `AE11`.
- */
 export function computeFirstFreeTurbineCode(
   existingCodes: string[],
   totalCountHint = 25
@@ -60,9 +59,6 @@ export function computeFirstFreeTurbineCode(
   return `${detectedPrefix}${String(candidate).padStart(pad, '0')}`;
 }
 
-/**
- * Parsea tanto listas separadas por comas (`AE01, AE06, AE11`) como rangos (`AE01-AE05`).
- */
 export function parseTurbineSelectionList(raw?: string): string[] {
   if (!raw) return [];
   const tokens = raw
@@ -98,10 +94,10 @@ export function buildTurbineMatchKeySet(rawList?: string): Set<string> {
 
 /**
  * Sincroniza desde la ficha del Parque Eólico (`Installation`) hacia la tabla `windTurbines`:
- * - Crea los aerogeneradores que falten hasta alcanzar `turbineCount`.
- * - Aplica la asignación de tecnólogo por aerogenerador (`turbineTechAssignments` cuando hay varios tecnólogos),
- *   el modo de Avifauna (`auto` / `manual` / `none`), su tecnólogo independiente (`avifaunaTechnologist`),
- *   Quirópteros (`hasChiroptera`) y su tecnólogo independiente (`chiropteraTechnologist`).
+ * - Si `turbineCount` sube, crea automáticamente los aerogeneradores faltantes.
+ * - Si `turbineCount` baja (p. ej. de 16 a 12 o a 0), elimina los aerogeneradores sobrantes del final.
+ * - Si quedan 0 aeros, limpia tecnólogos y fauna en la ficha del parque.
+ * - Aplica tecnólogos, reparto por tecnólogo, Avifauna (Auto/Manual + tecnólogo) y Quirópteros (+ tecnólogo).
  */
 export async function syncInstallationToWindTurbines(
   database: PSPnetDatabase,
@@ -109,7 +105,7 @@ export async function syncInstallationToWindTurbines(
 ): Promise<void> {
   if (installation.type !== 'wind') return;
 
-  const existing = await database.windTurbines
+  let existing = await database.windTurbines
     .where('installationId')
     .equals(installation.id)
     .toArray();
@@ -120,15 +116,53 @@ export async function syncInstallationToWindTurbines(
 
   const desiredCount = installation.turbineCount ?? existing.length;
   const now = nowIso();
+
+  // 1) Si en la ficha de instalación se redujo el número de aerogeneradores, eliminar los sobrantes finales
+  if (
+    installation.turbineCount !== undefined &&
+    desiredCount < existing.length
+  ) {
+    const kept = existing.slice(0, Math.max(0, desiredCount));
+    const removed = existing.slice(Math.max(0, desiredCount));
+    if (removed.length > 0) {
+      await database.windTurbines.bulkDelete(removed.map((r) => r.id));
+    }
+    existing = kept;
+  }
+
+  // Si el parque quedó con 0 aeros, asegurarse de quitar cualquier tecnólogo marcado en la ficha
+  if (
+    desiredCount === 0 &&
+    ((installation.turbineTechnologists?.length ?? 0) > 0 ||
+      installation.turbineTechAssignments !== undefined)
+  ) {
+    await database.installations.put({
+      ...installation,
+      turbineCount: 0,
+      turbineTechnologists: [],
+      turbineTechAssignments: undefined,
+      avifaunaConfig: {
+        enabled: false,
+        autoTurbinesList: '',
+        manualTurbinesList: '',
+      },
+      chiropteraConfig: {
+        enabled: false,
+        autoTurbinesList: '',
+      },
+      updatedAt: now,
+    });
+    return;
+  }
+
   const seenKeys = new Set(
     existing.map((t) => normalizeTurbineUniqueKey(t.turbineNumber))
   );
 
-  const singleDefaultTech =
-    (installation.turbineTechnologists?.length ?? 0) === 1
-      ? installation.turbineTechnologists![0]
-      : installation.turbineTechnologists?.[0] ?? '';
+  const allowedTechs = installation.turbineTechnologists ?? [];
+  const singleDefaultTech = allowedTechs[0] ?? '';
 
+  // 2) Si `desiredCount` es mayor, generar los aerogeneradores faltantes
   if (desiredCount > existing.length) {
     const toInsert: WindTurbine[] = [];
     let seq = 1;
@@ -161,16 +195,13 @@ export async function syncInstallationToWindTurbines(
     }
   }
 
-  // Mapa de tecnólogo por aero si el parque tiene varios tecnólogos asignados
+  // 3) Sincronizar tecnólogo por aero, Avifauna y Quirópteros
   const techKeyMap = new Map<string, string>();
   if (installation.turbineTechAssignments) {
     for (const [techName, rawCodes] of Object.entries(
       installation.turbineTechAssignments
     )) {
-      if (
-        installation.turbineTechnologists &&
-        !installation.turbineTechnologists.includes(techName)
-      ) {
+      if (allowedTechs.length > 0 && !allowedTechs.includes(techName)) {
         continue;
       }
       for (const k of buildTurbineMatchKeySet(rawCodes)) {
@@ -204,11 +235,18 @@ export async function syncInstallationToWindTurbines(
     }
 
     const assignedTech = techKeyMap.get(tKey);
-    const nextTech =
-      assignedTech ??
-      ((installation.turbineTechnologists?.length ?? 0) === 1
-        ? installation.turbineTechnologists![0]
-        : tb.technologist || singleDefaultTech);
+    let nextTech = '';
+    if (allowedTechs.length === 0) {
+      nextTech = '';
+    } else if (assignedTech) {
+      nextTech = assignedTech;
+    } else if (allowedTechs.length === 1) {
+      nextTech = allowedTechs[0];
+    } else if (tb.technologist && allowedTechs.includes(tb.technologist)) {
+      nextTech = tb.technologist;
+    } else {
+      nextTech = allowedTechs[0];
+    }
 
     const nextAviTech =
       nextAvi === 'auto'
@@ -245,7 +283,8 @@ export async function syncInstallationToWindTurbines(
 
 /**
  * Sincroniza en sentido inverso desde `windTurbines` hacia `Installation`:
- * Actualiza `turbineCount`, `turbineTechnologists`, `turbineTechAssignments`, `avifaunaConfig` y `chiropteraConfig`.
+ * - Si se han borrado todos los aerogeneradores (`total === 0`), limpia automáticamente `turbineTechnologists: []`
+ *   y `turbineTechAssignments: undefined` porque el parque ya no tiene aeros.
  */
 export async function syncWindTurbinesToInstallation(
   database: PSPnetDatabase,
@@ -278,13 +317,16 @@ export async function syncWindTurbinesToInstallation(
     }
   }
 
+  // Si total === 0 (se borraron todos los aeros), quitar obligatoriamente cualquier tecnólogo marcado en la instalación
   const nextTechList =
-    techBuckets.size > 0
-      ? Array.from(techBuckets.keys())
-      : inst.turbineTechnologists ?? [];
+    total === 0
+      ? []
+      : techBuckets.size > 0
+        ? Array.from(techBuckets.keys())
+        : inst.turbineTechnologists ?? [];
 
   const nextTechAssignments: Record<string, string> = {};
-  if (techBuckets.size > 1) {
+  if (total > 0 && techBuckets.size > 1) {
     for (const [tech, codes] of techBuckets.entries()) {
       nextTechAssignments[tech] = codes.join(', ');
     }
@@ -299,17 +341,17 @@ export async function syncWindTurbinesToInstallation(
       ?.chiropteraTechnologist ?? inst.chiropteraConfig?.technologist;
 
   const nextAvifauna =
-    autoTurbines.length > 0 || manualTurbines.length > 0
+    total > 0 && (autoTurbines.length > 0 || manualTurbines.length > 0)
       ? {
           enabled: true,
-          allTurbinesAuto: total > 0 && autoTurbines.length === total,
-          allTurbinesManual: total > 0 && manualTurbines.length === total,
+          allTurbinesAuto: autoTurbines.length === total,
+          allTurbinesManual: manualTurbines.length === total,
           autoTurbinesList:
-            total > 0 && autoTurbines.length === total
+            autoTurbines.length === total
               ? ''
               : autoTurbines.map((t) => t.turbineNumber).join(', '),
           manualTurbinesList:
-            total > 0 && manualTurbines.length === total
+            manualTurbines.length === total
               ? ''
               : manualTurbines.map((t) => t.turbineNumber).join(', '),
           autoTechnologist: detectedAviTech,
@@ -317,12 +359,12 @@ export async function syncWindTurbinesToInstallation(
       : { enabled: false, autoTurbinesList: '', manualTurbinesList: '' };
 
   const nextChiroptera =
-    chiroTurbines.length > 0
+    total > 0 && chiroTurbines.length > 0
       ? {
           enabled: true,
-          allTurbinesAuto: total > 0 && chiroTurbines.length === total,
+          allTurbinesAuto: chiroTurbines.length === total,
           autoTurbinesList:
-            total > 0 && chiroTurbines.length === total
+            chiroTurbines.length === total
               ? ''
               : chiroTurbines.map((t) => t.turbineNumber).join(', '),
           technologist: detectedChiroTech,
@@ -341,4 +383,175 @@ export async function syncWindTurbinesToInstallation(
     chiropteraConfig: nextChiroptera,
     updatedAt: nowIso(),
   });
+}
+
+/**
+ * Concilia automáticamente al abrir la app los datos existentes que no tengan conflicto ambiguo,
+ * y devuelve la lista de discrepancias reales (si las hubiera) para que el usuario elija en ventana emergente qué lado prevalece.
+ */
+export async function auditAndReconcileWindFarmsOnStartup(
+  database: PSPnetDatabase = db
+): Promise<WindFarmSyncDiscrepancy[]> {
+  if (database.isReadOnly()) return [];
+
+  const [allInsts, allTurbines] = await Promise.all([
+    database.installations.toArray(),
+    database.windTurbines.toArray(),
+  ]);
+
+  const windParks = allInsts.filter((i) => i.type === 'wind');
+  const tbsByPark = new Map<string, WindTurbine[]>();
+  for (const tb of allTurbines) {
+    const list = tbsByPark.get(tb.installationId) ?? [];
+    list.push(tb);
+    tbsByPark.set(tb.installationId, list);
+  }
+
+  for (const park of windParks) {
+    const tbs = tbsByPark.get(park.id) ?? [];
+    const instCount = park.turbineCount ?? 0;
+
+    // Caso 1: La ficha tiene N > 0 aeros pero la tabla windTurbines aún está vacía -> generar máquinas desde la ficha
+    if (instCount > 0 && tbs.length === 0) {
+      await syncInstallationToWindTurbines(database, park);
+      continue;
+    }
+
+    // Caso 2: La ficha tiene 0 o undefined pero la tabla windTurbines tiene máquinas reales -> hidratar ficha desde windTurbines
+    if ((park.turbineCount === undefined || instCount === 0) && tbs.length > 0) {
+      await syncWindTurbinesToInstallation(database, park.id);
+      continue;
+    }
+
+    // Caso 3: 0 aeros en ambos lados pero quedaron tecnólogos residuales en la ficha -> limpiar tecnólogos
+    if (
+      instCount === 0 &&
+      tbs.length === 0 &&
+      ((park.turbineTechnologists?.length ?? 0) > 0 ||
+        park.avifaunaConfig?.enabled ||
+        park.chiropteraConfig?.enabled)
+    ) {
+      await syncWindTurbinesToInstallation(database, park.id);
+    }
+  }
+
+  return detectWindFarmSyncDiscrepancies(database);
+}
+
+/**
+ * Comprueba si existe alguna discrepancia entre las fichas de Instalaciones Eólicas y la tabla `windTurbines`.
+ */
+export async function detectWindFarmSyncDiscrepancies(
+  database: PSPnetDatabase = db
+): Promise<WindFarmSyncDiscrepancy[]> {
+  const [allInsts, allTurbines] = await Promise.all([
+    database.installations.toArray(),
+    database.windTurbines.toArray(),
+  ]);
+
+  const windParks = allInsts.filter((i) => i.type === 'wind');
+  const tbsByPark = new Map<string, WindTurbine[]>();
+  for (const tb of allTurbines) {
+    const list = tbsByPark.get(tb.installationId) ?? [];
+    list.push(tb);
+    tbsByPark.set(tb.installationId, list);
+  }
+
+  const discrepancies: WindFarmSyncDiscrepancy[] = [];
+
+  for (const park of windParks) {
+    const tbs = (tbsByPark.get(park.id) ?? []).sort((a, b) =>
+      a.turbineNumber.localeCompare(b.turbineNumber, 'es', { numeric: true })
+    );
+    const reasons: string[] = [];
+
+    const instCount = park.turbineCount ?? 0;
+    if (instCount !== tbs.length) {
+      reasons.push(
+        `Nº de aerogeneradores difiere: Ficha indica ${instCount} aero(s) y tabla Aerogeneradores contiene ${tbs.length}.`
+      );
+    }
+
+    if (tbs.length === 0 && (park.turbineTechnologists?.length ?? 0) > 0) {
+      reasons.push(
+        `El parque tiene 0 aerogeneradores pero conserva tecnólogos marcados (${park.turbineTechnologists!.join(', ')}).`
+      );
+    }
+
+    if (tbs.length > 0) {
+      const tbTechs = Array.from(
+        new Set(tbs.map((t) => t.technologist.trim()).filter(Boolean))
+      ).sort();
+      const instTechs = Array.from(
+        new Set((park.turbineTechnologists ?? []).map((t) => t.trim()).filter(Boolean))
+      ).sort();
+
+      if (
+        tbTechs.length > 0 &&
+        tbTechs.join('|') !== instTechs.join('|')
+      ) {
+        reasons.push(
+          `Tecnólogos desincronizados: Ficha [${instTechs.join(', ') || 'Ninguno'}] vs Aerogeneradores [${tbTechs.join(', ')}].`
+        );
+      }
+
+      const tbAutoCount = tbs.filter((t) => t.avifaunaMode === 'auto').length;
+      const tbManCount = tbs.filter((t) => t.avifaunaMode === 'manual').length;
+      const tbChiroCount = tbs.filter((t) => Boolean(t.hasChiroptera)).length;
+
+      const instAviEnabled = Boolean(park.avifaunaConfig?.enabled);
+      if ((tbAutoCount + tbManCount > 0) !== instAviEnabled) {
+        reasons.push(
+          `Estado de Avifauna difiere: Ficha (${instAviEnabled ? 'Activa' : 'Inactiva'}) vs Aerogeneradores (${tbAutoCount} auto, ${tbManCount} manual).`
+        );
+      }
+
+      const instChiroEnabled = Boolean(park.chiropteraConfig?.enabled);
+      if ((tbChiroCount > 0) !== instChiroEnabled) {
+        reasons.push(
+          `Estado de Quirópteros difiere: Ficha (${instChiroEnabled ? 'Activo' : 'Inactivo'}) vs Aerogeneradores (${tbChiroCount} aeros).`
+        );
+      }
+    }
+
+    if (reasons.length > 0) {
+      const tbTechSummary = Array.from(
+        new Set(tbs.map((t) => t.technologist.trim()).filter(Boolean))
+      ).join(', ');
+      discrepancies.push({
+        installationId: park.id,
+        installationName: park.name,
+        reasons,
+        installationSummary: `${instCount} aeros · Tecnólogos: ${(park.turbineTechnologists ?? []).join(', ') || '—'} · Avifauna: ${park.avifaunaConfig?.enabled ? 'Sí' : 'No'} · Quirópteros: ${park.chiropteraConfig?.enabled ? 'Sí' : 'No'}`,
+        turbinesTableSummary: `${tbs.length} aeros reales · Tecnólogos: ${tbTechSummary || '—'} · Avifauna: ${tbs.filter((t) => t.avifaunaMode && t.avifaunaMode !== 'none').length} aeros · Quirópteros: ${tbs.filter((t) => t.hasChiroptera).length} aeros`,
+      });
+    }
+  }
+
+  return discrepancies;
+}
+
+/**
+ * Resuelve una discrepancia aplicando como fuente de verdad la Ficha de Instalación o la Tabla de Aerogeneradores.
+ */
+export async function resolveWindFarmDiscrepancy(
+  installationId: string,
+  sourceOfTruth: 'installation' | 'turbines',
+  database: PSPnetDatabase = db
+): Promise<void> {
+  database.assertWritable();
+  await database.transaction(
+    'rw',
+    [database.installations, database.windTurbines],
+    async () => {
+      if (sourceOfTruth === 'installation') {
+        const inst = await database.installations.get(installationId);
+        if (inst) {
+          await syncInstallationToWindTurbines(database, inst);
+        }
+      } else {
+        await syncWindTurbinesToInstallation(database, installationId);
+      }
+    }
+  );
 }

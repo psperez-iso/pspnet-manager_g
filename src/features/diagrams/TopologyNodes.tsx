@@ -54,6 +54,7 @@ export interface EmbeddedChildDeviceItem {
   name: string;
   role: DeviceRole | string;
   iconOverride?: string;
+  realisticIconOverride?: string;
   textColor?: string;
   hasLeftCable?: boolean;
   hasRightCable?: boolean;
@@ -79,6 +80,7 @@ export interface DeviceNodeData extends Record<string, unknown> {
   role: DeviceRole | string;
   vendor: string;
   iconOverride?: string;
+  realisticIconOverride?: string;
   textColor?: string;
   roleDefaultIcons?: RoleIconMapping;
   realisticRoleIcons?: RoleIconMapping;
@@ -378,7 +380,8 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
       d.isClusterBox ? 'device_cluster' : d.role,
       d.realisticRoleIcons,
       d.realisticCatalogCustomImages,
-      d.customRealisticIcons
+      d.customRealisticIcons,
+      d.realisticIconOverride
     );
     const simpleIps = d.showDeviceIps ? d.ipLines : [];
     const linkedHostedChildren = d.embeddedChildren.filter(
@@ -456,7 +459,8 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             ch.role,
             d.realisticRoleIcons,
             d.realisticCatalogCustomImages,
-            d.customRealisticIcons
+            d.customRealisticIcons,
+            ch.realisticIconOverride
           );
           const chIps = d.showDeviceIps ? ch.ipLines : [];
           return (
@@ -1355,3 +1359,58 @@ export const VlanBusNode: React.FC<NodeProps> = memo(({ data, selected }) => {
 });
 
 VlanBusNode.displayName = 'VlanBusNode';
+
+export interface FreeRealisticNodeData extends Record<string, unknown> {
+  freeNodeId: string;
+  label: string;
+  showLabel: boolean;
+  resolvedIconSpec: string;
+  editMode: boolean;
+  onDeleteFreeNode?: (freeNodeId: string) => void;
+}
+
+export const FreeRealisticNode: React.FC<NodeProps> = memo(
+  ({ data, selected }) => {
+    const f = data as FreeRealisticNodeData;
+
+    return (
+      <div
+        className={`group relative flex flex-col items-center justify-center px-2 py-1 transition ${
+          selected && f.editMode
+            ? 'rounded-xl ring-2 ring-sky-500/80'
+            : ''
+        }`}
+      >
+        {renderSimpleFourHandles(f.editMode)}
+
+        <RealisticDeviceIllustration
+          spec={f.resolvedIconSpec}
+          className="h-16 w-22"
+        />
+
+        {f.showLabel && f.label && (
+          <span className="mt-1 max-w-[150px] truncate text-center text-[11px] font-bold text-slate-900 drop-shadow-sm dark:text-white">
+            {f.label}
+          </span>
+        )}
+
+        {f.editMode && selected && f.onDeleteFreeNode && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              f.onDeleteFreeNode?.(f.freeNodeId);
+            }}
+            title="Quitar icono libre del esquema"
+            className="nodrag absolute -top-2 -right-2 rounded-full bg-red-600 p-1 text-white shadow"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    );
+  }
+);
+
+FreeRealisticNode.displayName = 'FreeRealisticNode';
+

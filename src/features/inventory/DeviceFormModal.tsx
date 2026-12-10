@@ -12,12 +12,14 @@ import {
 import {
   CONNECTION_STATES,
   CONNECTION_STATE_LABELS,
+  REALISTIC_ICON_KEYS,
   SELECTABLE_DEVICE_ROLES,
   mapPortTypeToInterfaceKind,
   mapPortTypeToMedium,
   type CablePortType,
   type ConnectionValidationState,
   type DeviceRole,
+  type RealisticIconKey,
 } from '../../domain/models/catalogs';
 import type { Device, Installation } from '../../domain/models/entities';
 import { groupRepository } from '../../storage/repositories/groupRepository';
@@ -34,8 +36,14 @@ import {
 import {
   DeviceIconBadge,
   getRoleDisplayLabel,
+  readAndResizeIconImageFile,
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
+import {
+  getRealisticCatalogDisplayLabel,
+  RealisticDeviceIllustration,
+  resolveRealisticIconSpec,
+} from '../../components/ui/RealisticNetworkIcons';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
 import {
   buildCanonicalPortName,
@@ -107,6 +115,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   const [parentDeviceId, setParentDeviceId] = useState('');
   const [natFirewallDeviceId, setNatFirewallDeviceId] = useState('');
   const [iconOverride, setIconOverride] = useState<string>('');
+  const [realisticIconOverride, setRealisticIconOverride] = useState<string>('');
+  const [realisticPickerOpen, setRealisticPickerOpen] = useState(false);
   const [textColorOverride, setTextColorOverride] = useState<string>('');
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [isVirtual, setIsVirtual] = useState(false);
@@ -152,6 +162,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       setParentDeviceId(editingDevice.parentDeviceId ?? '');
       setNatFirewallDeviceId(editingDevice.natFirewallDeviceId ?? '');
       setIconOverride(editingDevice.iconOverride ?? '');
+      setRealisticIconOverride(editingDevice.realisticIconOverride ?? '');
       setTextColorOverride(editingDevice.textColorOverride ?? '');
       setIsVirtual(editingDevice.isVirtual);
       setIsHidden(editingDevice.isHidden);
@@ -175,6 +186,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       setParentDeviceId('');
       setNatFirewallDeviceId('');
       setIconOverride('');
+      setRealisticIconOverride('');
       setTextColorOverride('');
       setIsVirtual(false);
       setIsHidden(false);
@@ -327,6 +339,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           parentDeviceId: parentDeviceId || undefined,
           natFirewallDeviceId: natFirewallDeviceId || undefined,
           iconOverride: iconOverride || undefined,
+          realisticIconOverride: realisticIconOverride || undefined,
           textColorOverride: textColorOverride || undefined,
           isVirtual,
           isHidden,
@@ -348,6 +361,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           parentDeviceId: parentDeviceId || undefined,
           natFirewallDeviceId: natFirewallDeviceId || undefined,
           iconOverride: iconOverride || undefined,
+          realisticIconOverride: realisticIconOverride || undefined,
           textColorOverride: textColorOverride || undefined,
           isVirtual,
           isHidden,
@@ -567,12 +581,35 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="dev-role"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-              >
-                Tipo / Rol técnico *
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label
+                  htmlFor="dev-role"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Tipo / Rol técnico *
+                </label>
+
+                <label
+                  title="Marcado: usa el icono realista predeterminado de Administración en Esquemas Simples. Desmárcalo para elegir un icono 3D exclusivo para este dispositivo."
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+                >
+                  <input
+                    type="checkbox"
+                    disabled={readOnly || submitting}
+                    checked={!realisticIconOverride}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setRealisticIconOverride('');
+                      } else {
+                        setRealisticPickerOpen(true);
+                      }
+                    }}
+                    className="h-3.5 w-3.5 rounded text-sky-600"
+                  />
+                  <span>Icono 3D por defecto</span>
+                </label>
+              </div>
+
               <select
                 id="dev-role"
                 disabled={readOnly || submitting}
@@ -591,6 +628,33 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   </option>
                 ))}
               </select>
+
+              {realisticIconOverride && (
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px]">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <RealisticDeviceIllustration
+                      spec={resolveRealisticIconSpec(
+                        role,
+                        settings?.realisticRoleIcons,
+                        settings?.realisticCatalogCustomImages,
+                        settings?.customRealisticIcons,
+                        realisticIconOverride
+                      )}
+                      className="h-6 w-8 shrink-0"
+                    />
+                    <span className="truncate font-semibold text-sky-900 dark:text-sky-200">
+                      Icono 3D propio (Esquema Simple)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRealisticPickerOpen(true)}
+                    className="shrink-0 font-bold text-sky-700 underline dark:text-sky-300"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>
@@ -772,6 +836,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     type="button"
                     onClick={() => {
                       setIconOverride('');
+      setRealisticIconOverride('');
                       setTextColorOverride('');
                     }}
                     title="Restaurar icono y color por defecto del rol"
@@ -1061,6 +1126,140 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </button>
           </div>
         </form>
+
+      {realisticPickerOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[86vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Elegir Icono Realista 3D para este dispositivo
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Esta elección sólo afecta a este dispositivo en el modo «Esquema Simple». El resto de equipos conservan el icono predeterminado de Administración.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRealisticPickerOpen(false)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
+                const effImg =
+                  settings?.realisticCatalogCustomImages?.[rKey] ?? rKey;
+                const effLbl = getRealisticCatalogDisplayLabel(
+                  rKey,
+                  settings?.realisticCatalogCustomLabels,
+                  settings?.customRealisticIcons
+                );
+                const isSelected = realisticIconOverride === rKey;
+                return (
+                  <button
+                    key={rKey}
+                    type="button"
+                    onClick={() => {
+                      setRealisticIconOverride(rKey);
+                      setRealisticPickerOpen(false);
+                    }}
+                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center text-[11px] transition ${
+                      isSelected
+                        ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
+                        : 'border-slate-200 hover:border-sky-400 dark:border-slate-800'
+                    }`}
+                  >
+                    <RealisticDeviceIllustration
+                      spec={effImg}
+                      className="h-10 w-14"
+                    />
+                    <span className="line-clamp-2 font-semibold text-slate-800 dark:text-slate-200">
+                      {effLbl}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {(settings?.customRealisticIcons ?? []).map((cIcon) => (
+                <button
+                  key={cIcon.key}
+                  type="button"
+                  onClick={() => {
+                    setRealisticIconOverride(cIcon.key);
+                    setRealisticPickerOpen(false);
+                  }}
+                  className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center text-[11px] transition ${
+                    realisticIconOverride === cIcon.key
+                      ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
+                      : 'border-sky-500/35 hover:border-sky-400'
+                  }`}
+                >
+                  <RealisticDeviceIllustration
+                    spec={cIcon.imageDataUrl}
+                    className="h-10 w-14"
+                  />
+                  <span className="line-clamp-2 font-semibold text-slate-800 dark:text-slate-200">
+                    {cIcon.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 font-bold text-white hover:bg-sky-500">
+                <Plus className="h-3.5 w-3.5" />
+                <span>Subir imagen 3D propia para este equipo…</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const dataUrl = await readAndResizeIconImageFile(
+                        file,
+                        160
+                      );
+                      setRealisticIconOverride(dataUrl);
+                      setRealisticPickerOpen(false);
+                    } finally {
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRealisticIconOverride('');
+                    setRealisticPickerOpen(false);
+                  }}
+                  className="rounded-xl border border-slate-300 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Usar icono por defecto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRealisticPickerOpen(false)}
+                  className="rounded-xl border border-slate-300 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
         <RoleIconPickerModal
           open={iconPickerOpen}

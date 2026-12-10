@@ -32,6 +32,7 @@ import {
   markPendingReviewIfValidated,
 } from '../../storage/repositories/versioningHelper';
 import {
+  extractTurbineOrdinal,
   formatCanonicalTurbineCode,
   normalizeTurbineUniqueKey,
   syncInstallationToWindTurbines,
@@ -98,6 +99,43 @@ export function normalizeExcelHeaderKey(rawHeader: string): string {
     .replace(/[*.:()/_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function parseNumericTurbineToAeCode(
+  raw: string,
+  totalHint = 99
+): { canonicalCode: string; rawNumber?: number; error?: string } {
+  const clean = sanitizeText(raw);
+  if (!clean) {
+    return {
+      canonicalCode: '',
+      error: 'Falta el campo numérico obligatorio «Nº Máquina*».',
+    };
+  }
+  if (/^\d+$/.test(clean)) {
+    const n = Number(clean);
+    if (!Number.isInteger(n) || n < 1) {
+      return {
+        canonicalCode: clean,
+        error: `«Nº Máquina*» debe ser un número entero mayor o igual a 1 (recibido: ${clean}).`,
+      };
+    }
+    return {
+      canonicalCode: formatCanonicalTurbineCode(n, Math.max(totalHint, n)),
+      rawNumber: n,
+    };
+  }
+  const ord = extractTurbineOrdinal(clean);
+  if (ord !== null) {
+    return {
+      canonicalCode: formatCanonicalTurbineCode(ord, Math.max(totalHint, ord)),
+      rawNumber: ord,
+    };
+  }
+  return {
+    canonicalCode: clean.toUpperCase(),
+    error: `«Nº Máquina*» debe ser numérico (ej. 1 para AE01, 10 para AE10). Valor inválido: «${clean}».`,
+  };
 }
 
 function triggerBlobDownload(buffer: ArrayBuffer, fileName: string): void {
@@ -1296,7 +1334,7 @@ export async function downloadTurbinesSmartTemplateExcel(
     );
     for (const t of turbines) {
       ws.addRow({
-        num: t.turbineNumber,
+        num: extractTurbineOrdinal(t.turbineNumber) ?? t.turbineNumber,
         tech: t.technologist ?? '',
         model: t.model ?? '',
         plc: t.plcType ?? '',
@@ -1322,6 +1360,16 @@ export async function downloadTurbinesSmartTemplateExcel(
 
   const maxR = Math.max(400, ws.rowCount + 80);
   for (let r = 2; r <= maxR; r += 1) {
+    ws.getCell(r, 1).dataValidation = {
+      type: 'whole',
+      operator: 'greaterThanOrEqual',
+      allowBlank: false,
+      formulae: [1],
+      showErrorMessage: true,
+      errorTitle: 'Número entero obligatorio',
+      error:
+        'Escribe únicamente el número entero de la máquina (ej. 1, 2, 10). Al importar, el sistema le asignará AE01, AE02, AE10…',
+    };
     ws.getCell(r, 2).dataValidation = {
       type: 'list',
       allowBlank: true,
@@ -1365,10 +1413,10 @@ export async function downloadTurbinesSmartTemplateExcel(
     fields: [
       {
         field: 'Nº Máquina*',
-        requirement: 'SÍ (Único en parque)',
+        requirement: 'SÍ (Numérico entero >= 1)',
         description:
-          'Identificador único del aerogenerador dentro del parque destino. La aplicación impide números repetidos (AE01 equivale a AE1).',
-        example: 'AE01, AE02, AE03',
+          'Escribe únicamente el número entero del aerogenerador. Al cargar la plantilla, PSPnet Manager le asigna automáticamente el prefijo AE + número formateado (1 → AE01, 2 → AE02, 10 → AE10) e impide duplicados.',
+        example: '1, 2, 10  (crea AE01, AE02, AE10)',
       },
       {
         field: 'Tecnólogo',
@@ -1438,9 +1486,9 @@ export async function downloadTurbinesSmartTemplateExcel(
           'Descarga la plantilla rellena de un parque eólico existente, actualiza versiones de SW, PLC o tecnólogos ambientales en Excel y vuelve a subirla.',
       },
       {
-        stepTitle: 'Bloqueo y corrección de duplicados',
+        stepTitle: 'Numeración automática AE + número y Anti-duplicados',
         detail:
-          'Si subes máquinas con números que ya existen en el parque, el análisis previo las marcará como duplicadas permitiéndote cambiar su número ahí mismo, elegir «Actualizar existente» u omitirlas.',
+          'Introduce sólo números en «Nº Máquina*» (ej. 1, 2, 10); el análisis previo te mostrará el total de aeros a añadir junto con ejemplos del nombre final (AE01, AE02, AE10) y permitirá editar y pulsar «Aplicar» si hubiera algún duplicado.',
       },
     ],
   });
@@ -2016,6 +2064,20 @@ export async function buildTurbinesSmartDiffPlan(params: {
     byUniqueKey.set(normalizeTurbineUniqueKey(tb.turbineNumber), tb);
   }
 
+  let maxOrdHint = existingTurbines.length;
+  for (const r of rows) {
+    const nr = getCellByAliases(r, [
+      'n maquina',
+      'no maquina',
+      'maquina',
+      'numero',
+      'aerogenerador',
+      'aero',
+    ]);
+    const ord = extractTurbineOrdinal(nr);
+    if (ord !== null && ord > maxOrdHint) maxOrdHint = ord;
+  }
+
   const seenExcelKeys = new Set<string>();
   const seenExistingIds = new Set<string>();
   const entries: DiffChangeEntry[] = [];
@@ -2034,7 +2096,9 @@ export async function buildTurbinesSmartDiffPlan(params: {
     const actionCol = getCellByAliases(row, ['accion', 'operacion']).toUpperCase();
     if (!numRaw) return;
 
-    const uKey = normalizeTurbineUniqueKey(numRaw);
+    const parsedCode = parseNumericTurbineToAeCode(numRaw, maxOrdHint);
+    const canonicalCode = parsedCode.canonicalCode || numRaw;
+    const uKey = normalizeTurbineUniqueKey(canonicalCode);
     const matched = byUniqueKey.get(uKey);
     if (matched) seenExistingIds.add(matched.id);
 
@@ -2055,8 +2119,8 @@ export async function buildTurbinesSmartDiffPlan(params: {
     }
 
     const errors: string[] = [];
-    if (!numRaw.trim()) {
-      errors.push('Falta «Nº Máquina*».');
+    if (parsedCode.error) {
+      errors.push(parsedCode.error);
     }
 
     const isDupInExcel = seenExcelKeys.has(uKey);
@@ -2092,7 +2156,8 @@ export async function buildTurbinesSmartDiffPlan(params: {
     );
 
     const payload = {
-      turbineNumber: numRaw,
+      rawExcelNumber: numRaw,
+      turbineNumber: canonicalCode,
       technologist,
       model,
       plcType,
@@ -2110,8 +2175,8 @@ export async function buildTurbinesSmartDiffPlan(params: {
         key: `tbrow::${rowNumber}`,
         rowIndex: rowNumber,
         action: 'add',
-        title: numRaw,
-        detail: `Fila ${rowNumber}: Número de aerogenerador repetido dentro del mismo Excel.`,
+        title: canonicalCode,
+        detail: `Fila ${rowNumber} (valor Excel «${numRaw}» → ${canonicalCode}): Número de aerogenerador repetido dentro del mismo Excel.`,
         duplicateKind: 'duplicate_in_excel',
         duplicateResolution: 'block_until_resolved',
         validationErrors: errors,
@@ -2125,8 +2190,9 @@ export async function buildTurbinesSmartDiffPlan(params: {
         key: `tbrow::${rowNumber}`,
         rowIndex: rowNumber,
         action: 'add',
-        title: numRaw,
+        title: canonicalCode,
         detail: [
+          `Excel «${numRaw}» → ${canonicalCode}`,
           technologist || 'Sin tecnólogo',
           model,
           plcType,

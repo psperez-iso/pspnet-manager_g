@@ -112,6 +112,8 @@ export interface Device {
   model?: string;
   serialNumber?: string;
   iconOverride?: string;
+  /** Icono realista 3D individual para este dispositivo (aplicable exclusivamente en Esquema Simple) */
+  realisticIconOverride?: string;
   textColorOverride?: string;
   isHidden: boolean;
   isVirtual: boolean;
@@ -245,6 +247,27 @@ export interface DiagramLayerFlags {
   showUnconnectedDevices?: boolean;
 }
 
+export interface FreeRealisticNodeVisual {
+  id: string;
+  label: string;
+  showLabel: boolean;
+  iconSpec: string;
+  visibleInModes: Partial<Record<DiagramCabinetViewMode, boolean>>;
+  positionsByMode: Partial<
+    Record<DiagramCabinetViewMode, { x: number; y: number }>
+  >;
+}
+
+export interface FreeRealisticLinkVisual {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+  mediumType: ConnectionMediumType;
+  label?: string;
+}
+
 export interface Diagram {
   id: string;
   installationId: string;
@@ -271,6 +294,8 @@ export interface Diagram {
   layerFlags: DiagramLayerFlags;
   layerFlagsNoCabinets?: DiagramLayerFlags;
   layerFlagsSimple?: DiagramLayerFlags;
+  freeRealisticNodes?: FreeRealisticNodeVisual[];
+  freeRealisticLinks?: FreeRealisticLinkVisual[];
   lockedModes?: Partial<Record<DiagramCabinetViewMode, boolean>>;
   unconfiguredInLockedModes?: Partial<Record<DiagramCabinetViewMode, string[]>>;
   createdAt: string;

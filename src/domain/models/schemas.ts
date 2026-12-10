@@ -134,6 +134,7 @@ export const createDeviceInputSchema = z.object({
   model: optionalCleanString,
   serialNumber: optionalCleanString,
   iconOverride: z.string().optional().transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined)),
+  realisticIconOverride: z.string().optional().transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined)),
   textColorOverride: optionalCleanString,
   isHidden: z.boolean().optional().default(false),
   isVirtual: z.boolean().optional().default(false),

@@ -10,18 +10,74 @@ import type {
   RoleIconMapping,
 } from '../../domain/models/entities';
 
+export function mapStandardIconToDefaultRealisticKey(
+  standardSpec: string
+): RealisticIconKey {
+  const map: Record<string, RealisticIconKey> = {
+    wind_turbine: 'real_wind_turbine_3d',
+    wind_farm_net: 'real_wind_park_3d',
+    bird_avifauna: 'real_avifauna_cam',
+    bat_chiroptera: 'real_chiroptera_mic',
+    solar_panel: 'real_solar_tracker',
+    solar_tracker: 'real_solar_tracker',
+    substation_set: 'real_substation_3d',
+    power_inverter: 'real_solar_inverter',
+    meteo_station: 'real_weather_mast',
+    switch_net: 'real_switch_rack',
+    switch_compact: 'real_switch_din',
+    router: 'real_wifi_router',
+    router_mini: 'real_router_box',
+    firewall_wall: 'real_firewall_brick',
+    shield: 'real_firewall_appliance',
+    patch_panel: 'real_patch_panel',
+    wifi_ap: 'real_wifi_router',
+    fiber_optic: 'real_fiber_panel',
+    radio: 'real_parabolic_dish',
+    radio_tower: 'real_radio_tower',
+    cloud_wan: 'real_cloud_wan',
+    vpn_lock: 'real_vpn_gateway',
+    activity: 'real_nport_converter',
+    server: 'real_rack_fujitsu',
+    rack_cabinet: 'real_rack_cabinet',
+    nas_storage: 'real_nas_storage',
+    db_server: 'real_db_historian',
+    layers: 'real_hypervisor_host',
+    vm_box: 'real_vm_instance',
+    bmc_chip: 'real_irmc_card',
+    monitor: 'real_scada_dual',
+    laptop_pc: 'real_laptop_pro',
+    desktop_tower: 'real_workstation_pc',
+    terminal_cli: 'real_terminal_console',
+    ucs_bay: 'real_ucs_bay',
+    rtu_remote: 'real_rtu_pc',
+    plc_cpu: 'real_plc_controller',
+    cpu: 'real_ppc_controller',
+    gauge: 'real_meter_panel',
+    ups_power: 'real_ups_horizontal',
+    cctv_cam: 'real_cctv_camera',
+    wrench: 'real_technologist_unit',
+    cluster_stack: 'real_cluster_stack',
+  };
+  return map[standardSpec] ?? 'real_other_gray';
+}
+
 export function resolveRealisticIconSpec(
   role: DeviceRole | string,
   realisticRoleIcons?: RoleIconMapping,
   realisticCatalogCustomImages?: Record<string, string>,
-  customRealisticIcons?: CustomRealisticIconDefinition[]
+  customRealisticIcons?: CustomRealisticIconDefinition[],
+  deviceRealisticOverride?: string
 ): string {
   const rawSpec =
-    realisticRoleIcons?.[role] ??
+    (deviceRealisticOverride && deviceRealisticOverride.trim()) ||
+    realisticRoleIcons?.[role] ||
     (role in DEFAULT_REALISTIC_ROLE_ICONS
       ? DEFAULT_REALISTIC_ROLE_ICONS[role as DeviceRole]
       : 'real_other_gray');
 
+  if (rawSpec.startsWith('data:image/')) {
+    return rawSpec;
+  }
   if (realisticCatalogCustomImages?.[rawSpec]) {
     return realisticCatalogCustomImages[rawSpec];
   }

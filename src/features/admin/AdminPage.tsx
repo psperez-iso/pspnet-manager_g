@@ -44,6 +44,7 @@ import {
   type BrowserStorageStatus,
 } from '../../storage/persistence';
 import { settingsRepository } from '../../storage/repositories/settingsRepository';
+import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { changeLogRepository } from '../../storage/repositories/changeLogRepository';
 import { storageMaintenanceRepository } from '../../storage/repositories/storageMaintenanceRepository';
 import {
@@ -70,6 +71,7 @@ import {
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
 import {
   getRealisticCatalogDisplayLabel,
+  mapStandardIconToDefaultRealisticKey,
   RealisticDeviceIllustration,
   resolveRealisticIconSpec,
 } from '../../components/ui/RealisticNetworkIcons';
@@ -125,6 +127,11 @@ export const AdminPage: React.FC = () => {
     isNew?: boolean;
   } | null>(null);
   const [creatingNewCustomType, setCreatingNewCustomType] = useState(false);
+  const [pendingDeleteCustomTypeKey, setPendingDeleteCustomTypeKey] = useState<
+    string | null
+  >(null);
+  const [pendingDeleteCustomRealisticKey, setPendingDeleteCustomRealisticKey] =
+    useState<string | null>(null);
 
   const [pendingAdminJsonImport, setPendingAdminJsonImport] = useState<{
     fileName: string;
@@ -463,26 +470,86 @@ export const AdminPage: React.FC = () => {
   }) => {
     const label = (result.customLabel || 'Nuevo Dispositivo').trim();
     const key = `custom_${generateId().slice(0, 8)}`;
+    const stdSpec = result.iconSpec || 'server';
+    const mappedRealisticKey = mapStandardIconToDefaultRealisticKey(stdSpec);
+
     const nextCustom: CustomDeviceTypeDefinition[] = [
       ...(settings?.customDeviceTypes ?? []),
       {
         key,
         label,
-        iconSpec: result.iconSpec || 'server',
+        iconSpec: stdSpec,
         textColor: result.textColor,
       },
     ];
-    await updateVisualPreferences({ customDeviceTypes: nextCustom });
+    const nextRealisticMap = {
+      ...(settings?.realisticRoleIcons ?? {}),
+      [key]: mappedRealisticKey,
+    };
+    await updateVisualPreferences({
+      customDeviceTypes: nextCustom,
+      realisticRoleIcons: nextRealisticMap,
+    });
     setCreatingNewCustomType(false);
-    setFeedback(`Nuevo tipo de dispositivo «${label}» añadido al catálogo.`);
+    setFeedback(
+      `Nuevo tipo «${label}» creado y sincronizado con desplegables de dispositivos e Iconos Realistas.`
+    );
   };
 
-  const handleDeleteCustomType = async (key: string) => {
+  const executeConfirmedDeleteCustomType = async () => {
+    if (!pendingDeleteCustomTypeKey) return;
+    const key = pendingDeleteCustomTypeKey;
+    setPendingDeleteCustomTypeKey(null);
+
     const nextCustom = (settings?.customDeviceTypes ?? []).filter(
       (t) => t.key !== key
     );
-    await updateVisualPreferences({ customDeviceTypes: nextCustom });
-    setFeedback('Tipo personalizado eliminado del catálogo.');
+    const nextRealisticMap = { ...(settings?.realisticRoleIcons ?? {}) };
+    delete nextRealisticMap[key];
+
+    const nextRoleIcons = { ...(settings?.roleDefaultIcons ?? {}) };
+    delete nextRoleIcons[key];
+
+    const nextLabels = { ...(settings?.roleCustomLabels ?? {}) };
+    delete nextLabels[key];
+
+    const nextColors = { ...(settings?.roleTextColors ?? {}) };
+    delete nextColors[key];
+
+    const reassigned = await deviceRepository.reassignCustomRoleToOther(key);
+    await updateVisualPreferences({
+      customDeviceTypes: nextCustom,
+      realisticRoleIcons: nextRealisticMap,
+      roleDefaultIcons: nextRoleIcons,
+      roleCustomLabels: nextLabels,
+      roleTextColors: nextColors,
+    });
+    setFeedback(
+      reassigned > 0
+        ? `Tipo manual eliminado y ${reassigned} dispositivo(s) reasignados a «Otro dispositivo».`
+        : 'Tipo manual eliminado y sincronizado en todos los apartados.'
+    );
+  };
+
+  const executeConfirmedDeleteCustomRealistic = async () => {
+    if (!pendingDeleteCustomRealisticKey) return;
+    const rKey = pendingDeleteCustomRealisticKey;
+    setPendingDeleteCustomRealisticKey(null);
+
+    const nextList = (settings?.customRealisticIcons ?? []).filter(
+      (x) => x.key !== rKey
+    );
+    const nextRealisticMap = { ...(settings?.realisticRoleIcons ?? {}) };
+    for (const [roleK, assignedSpec] of Object.entries(nextRealisticMap)) {
+      if (assignedSpec === rKey) {
+        delete nextRealisticMap[roleK];
+      }
+    }
+    await updateVisualPreferences({
+      customRealisticIcons: nextList,
+      realisticRoleIcons: nextRealisticMap,
+    });
+    setFeedback('Icono realista manual eliminado y sincronizado.');
   };
 
   const handleSaveHover = async (e: React.FormEvent) => {
@@ -1415,7 +1482,7 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={readOnly}
-                  onClick={() => void handleDeleteCustomType(ct.key)}
+                  onClick={() => setPendingDeleteCustomTypeKey(ct.key)}
                   title="Eliminar este tipo personalizado"
                   className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
                 >
@@ -1587,15 +1654,7 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={readOnly}
-                  onClick={() => {
-                    const nextList = (
-                      settings?.customRealisticIcons ?? []
-                    ).filter((x) => x.key !== cIcon.key);
-                    void updateVisualPreferences({
-                      customRealisticIcons: nextList,
-                    });
-                    setFeedback('Icono realista personalizado eliminado.');
-                  }}
+onClick={() => setPendingDeleteCustomRealisticKey(cIcon.key)}
                   className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -1936,6 +1995,26 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteCustomTypeKey !== null}
+        danger
+        title="Eliminar tipo / icono manual"
+        description="¿Estás seguro de eliminar este tipo/icono creado manualmente? Se quitará del catálogo, de los desplegables de dispositivos y del apartado de Iconos Realistas (si algún dispositivo lo usaba pasará a «Otro dispositivo»)."
+        confirmLabel="Sí, eliminar tipo manual"
+        onConfirm={() => void executeConfirmedDeleteCustomType()}
+        onCancel={() => setPendingDeleteCustomTypeKey(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteCustomRealisticKey !== null}
+        danger
+        title="Eliminar icono realista manual"
+        description="¿Estás seguro de eliminar este icono realista creado manualmente? Cualquier rol que lo tuviese asignado volverá a su icono realista por defecto."
+        confirmLabel="Sí, eliminar icono realista"
+        onConfirm={() => void executeConfirmedDeleteCustomRealistic()}
+        onCancel={() => setPendingDeleteCustomRealisticKey(null)}
+      />
 
       {/* Confirmación antes de importar cualquier archivo JSON en Administración */}
       <ConfirmDialog

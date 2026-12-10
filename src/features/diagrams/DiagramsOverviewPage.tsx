@@ -45,6 +45,7 @@ import {
   Redo2,
   Search,
   Server,
+  Shapes,
   Sparkles,
   Table2,
   Trash2,
@@ -61,6 +62,8 @@ import type {
   DiagramCabinetViewMode,
   DiagramLayerFlags,
   EdgeLayoutEntry,
+  FreeRealisticLinkVisual,
+  FreeRealisticNodeVisual,
   NodeLayoutEntry,
   ThemeMode,
 } from '../../domain/models/entities';
@@ -107,15 +110,18 @@ import { DeviceAddressingModal } from '../inventory/DeviceAddressingModal';
 import { ClusterMembersModal } from '../inventory/ClusterMembersModal';
 import {
   DeviceTopologyNode,
+  FreeRealisticNode,
   GroupContainerNode,
   VlanBusNode,
   type DeviceNodeData,
   type EmbeddedChildDeviceItem,
+  type FreeRealisticNodeData,
   type GroupNodeData,
   type PortHandleItem,
   type SwitchVlanZoneVisual,
   type VlanBusNodeData,
 } from './TopologyNodes';
+import { DiagramRealisticIconsModal } from './DiagramRealisticIconsModal';
 import { PortLabeledEdge, type TopologyEdgeData } from './TopologyEdges';
 import { ConnectionFormModal } from './ConnectionFormModal';
 import {
@@ -129,6 +135,7 @@ const NODE_TYPES = {
   deviceNode: DeviceTopologyNode,
   groupNode: GroupContainerNode,
   vlanBusNode: VlanBusNode,
+  freeRealisticNode: FreeRealisticNode,
 };
 
 const EDGE_TYPES = {
@@ -143,6 +150,8 @@ interface DiagramVisualSnapshot {
   edgeLayoutsNoCabinets: Record<string, EdgeLayoutEntry>;
   edgeLayoutsSimple: Record<string, EdgeLayoutEntry>;
   busSegments: BusSegmentVisual[];
+  freeRealisticNodes?: FreeRealisticNodeVisual[];
+  freeRealisticLinks?: FreeRealisticLinkVisual[];
 }
 
 function extractChildDeviceIdFromHandle(
@@ -162,6 +171,8 @@ function extractSnapshot(d: Diagram): DiagramVisualSnapshot {
     edgeLayoutsNoCabinets: d.edgeLayoutsNoCabinets ?? {},
     edgeLayoutsSimple: d.edgeLayoutsSimple ?? {},
     busSegments: d.busSegments ?? [],
+    freeRealisticNodes: d.freeRealisticNodes ?? [],
+    freeRealisticLinks: d.freeRealisticLinks ?? [],
   };
 }
 
@@ -240,6 +251,9 @@ const TopologyCanvasInner: React.FC<{
 
   const [selectedBusNetId, setSelectedBusNetId] = useState<string>('');
   const [showBusAdder, setShowBusAdder] = useState(false);
+  const [realisticManagerOpen, setRealisticManagerOpen] = useState(false);
+  const [freeLinkToDelete, setFreeLinkToDelete] =
+    useState<FreeRealisticLinkVisual | null>(null);
 
   const hoverTimerRef = useRef<number | null>(null);
   const [hoveredDevice, setHoveredDevice] = useState<Device | null>(null);
@@ -611,6 +625,7 @@ const TopologyCanvasInner: React.FC<{
     async (busId: string) => {
       if (!canMoveTopology || !diagram) return;
       const next = await diagramRepository.removeBusSegment(diagram.id, busId);
+      setDiagram(next);
       setUndoState((prev) =>
         prev ? pushUndoSnapshot(prev, extractSnapshot(next)) : null
       );
@@ -618,9 +633,32 @@ const TopologyCanvasInner: React.FC<{
     [canMoveTopology, diagram]
   );
 
+  const handleDeleteFreeNode = useCallback(
+    async (freeNodeId: string) => {
+      if (!canMoveTopology || !diagram) return;
+      const next = await diagramRepository.removeFreeRealisticNode(
+        diagram.id,
+        freeNodeId
+      );
+      setDiagram(next);
+      setUndoState((prev) =>
+        prev ? pushUndoSnapshot(prev, extractSnapshot(next)) : null
+      );
+      setFeedback('Icono realista libre eliminado del esquema.');
+    },
+    [canMoveTopology, diagram]
+  );
+
   const handleSelectConnection = useCallback(
     (connId: string) => {
       if (!canMoveTopology) return;
+      if (connId.startsWith('freelink-')) {
+        const fl = (diagram?.freeRealisticLinks ?? []).find(
+          (x) => x.id === connId
+        );
+        if (fl) setFreeLinkToDelete(fl);
+        return;
+      }
       const found = connections.find((c) => c.id === connId);
       if (found) {
         setEditingConnection(found);
@@ -628,7 +666,7 @@ const TopologyCanvasInner: React.FC<{
         setConnectionModalOpen(true);
       }
     },
-    [canMoveTopology, connections]
+    [canMoveTopology, connections, diagram]
   );
 
   const handleConfirmSuggested = useCallback(
@@ -1063,6 +1101,56 @@ const TopologyCanvasInner: React.FC<{
       }
     }
 
+    const activeFreeNodeIds = new Set<string>();
+    for (const fn of diagram.freeRealisticNodes ?? []) {
+      if (!fn.visibleInModes?.[activeViewMode]) continue;
+      activeFreeNodeIds.add(fn.id);
+      const fPos = fn.positionsByMode?.[activeViewMode] ?? { x: 180, y: 100 };
+      const resolvedIcon =
+        fn.iconSpec.startsWith('data:image/')
+          ? fn.iconSpec
+          : appSettings?.realisticCatalogCustomImages?.[fn.iconSpec] ??
+            appSettings?.customRealisticIcons?.find((c) => c.key === fn.iconSpec)
+              ?.imageDataUrl ??
+            fn.iconSpec;
+
+      const freeData: FreeRealisticNodeData = {
+        freeNodeId: fn.id,
+        label: fn.label,
+        showLabel: fn.showLabel,
+        resolvedIconSpec: resolvedIcon,
+        editMode: canMoveTopology,
+        onDeleteFreeNode: handleDeleteFreeNode,
+      };
+
+      builtNodes.push({
+        id: fn.id,
+        type: 'freeRealisticNode',
+        position: fPos,
+        draggable: canMoveTopology,
+        zIndex: 2,
+        data: freeData,
+      });
+
+      rootNodePositions.set(fn.id, {
+        x: fPos.x,
+        y: fPos.y,
+        width: 96,
+        height: fn.showLabel ? 92 : 68,
+        isSwitchBus: false,
+        isMultiVlanSwitch: false,
+        singleSlotPerSide: true,
+      });
+
+      allObstacleBoxes.push({
+        id: fn.id,
+        x: fPos.x,
+        y: fPos.y,
+        width: 96,
+        height: fn.showLabel ? 92 : 68,
+      });
+    }
+
     const tempPositions = new Map<string, { x: number; y: number }>();
     let ungroupedCounter = 0;
     const groupMemberCounter = new Map<string, number>();
@@ -1235,6 +1323,7 @@ const TopologyCanvasInner: React.FC<{
             name: ch.name,
             role: ch.role,
             iconOverride: ch.iconOverride,
+            realisticIconOverride: ch.realisticIconOverride,
             textColor: getDeviceEffectiveTextColor(
               ch.role,
               ch.textColorOverride,
@@ -1269,6 +1358,7 @@ const TopologyCanvasInner: React.FC<{
         role: dev.role,
         vendor: dev.vendor,
         iconOverride: dev.iconOverride,
+        realisticIconOverride: dev.realisticIconOverride,
         textColor: getDeviceEffectiveTextColor(
           dev.role,
           dev.textColorOverride,
@@ -1614,6 +1704,60 @@ const TopologyCanvasInner: React.FC<{
       };
     });
 
+    const validEndpointSet = new Set<string>([
+      ...visibleRootDeviceIds,
+      ...activeFreeNodeIds,
+    ]);
+    const freeEdgesToRoute = (diagram.freeRealisticLinks ?? []).filter(
+      (lk) =>
+        validEndpointSet.has(lk.sourceId) && validEndpointSet.has(lk.targetId)
+    );
+    const freeDist = chooseDistributedHandlesForEdges({
+      edges: freeEdgesToRoute.map((lk) => ({
+        id: lk.id,
+        sourceId: lk.sourceId,
+        targetId: lk.targetId,
+        fixedSourceHandle: lk.sourceHandle,
+        fixedTargetHandle: lk.targetHandle,
+      })),
+      nodePositions: rootNodePositions,
+    });
+
+    for (const lk of freeEdgesToRoute) {
+      const fRoute = freeDist.get(lk.id);
+      const allowed = new Set<string>([lk.sourceId, lk.targetId]);
+      const srcDevForGrp = visibleDevMap.get(lk.sourceId);
+      const tgtDevForGrp = visibleDevMap.get(lk.targetId);
+      if (srcDevForGrp?.groupId) allowed.add(`group::${srcDevForGrp.groupId}`);
+      if (tgtDevForGrp?.groupId) allowed.add(`group::${tgtDevForGrp.groupId}`);
+
+      const freeEdgeData: TopologyEdgeData = {
+        connectionId: lk.id,
+        label: lk.label,
+        mediumType: lk.mediumType ?? 'ethernet',
+        validationState: 'confirmed',
+        segmentColorOverride: '#0ea5e9',
+        routeLaneOffset: fRoute?.routeLaneOffset ?? 0,
+        obstacles: autoAdjustEnabled
+          ? allObstacleBoxes.filter((ob) => !allowed.has(ob.id))
+          : [],
+        showInterfaces: false,
+        showLineLabels,
+        onSelectConnection: handleSelectConnection,
+      };
+
+      builtEdges.push({
+        id: lk.id,
+        source: lk.sourceId,
+        target: lk.targetId,
+        sourceHandle: lk.sourceHandle ?? fRoute?.sourceHandle ?? 'perim-out-bottom-3',
+        targetHandle: lk.targetHandle ?? fRoute?.targetHandle ?? 'perim-in-top-3',
+        type: 'portEdge',
+        reconnectable: canMoveTopology,
+        data: freeEdgeData,
+      });
+    }
+
     setNodes((prevNodes) => {
       const selectedIds = new Set(
         prevNodes.filter((n) => n.selected).map((n) => n.id)
@@ -1655,6 +1799,7 @@ const TopologyCanvasInner: React.FC<{
     handleHideGroup,
     handleCompactSingleCabinet,
     handleDeleteBus,
+    handleDeleteFreeNode,
     handleNodeResizeEnd,
     handleSelectConnection,
     handleConfirmSuggested,
@@ -1671,6 +1816,14 @@ const TopologyCanvasInner: React.FC<{
           return {
             entityId: n.id.replace('group::', ''),
             entityKind: 'group' as const,
+            x: n.position.x,
+            y: n.position.y,
+          };
+        }
+        if (n.id.startsWith('free-')) {
+          return {
+            entityId: n.id,
+            entityKind: 'free' as const,
             x: n.position.x,
             y: n.position.y,
           };
@@ -1696,6 +1849,7 @@ const TopologyCanvasInner: React.FC<{
         updates,
         activeViewMode
       );
+      setDiagram(updatedDiagram);
 
       setUndoState((prev) =>
         prev ? pushUndoSnapshot(prev, extractSnapshot(updatedDiagram)) : null
@@ -1716,6 +1870,27 @@ const TopologyCanvasInner: React.FC<{
         return;
       }
 
+      if (
+        diagram &&
+        (params.source.startsWith('free-') || params.target.startsWith('free-'))
+      ) {
+        void (async () => {
+          const upd = await diagramRepository.addFreeRealisticLink(diagram.id, {
+            sourceId: params.source!,
+            targetId: params.target!,
+            sourceHandle: params.sourceHandle ?? undefined,
+            targetHandle: params.targetHandle ?? undefined,
+            mediumType: 'ethernet',
+          });
+          setDiagram(upd);
+          setUndoState((prev) =>
+            prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+          );
+          setFeedback('Icono libre unido manualmente.');
+        })();
+        return;
+      }
+
       const actualSourceDevId =
         extractChildDeviceIdFromHandle(params.sourceHandle) ?? params.source;
       const actualTargetDevId =
@@ -1728,7 +1903,7 @@ const TopologyCanvasInner: React.FC<{
       });
       setConnectionModalOpen(true);
     },
-    [canMoveTopology]
+    [canMoveTopology, diagram]
   );
 
   const handleReconnectEdge = useCallback(
@@ -1745,6 +1920,25 @@ const TopologyCanvasInner: React.FC<{
         newConnection.source.startsWith('group::') ||
         newConnection.target.startsWith('group::')
       ) {
+        return;
+      }
+
+      if (oldEdge.id.startsWith('freelink-')) {
+        const upd = await diagramRepository.reconnectFreeRealisticLink(
+          diagram.id,
+          oldEdge.id,
+          {
+            sourceId: newConnection.source,
+            targetId: newConnection.target,
+            sourceHandle: newConnection.sourceHandle ?? undefined,
+            targetHandle: newConnection.targetHandle ?? undefined,
+          }
+        );
+        setDiagram(upd);
+        setUndoState((prev) =>
+          prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+        );
+        setFeedback('Enlace de icono libre actualizado.');
         return;
       }
 
@@ -2572,6 +2766,25 @@ const TopologyCanvasInner: React.FC<{
               <span>Barra LAN</span>
             </button>
 
+            <button
+              type="button"
+              disabled={isCurrentModeLocked}
+              onClick={() => setRealisticManagerOpen(true)}
+              title={
+                activeViewMode === 'simple'
+                  ? 'Cambiar iconos realistas de los equipos de esta instalación o añadir iconos libres sin dispositivo (ej. Nube WAN)'
+                  : 'Incluir iconos realistas sin dispositivo asignado (ej. Nube WAN / Operador) para unirlos manualmente'
+              }
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-500/45 bg-sky-500/15 px-2.5 py-1.5 font-bold text-sky-800 hover:bg-sky-500/25 disabled:opacity-40 dark:text-sky-200"
+            >
+              <Shapes className="h-3.5 w-3.5" />
+              <span>
+                {activeViewMode === 'simple'
+                  ? 'Iconos 3D / Libres'
+                  : 'Icono libre (WAN/3D)'}
+              </span>
+            </button>
+
             {selectedDeviceNodeForToolbar && (
               <button
                 type="button"
@@ -3299,6 +3512,47 @@ const TopologyCanvasInner: React.FC<{
           onCancel={() => setDeviceToDeleteFromDiagram(null)}
         />
       )}
+
+      {diagram && (
+        <DiagramRealisticIconsModal
+          open={realisticManagerOpen}
+          activeViewMode={activeViewMode}
+          diagram={diagram}
+          devices={devices}
+          settings={appSettings}
+          onDiagramUpdated={(upd) => {
+            setDiagram(upd);
+            setUndoState((prev) =>
+              prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+            );
+          }}
+          onFeedback={(msg) => setFeedback(msg)}
+          onClose={() => setRealisticManagerOpen(false)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={freeLinkToDelete !== null}
+        danger
+        title="Eliminar línea de unión de icono libre"
+        description="¿Deseas quitar esta línea manual conectada al icono realista libre?"
+        confirmLabel="Sí, eliminar línea"
+        onConfirm={async () => {
+          if (!diagram || !freeLinkToDelete) return;
+          const target = freeLinkToDelete;
+          setFreeLinkToDelete(null);
+          const upd = await diagramRepository.removeFreeRealisticLink(
+            diagram.id,
+            target.id
+          );
+          setDiagram(upd);
+          setUndoState((prev) =>
+            prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+          );
+          setFeedback('Línea de icono libre eliminada.');
+        }}
+        onCancel={() => setFreeLinkToDelete(null)}
+      />
 
       <ConfirmDialog
         open={confirmClearSuggestedOpen}

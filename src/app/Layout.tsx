@@ -18,6 +18,7 @@ import { DeletionUndoBanner } from '../components/ui/DeletionUndoBanner';
 import { GlobalSyncHeaderBar } from '../components/ui/GlobalSyncHeaderBar';
 import { WindTurbineIcon } from '../components/ui/DeviceIconBadge';
 import { ScrollToTopButton } from '../components/ui/ScrollToTopButton';
+import { WindSyncDiscrepancyModal } from '../components/ui/WindSyncDiscrepancyModal';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
@@ -140,6 +141,7 @@ export const Layout: React.FC = () => {
 
         <DeletionUndoBanner />
         <ScrollToTopButton />
+        <WindSyncDiscrepancyModal />
       </div>
     </div>
   );
