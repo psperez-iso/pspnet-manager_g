@@ -114,6 +114,7 @@ export interface Device {
   iconOverride?: string;
   /** Icono realista 3D individual para este dispositivo (aplicable exclusivamente en Esquema Simple) */
   realisticIconOverride?: string;
+  /** Mapa opcional roleKey -> realisticIconSpec para grupos auto-combinados en Esquema Simple (sólo afecta a esta instalación) */
   textColorOverride?: string;
   isHidden: boolean;
   isVirtual: boolean;
@@ -226,11 +227,27 @@ export interface BusSegmentVisual {
   width: number;
 }
 
+export type EdgeLineDashStyle = 'solid' | 'dashed' | 'dotted';
+
+export interface EdgeVisualStyleOverride {
+  strokeColor?: string;
+  strokeWidth?: number;
+  dashStyle?: EdgeLineDashStyle;
+  animated?: boolean;
+  /** Posición (0.04..0.96) de la etiqueta central a lo largo del trazado de la línea */
+  centerLabelPosRatio?: number;
+  /** Posición (0.02..0.98) de la cápsula de puerto origen a lo largo de la línea */
+  sourcePillPosRatio?: number;
+  /** Posición (0.02..0.98) de la cápsula de puerto destino a lo largo de la línea */
+  targetPillPosRatio?: number;
+}
+
 export interface EdgeLayoutEntry {
   connectionId: string;
   manualSourceHandle?: string;
   manualTargetHandle?: string;
   waypoints?: Array<{ x: number; y: number }>;
+  styleOverride?: EdgeVisualStyleOverride;
 }
 
 export type DiagramCabinetViewMode = 'with_cabinets' | 'without_cabinets' | 'simple';
@@ -266,6 +283,8 @@ export interface FreeRealisticLinkVisual {
   targetHandle?: string;
   mediumType: ConnectionMediumType;
   label?: string;
+  /** Overrides individuales por cada modo de esquema para que editar estilo o posición de etiqueta sólo afecte a ese modo */
+  styleByMode?: Partial<Record<DiagramCabinetViewMode, EdgeVisualStyleOverride>>;
 }
 
 export interface Diagram {
@@ -296,6 +315,8 @@ export interface Diagram {
   layerFlagsSimple?: DiagramLayerFlags;
   freeRealisticNodes?: FreeRealisticNodeVisual[];
   freeRealisticLinks?: FreeRealisticLinkVisual[];
+  /** Iconos realistas 3D personalizados por cada conjunto agrupado (clusterId o autoClusterRoleKey) exclusivos de esta instalación */
+  clusterRealisticIcons?: Record<string, string>;
   lockedModes?: Partial<Record<DiagramCabinetViewMode, boolean>>;
   unconfiguredInLockedModes?: Partial<Record<DiagramCabinetViewMode, string[]>>;
   createdAt: string;
@@ -428,6 +449,7 @@ export interface AppSettings {
   installationColumns?: InstallationColumnKey[];
   dashboardWidgets?: DashboardWidgetId[];
   clusterBoxColorHex?: string;
+  freeLinkDefaultColorHex?: string;
   pdfDefaultTheme?: ThemeMode;
   subnetColorRules: SubnetColorRule[];
   lastBackupAt?: string;

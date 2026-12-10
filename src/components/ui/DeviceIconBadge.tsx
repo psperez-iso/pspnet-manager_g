@@ -35,8 +35,11 @@ import {
   DEFAULT_INSTALLATION_TYPE_COLORS,
   DEFAULT_ROLE_ICON_MAP,
   DEVICE_ROLE_LABELS,
+  BUILTIN_ICON_KEYS,
+  BUILTIN_ICON_LABELS,
   INSTALLATION_TYPE_CODES,
   INSTALLATION_TYPE_LABELS,
+  SELECTABLE_DEVICE_ROLES,
   type BuiltinIconKey,
   type DeviceRole,
   type InstallationType,
@@ -58,6 +61,57 @@ export function getRoleDisplayLabel(
   const userType = customDeviceTypes?.find((t) => t.key === role);
   if (userType) return userType.label;
   return (DEVICE_ROLE_LABELS as Record<string, string>)[role] ?? role;
+}
+
+export interface SortedRoleOption {
+  key: string;
+  label: string;
+  isCustom: boolean;
+  textColor?: string;
+}
+
+/**
+ * Devuelve todos los tipos/roles técnicos (base + creados manualmente) mezclados y ordenados alfabéticamente por su nombre visible,
+ * sin sufijos adicionales.
+ */
+export function buildSortedRoleOptions(
+  roleCustomLabels?: Record<string, string>,
+  customDeviceTypes?: CustomDeviceTypeDefinition[],
+  roleTextColors?: Record<string, string>
+): SortedRoleOption[] {
+  const entries: SortedRoleOption[] = SELECTABLE_DEVICE_ROLES.map((r) => ({
+    key: r,
+    label: getRoleDisplayLabel(r, roleCustomLabels, customDeviceTypes),
+    isCustom: false,
+    textColor: roleTextColors?.[r],
+  }));
+
+  for (const ct of customDeviceTypes ?? []) {
+    entries.push({
+      key: ct.key,
+      label: ct.label,
+      isCustom: true,
+      textColor: ct.textColor,
+    });
+  }
+
+  return entries.sort((a, b) =>
+    a.label.localeCompare(b.label, 'es', { sensitivity: 'base', numeric: true })
+  );
+}
+
+/**
+ * Devuelve los 52 iconos vectoriales estándar ordenados alfabéticamente por su nombre descriptivo.
+ */
+export function buildSortedBuiltinIconEntries(): Array<{
+  key: BuiltinIconKey;
+  label: string;
+}> {
+  return [...BUILTIN_ICON_KEYS]
+    .map((k) => ({ key: k, label: BUILTIN_ICON_LABELS[k] }))
+    .sort((a, b) =>
+      a.label.localeCompare(b.label, 'es', { sensitivity: 'base', numeric: true })
+    );
 }
 
 export function getDeviceEffectiveTextColor(

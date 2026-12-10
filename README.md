@@ -2,10 +2,14 @@
 
 Aplicación web **local-first**, individual y estática en español para gestionar el inventario de instalaciones renovables, aerogeneradores, direccionamiento IPv4/VLAN, esquemas de comunicaciones e importación/exportación Excel y PDF.
 
-## Estado actual: Fase 5 Fix completada (v0.5.5 · Esquema IndexedDB v2)
+## Estado actual: Fase 5 Fix completada (v0.5.6 · Esquema IndexedDB v2)
 
-Incluye todas las mejoras y correcciones de **Fase 5 Fix (`v0.5.5`)**:
-- **Sincronización bidireccional Instalaciones ↔ Aerogeneradores con auto-conciliación al arranque:** Cualquier alta, modificación o baja (en número de aeros, tecnólogos, Avifauna o Quirópteros) se refleja en ambos apartados, limpiando tecnólogos si un parque queda con 0 aeros y mostrando una ventana emergente si al abrir la app o cargar datos se detecta alguna discrepancia.
-- **Iconos Realistas 3D individuales por equipo, por instalación e Iconos Libres (WAN) en los 3 esquemas:** Check *«Icono 3D por defecto»* en la ficha de dispositivo (exclusivo para Esquema Simple), botón *«Iconos 3D / Libres»* en edición de esquemas para cambiar iconos 3D de la instalación activa en modo Simple e insertar iconos realistas libres sin dispositivo asignado (ej. *Nube WAN / Operador*) unibles manualmente en los 3 modos de esquema.
-- **Sincronización de nuevos Tipos Manuales y confirmación de borrado:** Al crear un tipo/icono manual en Administración se sincroniza con todos los desplegables y con *Iconos Realistas*, pidiendo confirmación antes de eliminar cualquier tipo o icono manual.
-- **Plantilla numérica de Aerogeneradores (`1 → AE01`) y botón explícito «Aplicar / Editar nombre»:** `Nº Máquina*` numérico con formato automático `AE + número`, resumen con ejemplos en el análisis previo y edición controlada mediante botón *Aplicar* (y *Editar nombre* posterior).
+Incluye todas las mejoras y correcciones de **Fase 5 Fix (`v0.5.6`)**:
+- **Inspector Comparativo de Discrepancias Campo a Campo (`SyncDiscrepanciesInspectorModal`):** Comparativa detallada entre la App Web y cualquier copia JSON con columnas de instalación, resumen de propiedades modificadas, fecha/hora, filtros combinables, vista desplegable *«Valor en App ↔ Valor en JSON»* al pinchar cualquier discrepancia y acción puntual por elemento.
+- **Verificación de Sincronización sin conflicto al arrancar + auto-guardado JSON:** Arranque sin escrituras silenciosas sobre IndexedDB y nuevo check en la ventana de discrepancias *Instalaciones ↔ Aerogeneradores* para guardar automáticamente la copia JSON tras aplicar los cambios seleccionados.
+- **Edición individual de Líneas de Unión, Etiquetas deslizables sobre la línea e Iconos 3D por Conjunto:**
+  - Color predeterminado editable en Administración para las líneas de iconos libres (*Nube WAN*).
+  - Edición de color, tipo de trazo (continuo, discontinuo, punteado), grosor y animación pulsando sobre cualquier línea, afectando exclusivamente a esa línea y a ese modo de esquema.
+  - Todas las etiquetas de las líneas (`eth`, `NAT`, `WAN`…) se pueden pinchar y arrastrar deslizándose a lo largo del recorrido de su línea sin deformarla.
+  - En *Esquema Simple → Iconos 3D / Libres*, opción para personalizar por separado el icono realista de cada conjunto de agrupaciones (*Trackers*, *Inversores*…) afectando únicamente a ese parque.
+- **Ordenación alfabética global:** Todos los apartados de iconos en Administración y todos los desplegables de la aplicación ordenados alfabéticamente (`A → Z`), eliminando el sufijo `(Personalizado)` en los tipos creados manualmente.

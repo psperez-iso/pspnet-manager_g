@@ -33,9 +33,13 @@ import {
   chooseDistributedHandlesForEdges,
   computeLowBendObstacleFreePath,
   getSlotRangeForVlanZone,
+  interpolatePointAlongPolyline,
   MULTI_VLAN_SLOT_RATIOS,
   parseHandleSideAndSlot,
+  projectPointToPolylineRatio,
 } from '../../src/domain/topology/topologyEngine';
+import { buildSortedRoleOptions } from '../../src/components/ui/DeviceIconBadge';
+import { buildSortedRealisticCatalogEntries } from '../../src/components/ui/RealisticNetworkIcons';
 import { computeFirstFreeTurbineCode } from '../../src/storage/repositories/windFarmSyncHelper';
 
 describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->3, Esquema Simple 4 puntos, Plantillas Vacías/Rellenas, Aeros completos y Control Anti-Duplicados', () => {
@@ -49,6 +53,44 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
     expect(parseNumericTurbineToAeCode('1', 20).canonicalCode).toBe('AE01');
     expect(parseNumericTurbineToAeCode('2', 20).canonicalCode).toBe('AE02');
     expect(parseNumericTurbineToAeCode('10', 20).canonicalCode).toBe('AE10');
+
+    // Ordenación alfabética global de roles sin "(Personalizado)" y catálogo realista ordenado
+    const sortedRoles = buildSortedRoleOptions({}, [
+      { key: 'custom_analizador', label: 'Analizador de Red', iconSpec: 'gauge' },
+    ]);
+    expect(sortedRoles.some((r) => r.label.includes('(Personalizado)'))).toBe(false);
+    for (let i = 1; i < sortedRoles.length; i += 1) {
+      expect(
+        sortedRoles[i - 1].label.localeCompare(sortedRoles[i].label, 'es', {
+          sensitivity: 'base',
+          numeric: true,
+        })
+      ).toBeLessThanOrEqual(0);
+    }
+
+    const sortedRealistic = buildSortedRealisticCatalogEntries();
+    expect(sortedRealistic).toHaveLength(52);
+    for (let i = 1; i < sortedRealistic.length; i += 1) {
+      expect(
+        sortedRealistic[i - 1].label.localeCompare(
+          sortedRealistic[i].label,
+          'es',
+          { sensitivity: 'base', numeric: true }
+        )
+      ).toBeLessThanOrEqual(0);
+    }
+
+    // Geometría de deslizamiento de etiquetas a lo largo de la polilínea sin alterar la línea
+    const poly = [
+      { x: 100, y: 100 },
+      { x: 100, y: 200 },
+      { x: 300, y: 200 },
+    ];
+    const ratioAtCorner = projectPointToPolylineRatio(poly, 100, 200);
+    expect(ratioAtCorner).toBeCloseTo(100 / 300, 2);
+    const ptMidHoriz = interpolatePointAlongPolyline(poly, 200 / 300);
+    expect(ptMidHoriz.x).toBeCloseTo(200, 1);
+    expect(ptMidHoriz.y).toBeCloseTo(200, 1);
 
     expect(MULTI_VLAN_SLOT_RATIOS).toHaveLength(8);
     expect(getSlotRangeForVlanZone(0, 2)).toEqual([0, 3]);
@@ -380,6 +422,34 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
       targetId: nport.id,
     });
     expect(withLink.freeRealisticLinks).toHaveLength(1);
+
+    // 7) Estilo visual individual de línea aislado por modo de esquema + iconos 3D independientes por conjunto agrupado
+    const freeLinkId = withLink.freeRealisticLinks![0].id;
+    const styledSimpleOnly = await diagRepo.updateEdgeVisualStyle(
+      primaryDiag.id,
+      freeLinkId,
+      'simple',
+      { strokeColor: '#ff3366', dashStyle: 'dashed', strokeWidth: 3.8, centerLabelPosRatio: 0.72 },
+      'WAN Operador'
+    );
+    const updatedFreeLink = styledSimpleOnly.freeRealisticLinks![0];
+    expect(updatedFreeLink.label).toBe('WAN Operador');
+    expect(updatedFreeLink.styleByMode?.simple?.strokeColor).toBe('#ff3366');
+    expect(updatedFreeLink.styleByMode?.with_cabinets).toBeUndefined();
+
+    const withClusterIcons = await diagRepo.updateClusterRealisticIcon(
+      primaryDiag.id,
+      'cluster-trackers',
+      'real_solar_tracker'
+    );
+    const withBothClusters = await diagRepo.updateClusterRealisticIcon(
+      primaryDiag.id,
+      'cluster-inverters',
+      'real_solar_inverter'
+    );
+    expect(withClusterIcons.clusterRealisticIcons?.['cluster-trackers']).toBe('real_solar_tracker');
+    expect(withBothClusters.clusterRealisticIcons?.['cluster-trackers']).toBe('real_solar_tracker');
+    expect(withBothClusters.clusterRealisticIcons?.['cluster-inverters']).toBe('real_solar_inverter');
 
     const allParkTbs = await wtRepo.listByInstallation(createdParks[0].id);
     await wtRepo.deleteMany(allParkTbs.map((t) => t.id));

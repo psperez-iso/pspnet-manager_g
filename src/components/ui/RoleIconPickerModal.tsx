@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { ImagePlus, RotateCcw, X } from 'lucide-react';
 import {
   BUILTIN_ICON_KEYS,
-  BUILTIN_ICON_LABELS,
   DEFAULT_ROLE_ICON_MAP,
   DEVICE_ROLE_LABELS,
   type DeviceRole,
 } from '../../domain/models/catalogs';
 import {
+  buildSortedBuiltinIconEntries,
   readAndResizeIconImageFile,
   renderIconBySpec,
 } from './DeviceIconBadge';
@@ -161,9 +161,8 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
             </div>
 
             <div className="mt-2 grid grid-cols-6 gap-2 sm:grid-cols-9">
-              {BUILTIN_ICON_KEYS.map((key) => {
+              {buildSortedBuiltinIconEntries().map(({ key, label }) => {
                 const isSelected = selectedIcon === key;
-                const label = BUILTIN_ICON_LABELS[key];
                 return (
                   <button
                     key={key}

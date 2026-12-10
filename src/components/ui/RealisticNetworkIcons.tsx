@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   DEFAULT_REALISTIC_ROLE_ICONS,
+  REALISTIC_ICON_KEYS,
   REALISTIC_ICON_LABELS,
   type DeviceRole,
   type RealisticIconKey,
@@ -86,6 +87,43 @@ export function resolveRealisticIconSpec(
     return customDef.imageDataUrl;
   }
   return rawSpec;
+}
+
+export interface SortedRealisticCatalogItem {
+  key: string;
+  label: string;
+  previewSpec: string;
+  isCustom: boolean;
+}
+
+/**
+ * Devuelve todos los iconos realistas del sistema (52 integrados + añadidos manualmente)
+ * ordenados alfabéticamente por su nombre visible actual.
+ */
+export function buildSortedRealisticCatalogEntries(
+  customLabels?: Record<string, string>,
+  customImages?: Record<string, string>,
+  customRealisticIcons?: CustomRealisticIconDefinition[]
+): SortedRealisticCatalogItem[] {
+  const list: SortedRealisticCatalogItem[] = REALISTIC_ICON_KEYS.map((rKey) => ({
+    key: rKey,
+    label: getRealisticCatalogDisplayLabel(rKey, customLabels, customRealisticIcons),
+    previewSpec: customImages?.[rKey] ?? rKey,
+    isCustom: false,
+  }));
+
+  for (const cIcon of customRealisticIcons ?? []) {
+    list.push({
+      key: cIcon.key,
+      label: cIcon.label,
+      previewSpec: cIcon.imageDataUrl,
+      isCustom: true,
+    });
+  }
+
+  return list.sort((a, b) =>
+    a.label.localeCompare(b.label, 'es', { sensitivity: 'base', numeric: true })
+  );
 }
 
 export function getRealisticCatalogDisplayLabel(

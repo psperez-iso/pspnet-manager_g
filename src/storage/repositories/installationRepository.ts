@@ -73,7 +73,7 @@ export class InstallationRepository {
 
   async listAll(): Promise<Installation[]> {
     const items = await this.database.installations.toArray();
-    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return items.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base', numeric: true }));
   }
 
   async listSummaries(

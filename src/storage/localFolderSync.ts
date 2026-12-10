@@ -85,6 +85,26 @@ export async function pickAndLinkLocalBackupFolder(): Promise<ExtendedDirectoryH
   return handle;
 }
 
+export type SyncStoreKey =
+  | 'installations'
+  | 'groups'
+  | 'devices'
+  | 'windTurbines'
+  | 'interfaces'
+  | 'networks'
+  | 'ipAddresses'
+  | 'connections'
+  | 'diagrams'
+  | 'appSettings';
+
+export interface FieldDiffEntry {
+  fieldKey: string;
+  fieldLabel: string;
+  appValue: string;
+  jsonValue: string;
+  isDifferent: boolean;
+}
+
 export interface EntityDiffCounter {
   label: string;
   onlyInApp: number;
@@ -95,11 +115,17 @@ export interface EntityDiffCounter {
 
 export interface DiscrepancyItemDetail {
   id: string;
+  storeKey: SyncStoreKey;
+  entityId: string;
   category: string;
   elementName: string;
   installationName: string;
   state: 'only_in_app' | 'only_in_json' | 'modified';
+  changedFieldsSummary: string;
+  appUpdatedAt?: string;
+  jsonUpdatedAt?: string;
   professionalDetail: string;
+  fieldDiffs: FieldDiffEntry[];
 }
 
 export interface DetailedDiscrepancyReport {
@@ -110,11 +136,128 @@ export interface DetailedDiscrepancyReport {
   items: DiscrepancyItemDetail[];
 }
 
+const HUMAN_FIELD_LABELS: Record<string, string> = {
+  name: 'Nombre',
+  code: 'Siglas / Código',
+  type: 'Tipología',
+  location: 'Ubicación',
+  status: 'Estado de validación',
+  nominalPowerMw: 'Potencia Nominal (MW)',
+  releasedPowerMw: 'Potencia Liberada (MW)',
+  turbineCount: 'Nº Aerogeneradores',
+  turbineTechnologists: 'Tecnólogos Eólicos',
+  turbineTechAssignments: 'Reparto Aeros por Tecnólogo',
+  isHeaderSubstation: 'SET de Cabecera',
+  evacuationSubstationId: 'SET de Evacuación Asociada',
+  evacuationSubstationName: 'SET de Evacuación (Manual)',
+  pvConfig: 'Configuración Fotovoltaica (CTs/Trackers)',
+  avifaunaConfig: 'Configuración Avifauna',
+  chiropteraConfig: 'Configuración Quirópteros',
+  role: 'Tipo / Rol técnico',
+  vendor: 'Proveedor / Fabricante',
+  model: 'Modelo',
+  serialNumber: 'Nº de Serie',
+  groupId: 'Armario / Ubicación',
+  parentDeviceId: 'Equipo Anfitrión',
+  clusterParentId: 'Agrupación Contenedora',
+  natFirewallDeviceId: 'Firewall NAT Asociado',
+  iconOverride: 'Icono Estándar Individual',
+  realisticIconOverride: 'Icono Realista 3D Individual',
+  textColorOverride: 'Color de Texto Individual',
+  isHidden: 'Oculto en Esquemas',
+  isVirtual: 'Máquina Virtual',
+  incomingPorts: 'Puertos Entrantes',
+  outgoingPorts: 'Puertos Salientes',
+  externalAccess: 'Acceso Externo',
+  turbineNumber: 'Nº Máquina Aero',
+  technologist: 'Tecnólogo Máquina',
+  plcType: 'Tipo de PLC',
+  swVersion: 'Versión SW',
+  alarmsVersion: 'Versión Alarmas',
+  avifaunaMode: 'Modo Avifauna',
+  avifaunaTechnologist: 'Tecnólogo Avifauna',
+  hasChiroptera: 'Sistema Quirópteros',
+  chiropteraTechnologist: 'Tecnólogo Quirópteros',
+  address: 'Dirección IPv4',
+  prefixLength: 'Prefijo / Máscara CIDR',
+  gateway: 'Gateway / Puerta de enlace',
+  category: 'Categoría de IP',
+  vrfScope: 'Ámbito / VRF',
+  vlanId: 'VLAN ID',
+  networkId: 'Subred Asociada',
+  interfaceId: 'Interfaz Asociada',
+  cidr: 'Rango CIDR',
+  subsystem: 'Subsistema',
+  defaultGateway: 'Gateway por Defecto',
+  vlanTag: 'Etiqueta VLAN',
+  colorOverride: 'Color Personalizado',
+  kind: 'Clase de Puerto',
+  portLabel: 'Etiqueta de Boca',
+  vlanMode: 'Modo VLAN (Access/Trunk)',
+  nativeVlanId: 'VLAN Nativa',
+  protocolLabel: 'Protocolo',
+  validationState: 'Estado Confirmación',
+  sourceDeviceId: 'Dispositivo Origen',
+  sourcePortLabel: 'Boca Origen',
+  targetDeviceId: 'Dispositivo Destino',
+  targetPortLabel: 'Boca Destino',
+  mediumType: 'Medio Físico (ETH/FO/Serie)',
+  isNatLink: 'Enlace NAT',
+  label: 'Etiqueta Visible',
+  collapsed: 'Armario Contraído',
+  hidden: 'Oculto',
+  viewMode: 'Modo Activo de Esquema',
+  nodeLayouts: 'Posiciones (Con Armarios)',
+  nodeLayoutsNoCabinets: 'Posiciones (Sin Armarios)',
+  nodeLayoutsSimple: 'Posiciones (Esquema Simple)',
+  edgeLayouts: 'Uniones/Estilos (Con Armarios)',
+  edgeLayoutsNoCabinets: 'Uniones/Estilos (Sin Armarios)',
+  edgeLayoutsSimple: 'Uniones/Estilos (Esquema Simple)',
+  busSegments: 'Barras LAN / VLAN',
+  freeRealisticNodes: 'Iconos Realistas Libres (WAN)',
+  freeRealisticLinks: 'Líneas de Iconos Libres',
+  clusterRealisticIcons: 'Iconos 3D de Conjuntos',
+  lockedModes: 'Modos Validados/Bloqueados',
+  theme: 'Tema Visual (Claro/Oscuro)',
+  pdfDefaultTheme: 'Tema PDF por Defecto',
+  clusterBoxColorHex: 'Color Recuadros Combinados',
+  freeLinkDefaultColorHex: 'Color Líneas Iconos Libres',
+  installationTypeColors: 'Colores por Tipología',
+  subnetColorRules: 'Reglas Globales de Color CIDR',
+  roleDefaultIcons: 'Iconos Estándar por Tipo',
+  realisticRoleIcons: 'Iconos Realistas por Tipo',
+  customDeviceTypes: 'Tipos de Dispositivo Manuales',
+  customRealisticIcons: 'Iconos Realistas Manuales',
+  notes: 'Observaciones / Notas',
+  customFields: 'Campos Personalizados',
+};
+
+const IGNORED_META_KEYS = new Set([
+  'id',
+  'installationId',
+  'createdAt',
+  'updatedAt',
+  'initializedAt',
+  'lastBackupAt',
+  'ipInt',
+  'networkInt',
+  'broadcastInt',
+  'viewport',
+  'sortOrder',
+  'appVersion',
+  'schemaVersion',
+  'persistentStorageGranted',
+]);
+
 function getHumanItemLabel(
+  storeKey: SyncStoreKey,
   category: string,
   item: Record<string, unknown>,
   devNameMap: Map<string, string>
 ): string {
+  if (storeKey === 'appSettings') {
+    return 'Ajustes Globales de Administración';
+  }
   if (typeof item.name === 'string' && item.name.trim()) return item.name;
   if (typeof item.turbineNumber === 'string' && item.turbineNumber.trim()) {
     return `Aero ${item.turbineNumber}`;
@@ -132,25 +275,265 @@ function getHumanItemLabel(
   return `${category} #${String(item.id ?? '').slice(0, 8)}`;
 }
 
+function summarizeDiagramLayoutObject(
+  fieldKey: string,
+  val: unknown,
+  devNameMap: Map<string, string>,
+  grpNameMap: Map<string, string>
+): string {
+  if (!val || typeof val !== 'object') return '—';
+  if (Array.isArray(val)) {
+    if (val.length === 0) return 'Ninguno (0)';
+    const names = val
+      .slice(0, 4)
+      .map((x) =>
+        x && typeof x === 'object'
+          ? String((x as Record<string, unknown>).label ?? (x as Record<string, unknown>).id ?? '')
+          : String(x)
+      )
+      .filter(Boolean);
+    return `${val.length} elem.${names.length ? `: ${names.join(', ')}` : ''}`;
+  }
+
+  const rec = val as Record<string, Record<string, unknown>>;
+  const keys = Object.keys(rec);
+  if (keys.length === 0) return 'Sin posiciones guardadas';
+
+  if (fieldKey.startsWith('nodeLayouts')) {
+    const sample = keys.slice(0, 5).map((k) => {
+      const entry = rec[k];
+      const eName =
+        devNameMap.get(k) ?? grpNameMap.get(k) ?? k.slice(0, 8);
+      return `${eName} (${entry?.x ?? 0}, ${entry?.y ?? 0}${entry?.width ? ` · ${entry.width}×${entry.height}` : ''})`;
+    });
+    return `${keys.length} nodos ubicados — ${sample.join(' · ')}${keys.length > 5 ? ' …' : ''}`;
+  }
+
+  if (fieldKey.startsWith('edgeLayouts')) {
+    return `${keys.length} línea(s) con puntos o estilo personalizado`;
+  }
+
+  return JSON.stringify(val);
+}
+
+function formatReadableFieldValue(
+  fieldKey: string,
+  val: unknown,
+  ctx: {
+    instNameMap: Map<string, string>;
+    devNameMap: Map<string, string>;
+    grpNameMap: Map<string, string>;
+  }
+): string {
+  if (val === undefined || val === null || val === '') return '—';
+  if (typeof val === 'boolean') return val ? 'Sí' : 'No';
+  if (typeof val === 'number') return String(val);
+
+  if (typeof val === 'string') {
+    if (fieldKey === 'groupId') {
+      return ctx.grpNameMap.get(val) ?? val;
+    }
+    if (
+      fieldKey === 'deviceId' ||
+      fieldKey === 'parentDeviceId' ||
+      fieldKey === 'sourceDeviceId' ||
+      fieldKey === 'targetDeviceId' ||
+      fieldKey === 'natFirewallDeviceId' ||
+      fieldKey === 'clusterParentId'
+    ) {
+      return ctx.devNameMap.get(val) ?? val;
+    }
+    if (fieldKey === 'evacuationSubstationId') {
+      return ctx.instNameMap.get(val) ?? val;
+    }
+    if (val.startsWith('data:image/')) {
+      return `[Imagen personalizada (${Math.round(val.length / 1024)} KB)]`;
+    }
+    return val;
+  }
+
+  if (Array.isArray(val)) {
+    if (val.length === 0) return '—';
+    if (val.every((x) => typeof x === 'string' || typeof x === 'number')) {
+      return val.join(', ');
+    }
+    return summarizeDiagramLayoutObject(fieldKey, val, ctx.devNameMap, ctx.grpNameMap);
+  }
+
+  if (typeof val === 'object') {
+    const rec = val as Record<string, unknown>;
+    if (
+      fieldKey.startsWith('nodeLayouts') ||
+      fieldKey.startsWith('edgeLayouts')
+    ) {
+      return summarizeDiagramLayoutObject(
+        fieldKey,
+        val,
+        ctx.devNameMap,
+        ctx.grpNameMap
+      );
+    }
+    if (fieldKey === 'pvConfig') {
+      return `CTs: ${rec.ctCount ?? 0} · Inversores: ${rec.invertersCount ?? 0} · Trackers: ${rec.trackersCount ?? 0}`;
+    }
+    if (fieldKey === 'avifaunaConfig') {
+      if (!rec.enabled) return 'Desactivada';
+      const autoTxt = rec.allTurbinesAuto
+        ? 'Todos Auto'
+        : rec.autoTurbinesList
+          ? `Auto [${rec.autoTurbinesList}]`
+          : '';
+      const manTxt = rec.allTurbinesManual
+        ? 'Todos Manual'
+        : rec.manualTurbinesList
+          ? `Manual [${rec.manualTurbinesList}]`
+          : '';
+      const techTxt = rec.autoTechnologist ? ` (${rec.autoTechnologist})` : '';
+      return [autoTxt, manTxt].filter(Boolean).join(' · ') + techTxt || 'Activa';
+    }
+    if (fieldKey === 'chiropteraConfig') {
+      if (!rec.enabled) return 'Desactivado';
+      const listTxt = rec.allTurbinesAuto
+        ? 'Todos los aeros'
+        : `[${rec.autoTurbinesList ?? ''}]`;
+      return `${listTxt}${rec.technologist ? ` (${rec.technologist})` : ''}`;
+    }
+    const entries = Object.entries(rec).filter(
+      ([, v]) => v !== undefined && v !== '' && v !== false
+    );
+    if (entries.length === 0) return '—';
+    return entries
+      .slice(0, 6)
+      .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+      .join(' · ');
+  }
+
+  return String(val);
+}
+
+function describeNodeLayoutsSpecificChanges(
+  appLayouts: unknown,
+  jsonLayouts: unknown,
+  devNameMap: Map<string, string>,
+  grpNameMap: Map<string, string>
+): string | null {
+  const aRec = (appLayouts && typeof appLayouts === 'object' ? appLayouts : {}) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const jRec = (jsonLayouts && typeof jsonLayouts === 'object' ? jsonLayouts : {}) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const allIds = Array.from(new Set([...Object.keys(aRec), ...Object.keys(jRec)]));
+  const changedNames: string[] = [];
+
+  for (const id of allIds) {
+    if (JSON.stringify(aRec[id] ?? null) !== JSON.stringify(jRec[id] ?? null)) {
+      changedNames.push(devNameMap.get(id) ?? grpNameMap.get(id) ?? id.slice(0, 8));
+    }
+  }
+  if (changedNames.length === 0) return null;
+  return `${changedNames.length} nodo(s) movidos/ajustados: ${changedNames.slice(0, 6).join(', ')}${changedNames.length > 6 ? '…' : ''}`;
+}
+
+function buildFieldDiffsForPair(
+  appRaw: Record<string, unknown> | undefined,
+  jsonRaw: Record<string, unknown> | undefined,
+  ctx: {
+    instNameMap: Map<string, string>;
+    devNameMap: Map<string, string>;
+    grpNameMap: Map<string, string>;
+  }
+): FieldDiffEntry[] {
+  const allKeys = Array.from(
+    new Set([
+      ...Object.keys(appRaw ?? {}),
+      ...Object.keys(jsonRaw ?? {}),
+    ])
+  ).filter((k) => !IGNORED_META_KEYS.has(k));
+
+  const out: FieldDiffEntry[] = [];
+
+  for (const key of allKeys) {
+    const aVal = appRaw?.[key];
+    const jVal = jsonRaw?.[key];
+    const aCanon = JSON.stringify(aVal ?? null);
+    const jCanon = JSON.stringify(jVal ?? null);
+    const isDifferent = aCanon !== jCanon;
+
+    // En elementos modificados mostramos todas las propiedades que difieren y los campos principales no vacíos de contexto
+    const aFormatted = appRaw
+      ? formatReadableFieldValue(key, aVal, ctx)
+      : '— (No existe en App)';
+    const jFormatted = jsonRaw
+      ? formatReadableFieldValue(key, jVal, ctx)
+      : '— (No existe en JSON)';
+
+    if (!isDifferent && aFormatted === '—' && jFormatted === '—') {
+      continue;
+    }
+
+    let finalAppText = aFormatted;
+    let finalJsonText = jFormatted;
+    if (isDifferent && key.startsWith('nodeLayouts') && appRaw && jsonRaw) {
+      const movedNote = describeNodeLayoutsSpecificChanges(
+        aVal,
+        jVal,
+        ctx.devNameMap,
+        ctx.grpNameMap
+      );
+      if (movedNote) {
+        finalAppText = `${aFormatted}  [${movedNote}]`;
+      }
+    }
+
+    out.push({
+      fieldKey: key,
+      fieldLabel: HUMAN_FIELD_LABELS[key] ?? key,
+      appValue: finalAppText,
+      jsonValue: finalJsonText,
+      isDifferent,
+    });
+  }
+
+  // Poner primero los campos que difieren para lectura inmediata
+  out.sort((a, b) => Number(b.isDifferent) - Number(a.isDifferent));
+  return out;
+}
+
 function diffEntityCollectionDetailed(
+  storeKey: SyncStoreKey,
   label: string,
   appItems: Array<Record<string, unknown>>,
   jsonItems: Array<Record<string, unknown>>,
-  instNameMap: Map<string, string>,
-  devNameMap: Map<string, string>
+  ctx: {
+    instNameMap: Map<string, string>;
+    devNameMap: Map<string, string>;
+    grpNameMap: Map<string, string>;
+  }
 ): { counter: EntityDiffCounter; rows: DiscrepancyItemDetail[] } {
+  const canonicalizeWithoutTimestamps = (raw: Record<string, unknown>): string => {
+    const filtered: Record<string, unknown> = {};
+    for (const k of Object.keys(raw).sort()) {
+      if (IGNORED_META_KEYS.has(k)) continue;
+      filtered[k] = raw[k];
+    }
+    return JSON.stringify(filtered);
+  };
+
   const appMap = new Map<string, { raw: Record<string, unknown>; str: string }>();
   for (const item of appItems) {
     const id = String(item.id ?? '');
     if (!id) continue;
-    appMap.set(id, { raw: item, str: JSON.stringify(item) });
+    appMap.set(id, { raw: item, str: canonicalizeWithoutTimestamps(item) });
   }
 
   const jsonMap = new Map<string, { raw: Record<string, unknown>; str: string }>();
   for (const item of jsonItems) {
     const id = String(item.id ?? '');
     if (!id) continue;
-    jsonMap.set(id, { raw: item, str: JSON.stringify(item) });
+    jsonMap.set(id, { raw: item, str: canonicalizeWithoutTimestamps(item) });
   }
 
   let onlyInApp = 0;
@@ -159,35 +542,77 @@ function diffEntityCollectionDetailed(
   const rows: DiscrepancyItemDetail[] = [];
 
   const resolveParkName = (raw: Record<string, unknown>): string => {
-    if (label === 'Instalaciones' && typeof raw.name === 'string') return raw.name;
+    if (storeKey === 'appSettings') return 'Configuración Global';
+    if (storeKey === 'installations' && typeof raw.name === 'string') {
+      return raw.name;
+    }
     const instId = String(raw.installationId ?? '');
-    return instNameMap.get(instId) ?? 'General';
+    return ctx.instNameMap.get(instId) ?? 'General';
   };
 
   for (const [id, appEntry] of appMap.entries()) {
     const jsonEntry = jsonMap.get(id);
-    const elemName = getHumanItemLabel(label, appEntry.raw, devNameMap);
+    const elemName = getHumanItemLabel(
+      storeKey,
+      label,
+      appEntry.raw,
+      ctx.devNameMap
+    );
     const parkName = resolveParkName(appEntry.raw);
+    const appUpd =
+      typeof appEntry.raw.updatedAt === 'string'
+        ? appEntry.raw.updatedAt
+        : undefined;
 
     if (!jsonEntry) {
       onlyInApp += 1;
+      const fieldDiffs = buildFieldDiffsForPair(appEntry.raw, undefined, ctx);
       rows.push({
-        id: `${label}-${id}-app`,
+        id: `${storeKey}-${id}-app`,
+        storeKey,
+        entityId: id,
         category: label,
         elementName: elemName,
         installationName: parkName,
         state: 'only_in_app',
-        professionalDetail: `Registrado en la App Web («${parkName}»), pero ausente en el archivo JSON de referencia.`,
+        changedFieldsSummary: 'Elemento nuevo creado en la App (no está en el JSON)',
+        appUpdatedAt: appUpd,
+        professionalDetail: `Creado en la App Web («${parkName}»), aún sin guardar en el archivo JSON.`,
+        fieldDiffs,
       });
     } else if (appEntry.str !== jsonEntry.str) {
+      const fieldDiffs = buildFieldDiffsForPair(
+        appEntry.raw,
+        jsonEntry.raw,
+        ctx
+      );
+      const changedOnly = fieldDiffs.filter((f) => f.isDifferent);
+      if (changedOnly.length === 0) continue;
+
       modified += 1;
+      const jsonUpd =
+        typeof jsonEntry.raw.updatedAt === 'string'
+          ? jsonEntry.raw.updatedAt
+          : undefined;
+      const previewNames = changedOnly
+        .slice(0, 3)
+        .map((f) => f.fieldLabel)
+        .join(', ');
+      const summary = `${previewNames}${changedOnly.length > 3 ? ` (+${changedOnly.length - 3} más)` : ''} (${changedOnly.length} campo${changedOnly.length === 1 ? '' : 's'})`;
+
       rows.push({
-        id: `${label}-${id}-mod`,
+        id: `${storeKey}-${id}-mod`,
+        storeKey,
+        entityId: id,
         category: label,
         elementName: elemName,
         installationName: parkName,
         state: 'modified',
-        professionalDetail: `Configuración o atributos modificados entre la App Web y el archivo JSON («${parkName}»).`,
+        changedFieldsSummary: summary,
+        appUpdatedAt: appUpd,
+        jsonUpdatedAt: jsonUpd,
+        professionalDetail: `Campos con distinto valor: ${summary}. Pincha para comparar antes y después.`,
+        fieldDiffs,
       });
     }
   }
@@ -195,15 +620,30 @@ function diffEntityCollectionDetailed(
   for (const [id, jsonEntry] of jsonMap.entries()) {
     if (!appMap.has(id)) {
       onlyInJson += 1;
-      const elemName = getHumanItemLabel(label, jsonEntry.raw, devNameMap);
+      const elemName = getHumanItemLabel(
+        storeKey,
+        label,
+        jsonEntry.raw,
+        ctx.devNameMap
+      );
       const parkName = resolveParkName(jsonEntry.raw);
+      const jsonUpd =
+        typeof jsonEntry.raw.updatedAt === 'string'
+          ? jsonEntry.raw.updatedAt
+          : undefined;
+      const fieldDiffs = buildFieldDiffsForPair(undefined, jsonEntry.raw, ctx);
       rows.push({
-        id: `${label}-${id}-json`,
+        id: `${storeKey}-${id}-json`,
+        storeKey,
+        entityId: id,
         category: label,
         elementName: elemName,
         installationName: parkName,
         state: 'only_in_json',
-        professionalDetail: `Presente en el archivo JSON de backup («${parkName}»), pero no existe actualmente en la App Web.`,
+        changedFieldsSummary: 'Presente en el JSON pero eliminado o ausente en la App',
+        jsonUpdatedAt: jsonUpd,
+        professionalDetail: `Existe en el archivo JSON («${parkName}»), pero no está actualmente en la App Web.`,
+        fieldDiffs,
       });
     }
   }
@@ -233,6 +673,7 @@ export async function computeDiscrepanciesAgainstSnapshot(
     appIps,
     appConns,
     appDiagrams,
+    appSettingsArr,
   ] = await Promise.all([
     db.installations.toArray(),
     db.groups.toArray(),
@@ -243,6 +684,7 @@ export async function computeDiscrepanciesAgainstSnapshot(
     db.ipAddresses.toArray(),
     db.connections.toArray(),
     db.diagrams.toArray(),
+    db.appSettings.toArray(),
   ]);
 
   const asArr = (v: unknown) =>
@@ -264,23 +706,35 @@ export async function computeDiscrepanciesAgainstSnapshot(
     }
   }
 
-  const specs: Array<[string, Array<Record<string, unknown>>, Array<Record<string, unknown>>]> = [
-    ['Instalaciones', appInsts as unknown as Array<Record<string, unknown>>, asArr(parsedData.installations)],
-    ['Armarios / Ubicaciones', appGroups as unknown as Array<Record<string, unknown>>, asArr(parsedData.groups)],
-    ['Dispositivos', appDevices as unknown as Array<Record<string, unknown>>, asArr(parsedData.devices)],
-    ['Aerogeneradores', appTurbines as unknown as Array<Record<string, unknown>>, asArr(parsedData.windTurbines)],
-    ['Puertos / Interfaces', appIfaces as unknown as Array<Record<string, unknown>>, asArr(parsedData.interfaces)],
-    ['Redes CIDR', appNetworks as unknown as Array<Record<string, unknown>>, asArr(parsedData.networks)],
-    ['Direcciones IP', appIps as unknown as Array<Record<string, unknown>>, asArr(parsedData.ipAddresses)],
-    ['Conexiones', appConns as unknown as Array<Record<string, unknown>>, asArr(parsedData.connections)],
-    ['Esquemas', appDiagrams as unknown as Array<Record<string, unknown>>, asArr(parsedData.diagrams)],
+  const grpNameMap = new Map<string, string>();
+  for (const g of appGroups) grpNameMap.set(g.id, g.name);
+  for (const rawG of asArr(parsedData.groups)) {
+    if (rawG.id && rawG.name && !grpNameMap.has(String(rawG.id))) {
+      grpNameMap.set(String(rawG.id), String(rawG.name));
+    }
+  }
+
+  const specs: Array<
+    [SyncStoreKey, string, Array<Record<string, unknown>>, Array<Record<string, unknown>>]
+  > = [
+    ['installations', 'Instalaciones', appInsts as unknown as Array<Record<string, unknown>>, asArr(parsedData.installations)],
+    ['groups', 'Armarios / Ubicaciones', appGroups as unknown as Array<Record<string, unknown>>, asArr(parsedData.groups)],
+    ['devices', 'Dispositivos', appDevices as unknown as Array<Record<string, unknown>>, asArr(parsedData.devices)],
+    ['windTurbines', 'Aerogeneradores', appTurbines as unknown as Array<Record<string, unknown>>, asArr(parsedData.windTurbines)],
+    ['interfaces', 'Puertos / Interfaces', appIfaces as unknown as Array<Record<string, unknown>>, asArr(parsedData.interfaces)],
+    ['networks', 'Redes CIDR', appNetworks as unknown as Array<Record<string, unknown>>, asArr(parsedData.networks)],
+    ['ipAddresses', 'Direcciones IP', appIps as unknown as Array<Record<string, unknown>>, asArr(parsedData.ipAddresses)],
+    ['connections', 'Conexiones', appConns as unknown as Array<Record<string, unknown>>, asArr(parsedData.connections)],
+    ['diagrams', 'Esquemas', appDiagrams as unknown as Array<Record<string, unknown>>, asArr(parsedData.diagrams)],
+    ['appSettings', 'Ajustes Globales', appSettingsArr as unknown as Array<Record<string, unknown>>, asArr(parsedData.appSettings)],
   ];
 
   const categories: EntityDiffCounter[] = [];
   const items: DiscrepancyItemDetail[] = [];
+  const ctx = { instNameMap, devNameMap, grpNameMap };
 
-  for (const [lbl, aList, jList] of specs) {
-    const res = diffEntityCollectionDetailed(lbl, aList, jList, instNameMap, devNameMap);
+  for (const [sKey, lbl, aList, jList] of specs) {
+    const res = diffEntityCollectionDetailed(sKey, lbl, aList, jList, ctx);
     categories.push(res.counter);
     items.push(...res.rows);
   }
@@ -303,6 +757,44 @@ export async function computeDiscrepanciesAgainstSnapshot(
     categories,
     items,
   };
+}
+
+/**
+ * Aplica selectivamente la versión del archivo JSON sobre UN ÚNICO elemento discrepante
+ * sin machacar el resto de cambios locales que tengas en la aplicación.
+ */
+export async function applyJsonVersionForSingleDiscrepancy(
+  rawJsonText: string,
+  item: DiscrepancyItemDetail
+): Promise<void> {
+  db.assertWritable();
+  const parsed = JSON.parse(rawJsonText) as Partial<QuickFullSnapshotFile>;
+  if (!parsed.data) {
+    throw new Error('El archivo JSON no contiene datos válidos.');
+  }
+
+  const rawCollection = (
+    Array.isArray(parsed.data[item.storeKey]) ? parsed.data[item.storeKey] : []
+  ) as Array<Record<string, unknown>>;
+
+  const jsonRecord = rawCollection.find(
+    (r) => String(r.id ?? '') === item.entityId
+  );
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tableRef = (db as unknown as Record<string, any>)[item.storeKey];
+  if (!tableRef) {
+    throw new Error(`Tabla desconocida: ${item.storeKey}`);
+  }
+
+  if (item.state === 'only_in_app') {
+    // En el JSON no existía este elemento -> eliminarlo localmente para igualarlo al JSON
+    if (item.storeKey === 'appSettings') return;
+    await tableRef.delete(item.entityId);
+  } else if (jsonRecord) {
+    // `only_in_json` o `modified` -> escribir exactamente el registro del JSON en IndexedDB
+    await tableRef.put(jsonRecord);
+  }
 }
 
 export interface BackupFreshnessComparison {

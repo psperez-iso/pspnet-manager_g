@@ -10,7 +10,6 @@ import {
   PenLine,
   Redo2,
   RefreshCw,
-  Search,
   Settings,
   Undo2,
   Upload,
@@ -26,10 +25,10 @@ import {
   compareSnapshotJsonWithLocalDb,
   evaluateGlobalSyncHealth,
   exportSnapshotDirectlyToLinkedFolder,
-  type DiscrepancyItemDetail,
   type GlobalSyncHealthResult,
 } from '../../storage/localFolderSync';
-import { formatDateTimeEs, normalizeForSearch } from '../../utils/sanitize';
+import { formatDateTimeEs } from '../../utils/sanitize';
+import { SyncDiscrepanciesInspectorModal } from './SyncDiscrepanciesInspectorModal';
 import { useAppContext } from '../../app/AppContext';
 
 export const GlobalSyncHeaderBar: React.FC = () => {
@@ -56,10 +55,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const [showDetailsPopover, setShowDetailsPopover] = useState(false);
 
   const [showDetailedModal, setShowDetailedModal] = useState(false);
-  const [detailFilterQuery, setDetailFilterQuery] = useState('');
-  const [detailStateFilter, setDetailStateFilter] = useState<
-    'all' | 'only_in_app' | 'only_in_json' | 'modified'
-  >('all');
 
   const [syncBadgeText, setSyncBadgeText] = useState<string | null>(null);
   const [syncBadgeFading, setSyncBadgeFading] = useState(false);
@@ -237,19 +232,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     await runCheck(false);
   };
 
-  const detailedItems: DiscrepancyItemDetail[] =
-    health.newestFileComparison?.discrepancyReport.items ?? [];
 
-  const filteredDetailItems = detailedItems.filter((it) => {
-    if (detailStateFilter !== 'all' && it.state !== detailStateFilter) {
-      return false;
-    }
-    if (!detailFilterQuery.trim()) return true;
-    const q = normalizeForSearch(detailFilterQuery);
-    return normalizeForSearch(
-      `${it.category} ${it.elementName} ${it.installationName} ${it.professionalDetail}`
-    ).includes(q);
-  });
 
   const isOrangeWorking = !health.synced && workingFromSyncedBase;
 
@@ -610,160 +593,20 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL PROFESIONAL DE AUDITORÍA DE DISCREPANCIAS («Ver más») */}
-      {showDetailedModal && health.newestFileComparison && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Informe Comparativo de Discrepancias de Sincronización
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Comparativa entre la <strong>Base Local (App Web)</strong> y el archivo de copia más reciente{' '}
-                  <strong className="font-mono text-emerald-600 dark:text-emerald-400">
-                    {health.newestFileComparison.fileName}
-                  </strong>{' '}
-                  ({formatDateTimeEs(health.newestFileComparison.fileExportedAt)}).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDetailedModal(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="relative min-w-[220px] flex-1">
-                <Search className="pointer-events-none absolute top-2 left-3 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="search"
-                  value={detailFilterQuery}
-                  onChange={(e) => setDetailFilterQuery(e.target.value)}
-                  placeholder="Filtrar por dispositivo, parque o categoría…"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
-              </div>
-
-              <select
-                value={detailStateFilter}
-                onChange={(e) =>
-                  setDetailStateFilter(
-                    e.target.value as
-                      | 'all'
-                      | 'only_in_app'
-                      | 'only_in_json'
-                      | 'modified'
-                  )
-                }
-                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="all">
-                  Todos los estados ({detailedItems.length})
-                </option>
-                <option value="only_in_app">Sólo en App Web (sin guardar en JSON)</option>
-                <option value="only_in_json">Sólo en JSON de backup (no cargado en App)</option>
-                <option value="modified">Modificados entre ambos</option>
-              </select>
-            </div>
-
-            <div className="mt-4 max-h-[52vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
-                  <tr>
-                    <th className="px-3 py-2.5">Categoría</th>
-                    <th className="px-3 py-2.5">Elemento</th>
-                    <th className="px-3 py-2.5">Instalación / Parque</th>
-                    <th className="px-3 py-2.5">Estado Comparativo</th>
-                    <th className="px-3 py-2.5">Detalle Técnico</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                  {filteredDetailItems.map((row) => (
-                    <tr
-                      key={row.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-900/40"
-                    >
-                      <td className="px-3 py-2 font-semibold text-slate-700 dark:text-slate-300">
-                        {row.category}
-                      </td>
-                      <td className="px-3 py-2 font-bold text-slate-900 dark:text-white">
-                        {row.elementName}
-                      </td>
-                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
-                        {row.installationName}
-                      </td>
-                      <td className="px-3 py-2">
-                        {row.state === 'only_in_app' && (
-                          <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                            Sólo en App Web
-                          </span>
-                        )}
-                        {row.state === 'only_in_json' && (
-                          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                            Sólo en JSON Backup
-                          </span>
-                        )}
-                        {row.state === 'modified' && (
-                          <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
-                            Difiere (Modificado)
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
-                        {row.professionalDetail}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-              <span className="text-xs text-slate-500">
-                Mostrando {filteredDetailItems.length} de {detailedItems.length} discrepancias.
-              </span>
-              <div className="flex items-center gap-2">
-                {health.folderName && !readOnly && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setShowDetailedModal(false);
-                      await handleSaveToFolderNow();
-                    }}
-                    className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"
-                  >
-                    Guardar datos de la App en Carpeta
-                  </button>
-                )}
-                {!readOnly && (
-                  <button
-                    type="button"
-  onClick={requestConfirmImportSelectedFolderJson}
-                    className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                  >
-                    Restaurar desde «{health.newestFileComparison.fileName}»
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowDetailedModal(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Cerrar
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL INTERACTIVO CAMPO A CAMPO DE DISCREPANCIAS («Ver más») */}
+      <SyncDiscrepanciesInspectorModal
+        open={showDetailedModal && Boolean(health.newestFileComparison)}
+        comparison={health.newestFileComparison ?? null}
+        folderName={health.folderName}
+        readOnly={readOnly}
+        onSaveAppToFolder={handleSaveToFolderNow}
+        onRequestRestoreFullJson={requestConfirmImportSelectedFolderJson}
+        onAfterSingleItemApplied={async () => {
+          await refreshSettings();
+          await runCheck(false);
+        }}
+        onClose={() => setShowDetailedModal(false)}
+      />
     </div>
   );
 };

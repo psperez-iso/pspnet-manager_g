@@ -12,14 +12,12 @@ import {
 import {
   CONNECTION_STATES,
   CONNECTION_STATE_LABELS,
-  REALISTIC_ICON_KEYS,
-  SELECTABLE_DEVICE_ROLES,
+
   mapPortTypeToInterfaceKind,
   mapPortTypeToMedium,
   type CablePortType,
   type ConnectionValidationState,
   type DeviceRole,
-  type RealisticIconKey,
 } from '../../domain/models/catalogs';
 import type { Device, Installation } from '../../domain/models/entities';
 import { groupRepository } from '../../storage/repositories/groupRepository';
@@ -34,13 +32,14 @@ import {
   type CustomFieldRow,
 } from '../../components/ui/CustomFieldsEditor';
 import {
+  buildSortedRoleOptions,
   DeviceIconBadge,
   getRoleDisplayLabel,
   readAndResizeIconImageFile,
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
 import {
-  getRealisticCatalogDisplayLabel,
+  buildSortedRealisticCatalogEntries,
   RealisticDeviceIllustration,
   resolveRealisticIconSpec,
 } from '../../components/ui/RealisticNetworkIcons';
@@ -553,11 +552,15 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 onChange={(e) => handleInstallationChange(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
-                {installations.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.name}
-                  </option>
-                ))}
+                {[...installations]
+                  .sort((a, b) =>
+                    a.name.localeCompare(b.name, 'es', { numeric: true })
+                  )
+                  .map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.name}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -617,14 +620,12 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 onChange={(e) => setRole(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
-                {SELECTABLE_DEVICE_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {getRoleDisplayLabel(r, settings?.roleCustomLabels, settings?.customDeviceTypes)}
-                  </option>
-                ))}
-                {(settings?.customDeviceTypes ?? []).map((ct) => (
-                  <option key={ct.key} value={ct.key}>
-                    {ct.label} (Personalizado)
+                {buildSortedRoleOptions(
+                  settings?.roleCustomLabels,
+                  settings?.customDeviceTypes
+                ).map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -1153,21 +1154,18 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
-                const effImg =
-                  settings?.realisticCatalogCustomImages?.[rKey] ?? rKey;
-                const effLbl = getRealisticCatalogDisplayLabel(
-                  rKey,
-                  settings?.realisticCatalogCustomLabels,
-                  settings?.customRealisticIcons
-                );
-                const isSelected = realisticIconOverride === rKey;
+              {buildSortedRealisticCatalogEntries(
+                settings?.realisticCatalogCustomLabels,
+                settings?.realisticCatalogCustomImages,
+                settings?.customRealisticIcons
+              ).map((item) => {
+                const isSelected = realisticIconOverride === item.key;
                 return (
                   <button
-                    key={rKey}
+                    key={item.key}
                     type="button"
                     onClick={() => {
-                      setRealisticIconOverride(rKey);
+                      setRealisticIconOverride(item.key);
                       setRealisticPickerOpen(false);
                     }}
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center text-[11px] transition ${
@@ -1177,39 +1175,15 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     }`}
                   >
                     <RealisticDeviceIllustration
-                      spec={effImg}
+                      spec={item.previewSpec}
                       className="h-10 w-14"
                     />
                     <span className="line-clamp-2 font-semibold text-slate-800 dark:text-slate-200">
-                      {effLbl}
+                      {item.label}
                     </span>
                   </button>
                 );
               })}
-
-              {(settings?.customRealisticIcons ?? []).map((cIcon) => (
-                <button
-                  key={cIcon.key}
-                  type="button"
-                  onClick={() => {
-                    setRealisticIconOverride(cIcon.key);
-                    setRealisticPickerOpen(false);
-                  }}
-                  className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center text-[11px] transition ${
-                    realisticIconOverride === cIcon.key
-                      ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
-                      : 'border-sky-500/35 hover:border-sky-400'
-                  }`}
-                >
-                  <RealisticDeviceIllustration
-                    spec={cIcon.imageDataUrl}
-                    className="h-10 w-14"
-                  />
-                  <span className="line-clamp-2 font-semibold text-slate-800 dark:text-slate-200">
-                    {cIcon.label}
-                  </span>
-                </button>
-              ))}
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">

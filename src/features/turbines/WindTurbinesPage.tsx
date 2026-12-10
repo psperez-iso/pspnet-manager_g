@@ -195,7 +195,7 @@ export const WindTurbinesPage: React.FC = () => {
       (t) => !removedSet.has(t)
     );
     const customs = settings?.customFaunaTechnologists ?? [];
-    return Array.from(new Set([...defaults, ...customs]));
+    return Array.from(new Set([...defaults, ...customs])).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [
     settings?.customFaunaTechnologists,
     settings?.removedDefaultFaunaTechnologists,
@@ -241,7 +241,7 @@ export const WindTurbinesPage: React.FC = () => {
         ...WIND_TECHNOLOGISTS,
         ...(settings?.customWindTechnologists ?? []),
       ])
-    );
+    ).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [settings?.customWindTechnologists]);
 
   const ALL_TURBINE_FILTER_OPTIONS = [

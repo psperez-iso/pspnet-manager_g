@@ -906,11 +906,18 @@ export const ImportsPage: React.FC = () => {
                       }
                       className="rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     >
-                      {INSTALLATION_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {INSTALLATION_TYPE_LABELS[t]}
-                        </option>
-                      ))}
+                      {[...INSTALLATION_TYPES]
+                        .sort((a, b) =>
+                          INSTALLATION_TYPE_LABELS[a].localeCompare(
+                            INSTALLATION_TYPE_LABELS[b],
+                            'es'
+                          )
+                        )
+                        .map((t) => (
+                          <option key={t} value={t}>
+                            {INSTALLATION_TYPE_LABELS[t]}
+                          </option>
+                        ))}
                     </select>
                   </div>
                   {matchedExistingByNewName && (

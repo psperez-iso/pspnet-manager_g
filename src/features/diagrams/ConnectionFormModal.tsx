@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Palette, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   CONNECTION_MEDIA,
   CONNECTION_MEDIUM_LABELS,
@@ -9,9 +9,18 @@ import {
   type ConnectionMediumType,
   type ConnectionValidationState,
 } from '../../domain/models/catalogs';
-import type { Connection, Device } from '../../domain/models/entities';
+import type {
+  Connection,
+  Device,
+  Diagram,
+  DiagramCabinetViewMode,
+  EdgeLineDashStyle,
+  EdgeVisualStyleOverride,
+} from '../../domain/models/entities';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { AppColorPalettePicker } from '../../components/ui/AppColorPalettePicker';
+import { diagramRepository } from '../../storage/repositories/diagramRepository';
 import { getRoleDisplayLabel } from '../../components/ui/DeviceIconBadge';
 import { useAppContext } from '../../app/AppContext';
 import { connectionRepository } from '../../storage/repositories/connectionRepository';
@@ -27,6 +36,10 @@ interface ConnectionFormModalProps {
     targetDeviceId: string;
     targetInterfaceId?: string;
   } | null;
+  diagramId?: string;
+  activeViewMode?: DiagramCabinetViewMode;
+  currentEdgeStyle?: EdgeVisualStyleOverride;
+  onDiagramUpdated?: (updated: Diagram) => void;
   readOnly: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -38,6 +51,10 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
   devices,
   editingConnection,
   initialDraft,
+  diagramId,
+  activeViewMode,
+  currentEdgeStyle,
+  onDiagramUpdated,
   readOnly,
   onClose,
   onSaved,
@@ -58,6 +75,15 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
+
+  const [customStrokeColor, setCustomStrokeColor] = useState<string>('');
+  const [customDashStyle, setCustomDashStyle] = useState<
+    EdgeLineDashStyle | 'auto'
+  >('auto');
+  const [customStrokeWidth, setCustomStrokeWidth] = useState<string>('auto');
+  const [customAnimated, setCustomAnimated] = useState<boolean>(false);
+  const [resetLabelRatiosRequested, setResetLabelRatiosRequested] =
+    useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -78,6 +104,15 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setIsNatLink(Boolean(editingConnection.isNatLink));
       setLabel(editingConnection.label ?? '');
       setNotes(editingConnection.notes);
+      setCustomStrokeColor(currentEdgeStyle?.strokeColor ?? '');
+      setCustomDashStyle(currentEdgeStyle?.dashStyle ?? 'auto');
+      setCustomStrokeWidth(
+        currentEdgeStyle?.strokeWidth !== undefined
+          ? String(currentEdgeStyle.strokeWidth)
+          : 'auto'
+      );
+      setCustomAnimated(Boolean(currentEdgeStyle?.animated));
+      setResetLabelRatiosRequested(false);
     } else if (initialDraft) {
       setSourceDeviceId(initialDraft.sourceDeviceId);
       setSourceInterfaceId(initialDraft.sourceInterfaceId ?? '');
@@ -91,6 +126,11 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setIsNatLink(false);
       setLabel('');
       setNotes('');
+      setCustomStrokeColor('');
+      setCustomDashStyle('auto');
+      setCustomStrokeWidth('auto');
+      setCustomAnimated(false);
+      setResetLabelRatiosRequested(false);
     } else {
       setSourceDeviceId(devices[0]?.id ?? '');
       setSourceInterfaceId('');
@@ -104,8 +144,13 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setIsNatLink(false);
       setLabel('');
       setNotes('');
+      setCustomStrokeColor('');
+      setCustomDashStyle('auto');
+      setCustomStrokeWidth('auto');
+      setCustomAnimated(false);
+      setResetLabelRatiosRequested(false);
     }
-  }, [open, editingConnection, initialDraft, devices]);
+  }, [open, editingConnection, initialDraft, devices, currentEdgeStyle]);
 
   const sourceInterfaces = useLiveQuery(
     () =>
@@ -151,6 +196,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
     setError(null);
     setSubmitting(true);
     try {
+      let targetEdgeId: string;
       if (editingConnection) {
         await connectionRepository.update(editingConnection.id, {
           sourceInterfaceId: sourceInterfaceId || undefined,
@@ -164,9 +210,9 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           label: label || undefined,
           notes,
         });
-        onSaved('Enlace topológico actualizado.');
+        targetEdgeId = editingConnection.id;
       } else {
-        await connectionRepository.create({
+        const createdConn = await connectionRepository.create({
           installationId,
           sourceDeviceId,
           sourceInterfaceId: sourceInterfaceId || undefined,
@@ -181,8 +227,59 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           label: label || undefined,
           notes,
         });
-        onSaved('Nuevo enlace explícito registrado en IndexedDB.');
+        targetEdgeId = createdConn.id;
       }
+
+      if (diagramId && activeViewMode) {
+        const hasAnyVisualCustom =
+          Boolean(customStrokeColor) ||
+          customDashStyle !== 'auto' ||
+          customStrokeWidth !== 'auto' ||
+          customAnimated;
+
+        if (!hasAnyVisualCustom && resetLabelRatiosRequested) {
+          const upd = await diagramRepository.resetEdgeVisualStyle(
+            diagramId,
+            targetEdgeId,
+            activeViewMode
+          );
+          onDiagramUpdated?.(upd);
+        } else if (
+          hasAnyVisualCustom ||
+          currentEdgeStyle !== undefined ||
+          resetLabelRatiosRequested
+        ) {
+          const upd = await diagramRepository.updateEdgeVisualStyle(
+            diagramId,
+            targetEdgeId,
+            activeViewMode,
+            {
+              strokeColor: customStrokeColor || undefined,
+              dashStyle:
+                customDashStyle === 'auto' ? undefined : customDashStyle,
+              strokeWidth:
+                customStrokeWidth === 'auto'
+                  ? undefined
+                  : Number(customStrokeWidth),
+              animated: customAnimated || undefined,
+              ...(resetLabelRatiosRequested
+                ? {
+                    centerLabelPosRatio: undefined,
+                    sourcePillPosRatio: undefined,
+                    targetPillPosRatio: undefined,
+                  }
+                : {}),
+            }
+          );
+          onDiagramUpdated?.(upd);
+        }
+      }
+
+      onSaved(
+        editingConnection
+          ? 'Enlace y estilo visual actualizados.'
+          : 'Nuevo enlace registrado correctamente.'
+      );
       onClose();
     } catch (err) {
       setError(
@@ -506,6 +603,114 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
               />
             </div>
           </div>
+
+          {diagramId && activeViewMode && (
+            <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.04] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Palette className="h-4 w-4 text-emerald-500" />
+                  <div>
+                    <span className="block font-bold text-slate-900 dark:text-white">
+                      Estilo visual exclusivo de esta línea en este esquema (
+                      {activeViewMode === 'simple'
+                        ? 'Simple'
+                        : activeViewMode === 'with_cabinets'
+                          ? 'Con Armarios'
+                          : 'Sin Armarios'}
+                      )
+                    </span>
+                    <span className="block text-[11px] text-slate-500">
+                      Cualquier cambio de color, trazo o grosor aquí sólo afecta a esta línea y a este modo de esquema.
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={readOnly || submitting}
+                  onClick={() => {
+                    setCustomStrokeColor('');
+                    setCustomDashStyle('auto');
+                    setCustomStrokeWidth('auto');
+                    setCustomAnimated(false);
+                    setResetLabelRatiosRequested(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restaurar estilo y posición etiquetas</span>
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">
+                  Color de esta línea {customStrokeColor ? `(${customStrokeColor})` : '(Automático por VLAN / medio)'}
+                </span>
+                <AppColorPalettePicker
+                  value={customStrokeColor || '#10b981'}
+                  onChange={(hex) => setCustomStrokeColor(hex)}
+                  disabled={readOnly || submitting}
+                  allowClear
+                  onClear={() => setCustomStrokeColor('')}
+                  compact
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                    Tipo de trazo
+                  </label>
+                  <select
+                    disabled={readOnly || submitting}
+                    value={customDashStyle}
+                    onChange={(e) =>
+                      setCustomDashStyle(
+                        e.target.value as EdgeLineDashStyle | 'auto'
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  >
+                    <option value="auto">Automático</option>
+                    <option value="solid">Continuo (──────)</option>
+                    <option value="dashed">Discontinuo (─ ─ ─ ─)</option>
+                    <option value="dotted">Punteado (············)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                    Grosor de línea
+                  </label>
+                  <select
+                    disabled={readOnly || submitting}
+                    value={customStrokeWidth}
+                    onChange={(e) => setCustomStrokeWidth(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  >
+                    <option value="auto">Normal por defecto (2.1 px)</option>
+                    <option value="1.5">Fino (1.5 px)</option>
+                    <option value="2.8">Medio (2.8 px)</option>
+                    <option value="3.8">Grueso (3.8 px)</option>
+                    <option value="5">Muy grueso (5.0 px)</option>
+                  </select>
+                </div>
+
+                <div className="flex items-end pb-1">
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      disabled={readOnly || submitting}
+                      checked={customAnimated}
+                      onChange={(e) => setCustomAnimated(e.target.checked)}
+                      className="h-4 w-4 rounded text-emerald-500"
+                    />
+                    <span>Animación de flujo activa</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div

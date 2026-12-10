@@ -580,7 +580,9 @@ export async function downloadNetworkSmartTemplateExcel(
 
   const wsCat = wb.addWorksheet('_Catalogos');
   wsCat.state = 'veryHidden';
-  const roleOptions = SELECTABLE_DEVICE_ROLES.map((r) => DEVICE_ROLE_LABELS[r]);
+  const roleOptions = SELECTABLE_DEVICE_ROLES.map((r) => DEVICE_ROLE_LABELS[r]).sort(
+    (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })
+  );
   roleOptions.forEach((lbl, idx) => {
     wsCat.getCell(idx + 1, 1).value = lbl;
   });
@@ -876,7 +878,7 @@ export async function downloadInstallationsTemplateExcel(
       });
     }
 
-    WIND_TECHNOLOGISTS.forEach((t, idx) => {
+    [...WIND_TECHNOLOGISTS].sort((a, b) => a.localeCompare(b, 'es')).forEach((t, idx) => {
       wsCat.getCell(idx + 1, 1).value = t;
     });
 
@@ -1304,7 +1306,7 @@ export async function downloadTurbinesSmartTemplateExcel(
 
   const wsCat = wb.addWorksheet('_Catalogos');
   wsCat.state = 'veryHidden';
-  WIND_TECHNOLOGISTS.forEach((t, i) => {
+  [...WIND_TECHNOLOGISTS].sort((a, b) => a.localeCompare(b, 'es')).forEach((t, i) => {
     wsCat.getCell(i + 1, 1).value = t;
   });
   ['Ninguna', 'Automática', 'Manual'].forEach((m, i) => {
@@ -1313,7 +1315,7 @@ export async function downloadTurbinesSmartTemplateExcel(
   ['NO', 'SI'].forEach((c, i) => {
     wsCat.getCell(i + 1, 3).value = c;
   });
-  DEFAULT_AVIFAUNA_TECHNOLOGISTS.forEach((ft, i) => {
+  [...DEFAULT_AVIFAUNA_TECHNOLOGISTS].sort((a, b) => a.localeCompare(b, 'es')).forEach((ft, i) => {
     wsCat.getCell(i + 1, 4).value = ft;
   });
 

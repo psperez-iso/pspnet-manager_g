@@ -35,7 +35,6 @@ import {
   INVENTORY_COLUMN_KEYS,
   INVENTORY_COLUMN_LABELS,
   IP_CATEGORY_LABELS,
-  SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
   type InstallationType,
   type InventoryColumnKey,
@@ -53,6 +52,7 @@ import {
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import {
+  buildSortedRoleOptions,
   DeviceIconBadge,
   getDeviceEffectiveTextColor,
   getRoleDisplayLabel,
@@ -1284,11 +1284,18 @@ export const InventoryPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todos los tipos de planta</option>
-                {INSTALLATION_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {INSTALLATION_TYPE_LABELS[t]}
-                  </option>
-                ))}
+                {[...INSTALLATION_TYPES]
+                  .sort((a, b) =>
+                    INSTALLATION_TYPE_LABELS[a].localeCompare(
+                      INSTALLATION_TYPE_LABELS[b],
+                      'es'
+                    )
+                  )
+                  .map((t) => (
+                    <option key={t} value={t}>
+                      {INSTALLATION_TYPE_LABELS[t]}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -1306,10 +1313,13 @@ export const InventoryPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todas las instalaciones ({installations.length})</option>
-                {installations
+                {[...installations]
                   .filter(
                     (inst) =>
                       instTypeFilter === 'all' || inst.type === instTypeFilter
+                  )
+                  .sort((a, b) =>
+                    a.name.localeCompare(b.name, 'es', { numeric: true })
                   )
                   .map((inst) => (
                     <option key={inst.id} value={inst.id}>
@@ -1353,14 +1363,12 @@ export const InventoryPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todos los tipos</option>
-                {SELECTABLE_DEVICE_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {getRoleDisplayLabel(r, settings?.roleCustomLabels, settings?.customDeviceTypes)}
-                  </option>
-                ))}
-                {(settings?.customDeviceTypes ?? []).map((ct) => (
-                  <option key={ct.key} value={ct.key}>
-                    {ct.label}
+                {buildSortedRoleOptions(
+                  settings?.roleCustomLabels,
+                  settings?.customDeviceTypes
+                ).map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -1406,7 +1414,11 @@ export const InventoryPage: React.FC = () => {
               >
                 <option value="all">Todas las ubicaciones / armarios</option>
                 <option value="unassigned">Sin grupo asignado</option>
-                {groupsForFilter.map((grp) => (
+                {[...groupsForFilter]
+                  .sort((a, b) =>
+                    a.name.localeCompare(b.name, 'es', { numeric: true })
+                  )
+                  .map((grp) => (
                   <option key={grp.id} value={grp.id}>
                     {grp.name}
                   </option>
@@ -1429,7 +1441,11 @@ export const InventoryPage: React.FC = () => {
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
                   <option value="all">Todas las redes CIDR / VLANs</option>
-                  {networksForFilter.map((net) => (
+                  {[...networksForFilter]
+                    .sort((a, b) =>
+                      a.name.localeCompare(b.name, 'es', { numeric: true })
+                    )
+                    .map((net) => (
                     <option key={net.id} value={net.id}>
                       {net.name} ({net.cidr}{net.vlanId ? ` · VLAN ${net.vlanId}` : ''})
                     </option>
@@ -1452,7 +1468,11 @@ export const InventoryPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="all">Todos los proveedores</option>
-                {distinctVendors.map((v) => (
+                {[...distinctVendors]
+                  .sort((a, b) =>
+                    a.localeCompare(b, 'es', { numeric: true })
+                  )
+                  .map((v) => (
                   <option key={v} value={v}>
                     {v}
                   </option>

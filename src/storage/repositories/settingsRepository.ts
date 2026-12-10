@@ -81,6 +81,7 @@ export class SettingsRepository {
         dashboardWidgets:
           existing.dashboardWidgets ?? [...DEFAULT_DASHBOARD_WIDGETS],
         clusterBoxColorHex: existing.clusterBoxColorHex ?? '#f59e0b',
+        freeLinkDefaultColorHex: existing.freeLinkDefaultColorHex ?? '#0ea5e9',
         pdfDefaultTheme: existing.pdfDefaultTheme ?? 'light',
       };
     }
@@ -117,6 +118,7 @@ export class SettingsRepository {
     installationColumns?: InstallationColumnKey[];
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
+    freeLinkDefaultColorHex?: string;
     pdfDefaultTheme?: ThemeMode;
   }): Promise<AppSettings> {
     this.database.assertWritable();
@@ -216,6 +218,9 @@ export class SettingsRepository {
             : {}),
           ...(parsed.clusterBoxColorHex !== undefined
             ? { clusterBoxColorHex: parsed.clusterBoxColorHex }
+            : {}),
+          ...(parsed.freeLinkDefaultColorHex !== undefined
+            ? { freeLinkDefaultColorHex: parsed.freeLinkDefaultColorHex }
             : {}),
           ...(parsed.pdfDefaultTheme !== undefined
             ? { pdfDefaultTheme: parsed.pdfDefaultTheme }

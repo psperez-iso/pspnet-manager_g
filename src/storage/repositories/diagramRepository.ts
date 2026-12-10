@@ -6,6 +6,7 @@ import type {
   DiagramCabinetViewMode,
   DiagramLayerFlags,
   EdgeLayoutEntry,
+  EdgeVisualStyleOverride,
   FreeRealisticLinkVisual,
   FreeRealisticNodeVisual,
   NodeLayoutEntry,
@@ -130,6 +131,7 @@ export class DiagramRepository {
       layerFlagsSimple: getDiagramModeLayerFlags(d, 'simple'),
       freeRealisticNodes: d.freeRealisticNodes ?? [],
       freeRealisticLinks: d.freeRealisticLinks ?? [],
+      clusterRealisticIcons: d.clusterRealisticIcons ?? {},
       lockedModes: d.lockedModes ?? {},
       unconfiguredInLockedModes: d.unconfiguredInLockedModes ?? {},
     };
@@ -545,6 +547,154 @@ export class DiagramRepository {
       }
     );
 
+    return updated;
+  }
+
+  /**
+   * Actualiza el estilo visual (color, grosor, trazo, animación o posición de etiqueta a lo largo de la línea)
+   * afectando EXCLUSIVAMENTE a esa línea y a ese modo de esquema.
+   */
+  async updateEdgeVisualStyle(
+    diagramId: string,
+    edgeId: string,
+    mode: DiagramCabinetViewMode,
+    stylePatch: Partial<EdgeVisualStyleOverride>,
+    freeLinkLabelPatch?: string
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+    if (existing.lockedModes?.[mode]) return existing;
+
+    if (edgeId.startsWith('freelink-')) {
+      const nextLinks = (existing.freeRealisticLinks ?? []).map((lk) => {
+        if (lk.id !== edgeId) return lk;
+        const prevModeStyle = lk.styleByMode?.[mode] ?? {};
+        const mergedStyle: EdgeVisualStyleOverride = {
+          ...prevModeStyle,
+          ...stylePatch,
+        };
+        return {
+          ...lk,
+          ...(freeLinkLabelPatch !== undefined
+            ? { label: sanitizeText(freeLinkLabelPatch) || undefined }
+            : {}),
+          styleByMode: {
+            ...(lk.styleByMode ?? {}),
+            [mode]: mergedStyle,
+          },
+        };
+      });
+      const updated: Diagram = {
+        ...existing,
+        freeRealisticLinks: nextLinks,
+        updatedAt: nowIso(),
+      };
+      await this.database.diagrams.put(updated);
+      return updated;
+    }
+
+    const currentEdges = { ...getDiagramModeEdgeLayouts(existing, mode) };
+    const prevEntry = currentEdges[edgeId] ?? { connectionId: edgeId };
+    currentEdges[edgeId] = {
+      ...prevEntry,
+      styleOverride: {
+        ...(prevEntry.styleOverride ?? {}),
+        ...stylePatch,
+      },
+    };
+
+    const updated: Diagram = {
+      ...existing,
+      ...(mode === 'simple'
+        ? { edgeLayoutsSimple: currentEdges }
+        : mode === 'without_cabinets'
+          ? { edgeLayoutsNoCabinets: currentEdges }
+          : { edgeLayouts: currentEdges }),
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  /**
+   * Restaura el estilo visual automático y la posición predeterminada de las etiquetas de una línea en un modo concreto.
+   */
+  async resetEdgeVisualStyle(
+    diagramId: string,
+    edgeId: string,
+    mode: DiagramCabinetViewMode
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+    if (existing.lockedModes?.[mode]) return existing;
+
+    if (edgeId.startsWith('freelink-')) {
+      const nextLinks = (existing.freeRealisticLinks ?? []).map((lk) => {
+        if (lk.id !== edgeId) return lk;
+        const nextByMode = { ...(lk.styleByMode ?? {}) };
+        delete nextByMode[mode];
+        return { ...lk, styleByMode: nextByMode };
+      });
+      const updated: Diagram = {
+        ...existing,
+        freeRealisticLinks: nextLinks,
+        updatedAt: nowIso(),
+      };
+      await this.database.diagrams.put(updated);
+      return updated;
+    }
+
+    const currentEdges = { ...getDiagramModeEdgeLayouts(existing, mode) };
+    if (currentEdges[edgeId]) {
+      const copy = { ...currentEdges[edgeId] };
+      delete copy.styleOverride;
+      currentEdges[edgeId] = copy;
+    }
+
+    const updated: Diagram = {
+      ...existing,
+      ...(mode === 'simple'
+        ? { edgeLayoutsSimple: currentEdges }
+        : mode === 'without_cabinets'
+          ? { edgeLayoutsNoCabinets: currentEdges }
+          : { edgeLayouts: currentEdges }),
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  /**
+   * Guarda o restaura el icono realista 3D de un conjunto agrupado (ej. Conjunto Trackers, Conjunto Inversores)
+   * afectando EXCLUSIVAMENTE a este parque en el modo Esquema Simple.
+   */
+  async updateClusterRealisticIcon(
+    diagramId: string,
+    clusterKey: string,
+    iconSpec?: string
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const nextClusterIcons = { ...(existing.clusterRealisticIcons ?? {}) };
+    if (iconSpec && iconSpec.trim()) {
+      nextClusterIcons[clusterKey] = iconSpec.trim();
+    } else {
+      delete nextClusterIcons[clusterKey];
+    }
+
+    const updated: Diagram = {
+      ...existing,
+      clusterRealisticIcons: nextClusterIcons,
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
     return updated;
   }
 
@@ -1258,6 +1408,7 @@ export class DiagramRepository {
       busSegments: BusSegmentVisual[];
       freeRealisticNodes?: FreeRealisticNodeVisual[];
       freeRealisticLinks?: FreeRealisticLinkVisual[];
+      clusterRealisticIcons?: Record<string, string>;
     }
   ): Promise<Diagram> {
     this.database.assertWritable();
@@ -1282,6 +1433,8 @@ export class DiagramRepository {
         state.freeRealisticNodes ?? existing.freeRealisticNodes ?? [],
       freeRealisticLinks:
         state.freeRealisticLinks ?? existing.freeRealisticLinks ?? [],
+      clusterRealisticIcons:
+        state.clusterRealisticIcons ?? existing.clusterRealisticIcons ?? {},
       updatedAt: nowIso(),
     };
     await this.database.diagrams.put(updated);

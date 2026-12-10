@@ -1,9 +1,5 @@
 import React, { useState } from 'react';
-import { Cloud, Plus, RotateCcw, Shapes, Trash2, X } from 'lucide-react';
-import {
-  REALISTIC_ICON_KEYS,
-  type RealisticIconKey,
-} from '../../domain/models/catalogs';
+import { Cloud, Layers, Plus, RotateCcw, Shapes, Trash2, X } from 'lucide-react';
 import type {
   AppSettings,
   Device,
@@ -13,17 +9,26 @@ import type {
 import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { diagramRepository } from '../../storage/repositories/diagramRepository';
 import {
-  getRealisticCatalogDisplayLabel,
+  buildSortedRealisticCatalogEntries,
   RealisticDeviceIllustration,
   resolveRealisticIconSpec,
 } from '../../components/ui/RealisticNetworkIcons';
 import { readAndResizeIconImageFile } from '../../components/ui/DeviceIconBadge';
+
+export interface ParkClusterRealisticItem {
+  clusterKey: string;
+  title: string;
+  memberCount: number;
+  overrideSpec?: string;
+}
 
 interface DiagramRealisticIconsModalProps {
   open: boolean;
   activeViewMode: DiagramCabinetViewMode;
   diagram: Diagram;
   devices: Device[];
+  parkClusters: ParkClusterRealisticItem[];
+  suppressedClusterMemberIds: Set<string>;
   settings: AppSettings | null | undefined;
   onDiagramUpdated: (updated: Diagram) => void;
   onFeedback: (msg: string) => void;
@@ -37,6 +42,8 @@ export const DiagramRealisticIconsModal: React.FC<
   activeViewMode,
   diagram,
   devices,
+  parkClusters,
+  suppressedClusterMemberIds,
   settings,
   onDiagramUpdated,
   onFeedback,
@@ -47,9 +54,12 @@ export const DiagramRealisticIconsModal: React.FC<
     isSimpleMode ? 'devices' : 'free'
   );
 
-  const [pickingForDeviceId, setPickingForDeviceId] = useState<string | null>(
-    null
-  );
+  // Target en edición: puede ser un dispositivo individual `{ kind: 'device', id, name }` o un conjunto `{ kind: 'cluster', key, name }`
+  const [pickingTarget, setPickingTarget] = useState<
+    | { kind: 'device'; id: string; name: string }
+    | { kind: 'cluster'; key: string; name: string }
+    | null
+  >(null);
 
   const [freeLabel, setFreeLabel] = useState('WAN / Operador');
   const [freeShowLabel, setFreeShowLabel] = useState(true);
@@ -65,9 +75,24 @@ export const DiagramRealisticIconsModal: React.FC<
   if (!open) return null;
 
   const effectiveTab = isSimpleMode ? activeTab : 'free';
-  const visibleDevices = devices.filter(
-    (d) => !d.isHidden && d.role !== 'device_cluster'
+
+  // Dispositivos individuales visibles (excluyendo los contenedores `device_cluster` y los miembros actualmente contraídos dentro de un conjunto)
+  const clusterKeysSet = new Set(parkClusters.map((c) => c.clusterKey));
+  const individualDevices = devices
+    .filter(
+      (d) =>
+        !d.isHidden &&
+        d.role !== 'device_cluster' &&
+        !d.clusterParentId &&
+        !suppressedClusterMemberIds.has(d.id) &&
+        !clusterKeysSet.has(d.id)
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+
+  const sortedClusters = [...parkClusters].sort((a, b) =>
+    a.title.localeCompare(b.title, 'es', { numeric: true })
   );
+
   const freeNodes = diagram.freeRealisticNodes ?? [];
 
   const resolveCatalogPreview = (rawSpec: string) => {
@@ -80,15 +105,58 @@ export const DiagramRealisticIconsModal: React.FC<
     return rawSpec;
   };
 
-  const handleAssignDeviceIcon = async (devId: string, spec?: string) => {
-    await deviceRepository.update(devId, {
+  const handleAssignToCurrentTarget = async (spec?: string) => {
+    if (!pickingTarget) return;
+    const target = pickingTarget;
+    setPickingTarget(null);
+
+    if (target.kind === 'cluster') {
+      const upd = await diagramRepository.updateClusterRealisticIcon(
+        diagram.id,
+        target.key,
+        spec || undefined
+      );
+      onDiagramUpdated(upd);
+      onFeedback(
+        spec
+          ? `Icono 3D actualizado para el conjunto «${target.name}» exclusivamente en este parque.`
+          : `Conjunto «${target.name}» restaurado al icono realista de agrupación por defecto.`
+      );
+      return;
+    }
+
+    await deviceRepository.update(target.id, {
       realisticIconOverride: spec || '',
     });
-    setPickingForDeviceId(null);
     onFeedback(
       spec
-        ? 'Icono realista actualizado para ese dispositivo en esta instalación.'
-        : 'Dispositivo restaurado al icono realista por defecto.'
+        ? `Icono realista actualizado para «${target.name}» en esta instalación.`
+        : `Dispositivo «${target.name}» restaurado al icono realista por defecto.`
+    );
+  };
+
+  const handleResetClusterDirect = async (c: ParkClusterRealisticItem) => {
+    const upd = await diagramRepository.updateClusterRealisticIcon(
+      diagram.id,
+      c.clusterKey,
+      undefined
+    );
+    onDiagramUpdated(upd);
+    if (pickingTarget?.kind === 'cluster' && pickingTarget.key === c.clusterKey) {
+      setPickingTarget(null);
+    }
+    onFeedback(
+      `Conjunto «${c.title}» restaurado al icono realista de agrupación por defecto.`
+    );
+  };
+
+  const handleResetDeviceDirect = async (dev: Device) => {
+    await deviceRepository.update(dev.id, { realisticIconOverride: '' });
+    if (pickingTarget?.kind === 'device' && pickingTarget.id === dev.id) {
+      setPickingTarget(null);
+    }
+    onFeedback(
+      `Dispositivo «${dev.name}» restaurado al icono realista por defecto.`
     );
   };
 
@@ -125,12 +193,12 @@ export const DiagramRealisticIconsModal: React.FC<
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {isSimpleMode
-                  ? 'Iconos Realistas de esta Instalación e Iconos Libres (Nube WAN / Externos)'
+                  ? 'Iconos Realistas de esta Instalación (Conjuntos y Equipos) e Iconos Libres'
                   : 'Insertar y Gestionar Iconos Realistas Libres (sin dispositivo asignado)'}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isSimpleMode
-                  ? 'Cambia los iconos 3D sólo para los equipos de este parque (sin alterar otras plantas ni Administración) o inserta iconos libres como Nube WAN.'
+                  ? 'Cambia por separado los iconos 3D de cada conjunto agrupado (Trackers, Inversores…) o equipo de este parque sin afectar a otras plantas.'
                   : 'Los iconos realistas sin dispositivo asignado (ej. Nube WAN / Operador) pueden incluirse y unirse manualmente en los 3 tipos de esquema.'}
               </p>
             </div>
@@ -156,7 +224,10 @@ export const DiagramRealisticIconsModal: React.FC<
               }`}
             >
               <Shapes className="h-3.5 w-3.5" />
-              <span>Iconos de dispositivos de esta planta ({visibleDevices.length})</span>
+              <span>
+                Iconos de dispositivos y conjuntos de esta planta (
+                {sortedClusters.length + individualDevices.length})
+              </span>
             </button>
             <button
               type="button"
@@ -168,90 +239,201 @@ export const DiagramRealisticIconsModal: React.FC<
               }`}
             >
               <Cloud className="h-3.5 w-3.5" />
-              <span>Iconos libres sin dispositivo (WAN / Nube) ({freeNodes.length})</span>
+              <span>
+                Iconos libres sin dispositivo (WAN / Nube) ({freeNodes.length})
+              </span>
             </button>
           </div>
         )}
 
         {effectiveTab === 'devices' && isSimpleMode && (
-          <div className="mt-4 space-y-4 text-xs">
-            {visibleDevices.length === 0 ? (
-              <p className="py-6 text-center text-slate-500">
-                Esta instalación aún no tiene dispositivos registrados.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleDevices.map((dev) => {
-                  const effSpec = resolveRealisticIconSpec(
-                    dev.role,
-                    settings?.realisticRoleIcons,
-                    settings?.realisticCatalogCustomImages,
-                    settings?.customRealisticIcons,
-                    dev.realisticIconOverride
-                  );
-                  const isCustomOnDev = Boolean(dev.realisticIconOverride);
-                  const isPicking = pickingForDeviceId === dev.id;
+          <div className="mt-4 space-y-5 text-xs">
+            {/* BLOQUE 1: CONJUNTOS DE AGRUPACIONES DE ESTA PLANTA (Trackers, Inversores... cada uno independiente!) */}
+            {sortedClusters.length > 0 && (
+              <div className="space-y-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/[0.05] p-4">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-amber-500" />
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    Conjuntos agrupados de esta planta ({sortedClusters.length}) — cada conjunto se personaliza por separado y sólo afecta a este parque:
+                  </span>
+                </div>
 
-                  return (
-                    <div
-                      key={dev.id}
-                      className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
-                        isPicking
-                          ? 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/30'
-                          : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/50'
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <RealisticDeviceIllustration
-                          spec={effSpec}
-                          className="h-10 w-14 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <span className="block truncate font-bold text-slate-900 dark:text-white">
-                            {dev.name}
-                          </span>
-                          <span className="block text-[10px] text-slate-500">
-                            {isCustomOnDev
-                              ? 'Icono personalizado en este equipo'
-                              : 'Icono 3D por defecto'}
-                          </span>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {sortedClusters.map((cl) => {
+                    const effClusterSpec = resolveRealisticIconSpec(
+                      'device_cluster',
+                      settings?.realisticRoleIcons,
+                      settings?.realisticCatalogCustomImages,
+                      settings?.customRealisticIcons,
+                      cl.overrideSpec
+                    );
+                    const isCustomOnCluster = Boolean(cl.overrideSpec);
+                    const isPickingThis =
+                      pickingTarget?.kind === 'cluster' &&
+                      pickingTarget.key === cl.clusterKey;
+
+                    return (
+                      <div
+                        key={`cl-${cl.clusterKey}`}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
+                          isPickingThis
+                            ? 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/30'
+                            : 'border-amber-500/35 bg-white dark:bg-slate-900/80'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <RealisticDeviceIllustration
+                            spec={effClusterSpec}
+                            className="h-10 w-14 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <span className="block truncate font-bold text-slate-900 dark:text-white">
+                              {cl.title}{' '}
+                              <span className="rounded bg-amber-500/20 px-1 py-0.2 text-[10px] font-extrabold text-amber-800 dark:text-amber-300">
+                                ×{cl.memberCount}
+                              </span>
+                            </span>
+                            <span className="block text-[10px] text-slate-500">
+                              {isCustomOnCluster
+                                ? 'Icono propio en este conjunto'
+                                : 'Icono 3D de conjunto por defecto'}
+                            </span>
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex shrink-0 items-center gap-1">
-                        {isCustomOnDev && (
+                        <div className="flex shrink-0 items-center gap-1">
+                          {isCustomOnCluster && (
+                            <button
+                              type="button"
+                              onClick={() => void handleResetClusterDirect(cl)}
+                              title="Volver al icono de conjunto por defecto"
+                              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => void handleAssignDeviceIcon(dev.id, '')}
-                            title="Volver al icono realista por defecto"
-                            className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            onClick={() =>
+                              setPickingTarget(
+                                isPickingThis
+                                  ? null
+                                  : {
+                                      kind: 'cluster',
+                                      key: cl.clusterKey,
+                                      name: cl.title,
+                                    }
+                              )
+                            }
+                            className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-500"
                           >
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            {isPickingThis ? 'Cancelar' : 'Cambiar'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPickingForDeviceId(isPicking ? null : dev.id)
-                          }
-                          className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-500"
-                        >
-                          {isPicking ? 'Cancelar' : 'Cambiar'}
-                        </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
 
-            {pickingForDeviceId && (
+            {/* BLOQUE 2: DISPOSITIVOS INDIVIDUALES DE ESTA PLANTA */}
+            <div className="space-y-2.5">
+              <span className="block font-bold text-slate-800 dark:text-slate-200">
+                Dispositivos individuales de esta planta ({individualDevices.length}):
+              </span>
+
+              {individualDevices.length === 0 && sortedClusters.length === 0 ? (
+                <p className="py-6 text-center text-slate-500">
+                  Esta instalación aún no tiene dispositivos registrados.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {individualDevices.map((dev) => {
+                    const effSpec = resolveRealisticIconSpec(
+                      dev.role,
+                      settings?.realisticRoleIcons,
+                      settings?.realisticCatalogCustomImages,
+                      settings?.customRealisticIcons,
+                      dev.realisticIconOverride
+                    );
+                    const isCustomOnDev = Boolean(dev.realisticIconOverride);
+                    const isPicking =
+                      pickingTarget?.kind === 'device' &&
+                      pickingTarget.id === dev.id;
+
+                    return (
+                      <div
+                        key={dev.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
+                          isPicking
+                            ? 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/30'
+                            : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/50'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <RealisticDeviceIllustration
+                            spec={effSpec}
+                            className="h-10 w-14 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <span className="block truncate font-bold text-slate-900 dark:text-white">
+                              {dev.name}
+                            </span>
+                            <span className="block text-[10px] text-slate-500">
+                              {isCustomOnDev
+                                ? 'Icono personalizado en este equipo'
+                                : 'Icono 3D por defecto'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          {isCustomOnDev && (
+                            <button
+                              type="button"
+                              onClick={() => void handleResetDeviceDirect(dev)}
+                              title="Volver al icono realista por defecto"
+                              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPickingTarget(
+                                isPicking
+                                  ? null
+                                  : {
+                                      kind: 'device',
+                                      id: dev.id,
+                                      name: dev.name,
+                                    }
+                              )
+                            }
+                            className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-500"
+                          >
+                            {isPicking ? 'Cancelar' : 'Cambiar'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* GALERÍA SELECTORA ORDENADA ALFABÉTICAMENTE PARA EL CONJUNTO O DISPOSITIVO PULSADO */}
+            {pickingTarget && (
               <div className="rounded-2xl border border-sky-500/40 bg-sky-500/[0.05] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-sky-900 dark:text-sky-200">
-                    Selecciona el nuevo icono realista para «
-                    {visibleDevices.find((d) => d.id === pickingForDeviceId)?.name}
-                    »:
+                    Selecciona el nuevo icono realista 3D para{' '}
+                    {pickingTarget.kind === 'cluster'
+                      ? `el conjunto «${pickingTarget.name}»`
+                      : `«${pickingTarget.name}»`}
+                    :
                   </span>
                   <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-500">
                     <Plus className="h-3 w-3" />
@@ -262,10 +444,10 @@ export const DiagramRealisticIconsModal: React.FC<
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
-                        if (!file || !pickingForDeviceId) return;
+                        if (!file) return;
                         try {
                           const url = await readAndResizeIconImageFile(file, 160);
-                          await handleAssignDeviceIcon(pickingForDeviceId, url);
+                          await handleAssignToCurrentTarget(url);
                         } finally {
                           e.target.value = '';
                         }
@@ -275,46 +457,23 @@ export const DiagramRealisticIconsModal: React.FC<
                 </div>
 
                 <div className="mt-3 grid max-h-60 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4">
-                  {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => (
+                  {buildSortedRealisticCatalogEntries(
+                    settings?.realisticCatalogCustomLabels,
+                    settings?.realisticCatalogCustomImages,
+                    settings?.customRealisticIcons
+                  ).map((item) => (
                     <button
-                      key={rKey}
+                      key={item.key}
                       type="button"
-                      onClick={() =>
-                        void handleAssignDeviceIcon(pickingForDeviceId, rKey)
-                      }
+                      onClick={() => void handleAssignToCurrentTarget(item.key)}
                       className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 text-center text-[10.5px] hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900"
                     >
                       <RealisticDeviceIllustration
-                        spec={resolveCatalogPreview(rKey)}
+                        spec={item.previewSpec}
                         className="h-9 w-12"
                       />
                       <span className="line-clamp-1 font-semibold text-slate-800 dark:text-slate-200">
-                        {getRealisticCatalogDisplayLabel(
-                          rKey,
-                          settings?.realisticCatalogCustomLabels,
-                          settings?.customRealisticIcons
-                        )}
-                      </span>
-                    </button>
-                  ))}
-                  {(settings?.customRealisticIcons ?? []).map((cIcon) => (
-                    <button
-                      key={cIcon.key}
-                      type="button"
-                      onClick={() =>
-                        void handleAssignDeviceIcon(
-                          pickingForDeviceId,
-                          cIcon.key
-                        )
-                      }
-                      className="flex flex-col items-center gap-1 rounded-xl border border-sky-500/40 bg-white p-2 text-center text-[10.5px] hover:border-sky-500 dark:bg-slate-900"
-                    >
-                      <RealisticDeviceIllustration
-                        spec={cIcon.imageDataUrl}
-                        className="h-9 w-12"
-                      />
-                      <span className="line-clamp-1 font-semibold text-slate-800 dark:text-slate-200">
-                        {cIcon.label}
+                        {item.label}
                       </span>
                     </button>
                   ))}
@@ -393,50 +552,30 @@ export const DiagramRealisticIconsModal: React.FC<
 
               <div>
                 <span className="block font-semibold text-slate-700 dark:text-slate-300">
-                  Elige el icono realista a insertar:
+                  Elige el icono realista a insertar (ordenado por nombre):
                 </span>
                 <div className="mt-2 grid max-h-48 grid-cols-3 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 sm:grid-cols-5 dark:border-slate-800 dark:bg-slate-950">
-                  {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => (
+                  {buildSortedRealisticCatalogEntries(
+                    settings?.realisticCatalogCustomLabels,
+                    settings?.realisticCatalogCustomImages,
+                    settings?.customRealisticIcons
+                  ).map((item) => (
                     <button
-                      key={rKey}
+                      key={item.key}
                       type="button"
-                      onClick={() => setFreeIconSpec(rKey)}
+                      onClick={() => setFreeIconSpec(item.key)}
                       className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-center text-[10px] transition ${
-                        freeIconSpec === rKey
+                        freeIconSpec === item.key
                           ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
                           : 'border-slate-200 hover:border-sky-400 dark:border-slate-800'
                       }`}
                     >
                       <RealisticDeviceIllustration
-                        spec={resolveCatalogPreview(rKey)}
+                        spec={item.previewSpec}
                         className="h-9 w-12"
                       />
                       <span className="line-clamp-1 font-semibold text-slate-800 dark:text-slate-200">
-                        {getRealisticCatalogDisplayLabel(
-                          rKey,
-                          settings?.realisticCatalogCustomLabels,
-                          settings?.customRealisticIcons
-                        )}
-                      </span>
-                    </button>
-                  ))}
-                  {(settings?.customRealisticIcons ?? []).map((cIcon) => (
-                    <button
-                      key={cIcon.key}
-                      type="button"
-                      onClick={() => setFreeIconSpec(cIcon.key)}
-                      className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-center text-[10px] transition ${
-                        freeIconSpec === cIcon.key
-                          ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
-                          : 'border-sky-500/35 hover:border-sky-400'
-                      }`}
-                    >
-                      <RealisticDeviceIllustration
-                        spec={cIcon.imageDataUrl}
-                        className="h-9 w-12"
-                      />
-                      <span className="line-clamp-1 font-semibold text-slate-800 dark:text-slate-200">
-                        {cIcon.label}
+                        {item.label}
                       </span>
                     </button>
                   ))}

@@ -389,52 +389,14 @@ export async function syncWindTurbinesToInstallation(
  * Concilia automáticamente al abrir la app los datos existentes que no tengan conflicto ambiguo,
  * y devuelve la lista de discrepancias reales (si las hubiera) para que el usuario elija en ventana emergente qué lado prevalece.
  */
+/**
+ * Verifica al abrir la app si existen discrepancias entre Instalaciones y Aerogeneradores
+ * SIN realizar escrituras silenciosas en IndexedDB (evitando cualquier conflicto o falso aviso en la verificación de Sincronización JSON inicial).
+ */
 export async function auditAndReconcileWindFarmsOnStartup(
   database: PSPnetDatabase = db
 ): Promise<WindFarmSyncDiscrepancy[]> {
   if (database.isReadOnly()) return [];
-
-  const [allInsts, allTurbines] = await Promise.all([
-    database.installations.toArray(),
-    database.windTurbines.toArray(),
-  ]);
-
-  const windParks = allInsts.filter((i) => i.type === 'wind');
-  const tbsByPark = new Map<string, WindTurbine[]>();
-  for (const tb of allTurbines) {
-    const list = tbsByPark.get(tb.installationId) ?? [];
-    list.push(tb);
-    tbsByPark.set(tb.installationId, list);
-  }
-
-  for (const park of windParks) {
-    const tbs = tbsByPark.get(park.id) ?? [];
-    const instCount = park.turbineCount ?? 0;
-
-    // Caso 1: La ficha tiene N > 0 aeros pero la tabla windTurbines aún está vacía -> generar máquinas desde la ficha
-    if (instCount > 0 && tbs.length === 0) {
-      await syncInstallationToWindTurbines(database, park);
-      continue;
-    }
-
-    // Caso 2: La ficha tiene 0 o undefined pero la tabla windTurbines tiene máquinas reales -> hidratar ficha desde windTurbines
-    if ((park.turbineCount === undefined || instCount === 0) && tbs.length > 0) {
-      await syncWindTurbinesToInstallation(database, park.id);
-      continue;
-    }
-
-    // Caso 3: 0 aeros en ambos lados pero quedaron tecnólogos residuales en la ficha -> limpiar tecnólogos
-    if (
-      instCount === 0 &&
-      tbs.length === 0 &&
-      ((park.turbineTechnologists?.length ?? 0) > 0 ||
-        park.avifaunaConfig?.enabled ||
-        park.chiropteraConfig?.enabled)
-    ) {
-      await syncWindTurbinesToInstallation(database, park.id);
-    }
-  }
-
   return detectWindFarmSyncDiscrepancies(database);
 }
 

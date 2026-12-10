@@ -1756,6 +1756,7 @@ export function computeLowBendObstacleFreePath(params: {
   centerY: number;
   sourcePortPill: { x: number; y: number };
   targetPortPill: { x: number; y: number };
+  polylinePoints: Array<{ x: number; y: number }>;
 } {
   const {
     sourceX,
@@ -2063,7 +2064,96 @@ export function computeLowBendObstacleFreePath(params: {
     centerY,
     sourcePortPill,
     targetPortPill,
+    polylinePoints: cleanChosen,
   };
+}
+
+/**
+ * Interpola las coordenadas (x, y) exactas a una fracción `ratio` (0..1) de la longitud total de una polilínea,
+ * permitiendo deslizar etiquetas sobre la línea sin alterar su trazado.
+ */
+export function interpolatePointAlongPolyline(
+  pts: Array<{ x: number; y: number }>,
+  ratio: number
+): { x: number; y: number } {
+  if (pts.length === 0) return { x: 0, y: 0 };
+  if (pts.length === 1) return { x: pts[0].x, y: pts[0].y };
+
+  const clamped = Math.max(0.02, Math.min(0.98, ratio));
+  const segLengths: number[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    segLengths.push(l);
+    totalLen += l;
+  }
+  if (totalLen < 1e-3) return { x: pts[0].x, y: pts[0].y };
+
+  const targetDist = clamped * totalLen;
+  let acc = 0;
+  for (let i = 0; i < segLengths.length; i += 1) {
+    const segLen = segLengths[i];
+    if (acc + segLen >= targetDist || i === segLengths.length - 1) {
+      const localT = segLen > 1e-6 ? (targetDist - acc) / segLen : 0;
+      return {
+        x: pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
+        y: pts[i].y + (pts[i + 1].y - pts[i].y) * localT,
+      };
+    }
+    acc += segLen;
+  }
+  return { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y };
+}
+
+/**
+ * Proyecta un punto arbitrario `(px, py)` del lienzo sobre el segmento más cercano de la polilínea
+ * y devuelve la fracción normalizada `ratio` (0.02..0.98) a lo largo de la línea.
+ */
+export function projectPointToPolylineRatio(
+  pts: Array<{ x: number; y: number }>,
+  px: number,
+  py: number
+): number {
+  if (pts.length < 2) return 0.5;
+
+  const segLengths: number[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    segLengths.push(l);
+    totalLen += l;
+  }
+  if (totalLen < 1e-3) return 0.5;
+
+  let bestDistSq = Infinity;
+  let bestArcDist = totalLen * 0.5;
+  let acc = 0;
+
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const ax = pts[i].x;
+    const ay = pts[i].y;
+    const bx = pts[i + 1].x;
+    const by = pts[i + 1].y;
+    const vx = bx - ax;
+    const vy = by - ay;
+    const lenSq = vx * vx + vy * vy;
+
+    let t = 0;
+    if (lenSq > 1e-6) {
+      t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+    }
+    const projX = ax + vx * t;
+    const projY = ay + vy * t;
+    const dSq = (px - projX) * (px - projX) + (py - projY) * (py - projY);
+
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestArcDist = acc + segLengths[i] * t;
+    }
+    acc += segLengths[i];
+  }
+
+  return Math.max(0.02, Math.min(0.98, bestArcDist / totalLen));
 }
 
 export function computeFallbackNodePosition(

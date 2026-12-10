@@ -28,10 +28,8 @@ import {
   INSTALLATION_TYPES,
   INSTALLATION_TYPE_LABELS,
   REALISTIC_ICON_KEYS,
-  SELECTABLE_DEVICE_ROLES,
   type DeviceRole,
   type InstallationType,
-  type RealisticIconKey,
 } from '../../domain/models/catalogs';
 import type {
   CustomDeviceTypeDefinition,
@@ -61,6 +59,7 @@ import {
   type BackupFreshnessComparison,
 } from '../../storage/localFolderSync';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { SyncDiscrepanciesInspectorModal } from '../../components/ui/SyncDiscrepanciesInspectorModal';
 import {
   DeviceIconBadge,
   getRoleDisplayLabel,
@@ -70,7 +69,7 @@ import {
 } from '../../components/ui/DeviceIconBadge';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
 import {
-  getRealisticCatalogDisplayLabel,
+  buildSortedRealisticCatalogEntries,
   mapStandardIconToDefaultRealisticKey,
   RealisticDeviceIllustration,
   resolveRealisticIconSpec,
@@ -109,6 +108,7 @@ export const AdminPage: React.FC = () => {
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
   const [comparisonResult, setComparisonResult] =
     useState<BackupFreshnessComparison | null>(null);
+  const [adminInspectorOpen, setAdminInspectorOpen] = useState(false);
   const [undoEntries, setUndoEntries] = useState<ReversibleDeletionEntry[]>(
     deletionUndoManager.getAll()
   );
@@ -331,6 +331,7 @@ export const AdminPage: React.FC = () => {
       const text = await file.text();
       const cmp = await compareSnapshotJsonWithLocalDb(file.name, text);
       setComparisonResult(cmp);
+      if (!cmp.discrepancyReport.identicalData) setAdminInspectorOpen(true);
     } catch (err) {
       setRuleError(
         err instanceof Error ? err.message : 'JSON no válido para comparar.'
@@ -580,6 +581,7 @@ export const AdminPage: React.FC = () => {
 
   const customDeviceTypes = settings?.customDeviceTypes ?? [];
   const clusterBoxColor = settings?.clusterBoxColorHex ?? '#f59e0b';
+  const freeLinkDefaultColor = settings?.freeLinkDefaultColorHex ?? '#0ea5e9';
   const pdfDefaultTheme = settings?.pdfDefaultTheme ?? 'light';
 
   return (
@@ -779,22 +781,31 @@ export const AdminPage: React.FC = () => {
                     : `${comparisonResult.discrepancyReport.totalDiscrepancies} diferencia(s) detectada(s).`}
                 </strong>
               </span>
-              {!comparisonResult.discrepancyReport.identicalData && !readOnly && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await storageMaintenanceRepository.importFullSnapshot(
-                      comparisonResult.rawJsonText
-                    );
-                    await refreshSettings();
-                    setComparisonResult(null);
-                    setFeedback('JSON importado y sincronizado en verde.');
-                  }}
-                  className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
-                >
-                  Importar este JSON
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!comparisonResult.discrepancyReport.identicalData && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminInspectorOpen(true)}
+                    className="rounded-lg border border-sky-500/50 bg-white px-3 py-1 font-bold text-sky-800 hover:bg-sky-50 dark:bg-slate-900 dark:text-sky-200"
+                  >
+                    Ver detalle campo a campo…
+                  </button>
+                )}
+                {!comparisonResult.discrepancyReport.identicalData && !readOnly && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingAdminJsonImport({
+                        fileName: comparisonResult.fileName,
+                        rawText: comparisonResult.rawJsonText,
+                      })
+                    }
+                    className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
+                  >
+                    Importar este JSON
+                  </button>
+                )}
+              </div>
             </div>
             {comparisonResult.discrepancyReport.summaryLines.length > 0 && (
               <ul className="list-inside list-disc text-[11px] text-slate-700 dark:text-slate-300">
@@ -1268,8 +1279,11 @@ export const AdminPage: React.FC = () => {
               await updateVisualPreferences({
                 installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
                 clusterBoxColorHex: '#f59e0b',
+                freeLinkDefaultColorHex: '#0ea5e9',
               });
-              setFeedback('Colores de tipologías y elementos combinados restaurados.');
+              setFeedback(
+                'Colores de tipologías, elementos combinados y líneas de iconos libres restaurados.'
+              );
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
           >
@@ -1278,35 +1292,72 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) integrado en este mismo apartado */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-          <div className="flex items-center gap-2.5">
-            <Layers
-              className="h-5 w-5"
-              style={{ color: clusterBoxColor }}
-            />
-            <div>
-              <span className="block font-bold text-slate-900 dark:text-white">
-                Color global de recuadros de elementos combinados (ej. Trackers)
-              </span>
-              <span className="block text-[11px] text-slate-500">
-                Se aplica al borde, icono y etiquetas de todas las agrupaciones contraídas en Esquemas.
-              </span>
+        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex items-center gap-2.5">
+              <Layers
+                className="h-5 w-5 shrink-0"
+                style={{ color: clusterBoxColor }}
+              />
+              <div>
+                <span className="block font-bold text-slate-900 dark:text-white">
+                  Color global de recuadros de elementos combinados (ej. Trackers)
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  Borde, icono y etiquetas de todas las agrupaciones contraídas.
+                </span>
+              </div>
             </div>
+
+            <AppColorPalettePicker
+              value={clusterBoxColor}
+              onChange={(hex) =>
+                void updateVisualPreferences({ clusterBoxColorHex: hex })
+              }
+              disabled={readOnly}
+              compact
+            />
           </div>
 
-          <AppColorPalettePicker
-            value={clusterBoxColor}
-            onChange={(hex) =>
-              void updateVisualPreferences({ clusterBoxColorHex: hex })
-            }
-            disabled={readOnly}
-            compact
-          />
+          {/* Color predeterminado editable de las líneas de unión de los iconos libres (ej. Nube WAN) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex items-center gap-2.5">
+              <Network
+                className="h-5 w-5 shrink-0"
+                style={{ color: freeLinkDefaultColor }}
+              />
+              <div>
+                <span className="block font-bold text-slate-900 dark:text-white">
+                  Color predeterminado de líneas de unión de iconos libres
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  Se aplica por defecto a los enlaces de iconos sin dispositivo (ej. Nube WAN).
+                </span>
+              </div>
+            </div>
+
+            <AppColorPalettePicker
+              value={freeLinkDefaultColor}
+              onChange={(hex) =>
+                void updateVisualPreferences({ freeLinkDefaultColorHex: hex })
+              }
+              disabled={readOnly}
+              compact
+            />
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {INSTALLATION_TYPES.map((instType: InstallationType) => {
+          {[...INSTALLATION_TYPES]
+            .sort((a, b) =>
+              INSTALLATION_TYPE_LABELS[a].localeCompare(
+                INSTALLATION_TYPE_LABELS[b],
+                'es',
+                { sensitivity: 'base' }
+              )
+            )
+            .map((instType: InstallationType) => {
             const currentHex =
               settings?.installationTypeColors?.[instType] ??
               DEFAULT_INSTALLATION_TYPE_COLORS[instType];
@@ -1381,113 +1432,75 @@ export const AdminPage: React.FC = () => {
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-          {SELECTABLE_DEVICE_ROLES.map((r) => {
-            const roleLabel = getRoleDisplayLabel(
-              r,
-              settings?.roleCustomLabels,
-              customDeviceTypes
-            );
-            const roleTextColor = settings?.roleTextColors?.[r];
-
-            return (
-              <div
-                key={r}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50"
-              >
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => setEditingRoleModal(r)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  <span className="rounded-lg ring-1 ring-slate-300/60 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
-                    <DeviceIconBadge
-                      role={r}
-                      roleDefaultIcons={settings?.roleDefaultIcons}
-                      customDeviceTypes={customDeviceTypes}
-                      accentColor={roleTextColor || '#10b981'}
-                      size="sm"
-                    />
-                  </span>
-                  <span
-                    style={roleTextColor ? { color: roleTextColor } : undefined}
-                    className="truncate font-semibold text-slate-900 dark:text-slate-100"
-                  >
-                    {roleLabel}
-                  </span>
-                </button>
-
-                {/* Botón limpio de subida de imagen SIN la palabra "Foto" */}
-                <label
-                  title="Subir imagen personalizada desde el PC"
-                  aria-label={`Subir imagen para ${roleLabel}`}
-                  className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={readOnly}
-                    onChange={(e) => void handleUploadRoleIconDirect(r, e)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            );
-          })}
-
-          {/* Tipos e iconos añadidos manualmente por el usuario */}
-          {customDeviceTypes.map((ct) => (
+          {buildSortedRoleOptions(
+            settings?.roleCustomLabels,
+            customDeviceTypes,
+            settings?.roleTextColors
+          ).map((opt) => (
             <div
-              key={ct.key}
-              className="flex items-center justify-between gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/[0.06] px-2.5 py-1.5 text-xs"
+              key={opt.key}
+              className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                opt.isCustom
+                  ? 'border-emerald-500/40 bg-emerald-500/[0.06]'
+                  : 'border-slate-200 bg-slate-50/70 hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50'
+              }`}
             >
               <button
                 type="button"
                 disabled={readOnly}
-                onClick={() => setEditingRoleModal(ct.key)}
+                onClick={() => setEditingRoleModal(opt.key)}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
-                <span className="rounded-lg ring-1 ring-emerald-500/40">
+                <span className="rounded-lg ring-1 ring-slate-300/60 transition hover:scale-105 hover:ring-emerald-500 dark:ring-slate-700">
                   <DeviceIconBadge
-                    role={ct.key}
+                    role={opt.key}
+                    roleDefaultIcons={settings?.roleDefaultIcons}
                     customDeviceTypes={customDeviceTypes}
-                    accentColor={ct.textColor || '#10b981'}
+                    accentColor={opt.textColor || '#10b981'}
                     size="sm"
                   />
                 </span>
                 <span
-                  style={ct.textColor ? { color: ct.textColor } : undefined}
-                  className="truncate font-bold text-slate-900 dark:text-white"
+                  style={opt.textColor ? { color: opt.textColor } : undefined}
+                  className={`truncate ${
+                    opt.isCustom
+                      ? 'font-bold text-slate-900 dark:text-white'
+                      : 'font-semibold text-slate-900 dark:text-slate-100'
+                  }`}
                 >
-                  {ct.label}
+                  {opt.label}
                 </span>
               </button>
 
               <div className="flex shrink-0 items-center gap-1">
                 <label
-                  title="Subir imagen personalizada"
-                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  title="Subir imagen personalizada desde el PC"
+                  aria-label={`Subir imagen para ${opt.label}`}
+                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
                   <input
                     type="file"
                     accept="image/*"
                     disabled={readOnly}
-                    onChange={(e) => void handleUploadRoleIconDirect(ct.key, e)}
+                    onChange={(e) =>
+                      void handleUploadRoleIconDirect(opt.key, e)
+                    }
                     className="hidden"
                   />
                 </label>
 
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => setPendingDeleteCustomTypeKey(ct.key)}
-                  title="Eliminar este tipo personalizado"
-                  className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {opt.isCustom && (
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => setPendingDeleteCustomTypeKey(opt.key)}
+                    title="Eliminar este tipo personalizado"
+                    className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -1546,151 +1559,133 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 1. LISTADO COMPLETO DE TODOS LOS ICONOS REALISTAS (EDITABLES EN NOMBRE E IMAGEN IGUAL QUE LOS ICONOS POR DEFECTO) */}
+        {/* 1. LISTADO COMPLETO DE TODOS LOS ICONOS REALISTAS ORDENADOS ALFABÉTICAMENTE POR NOMBRE */}
         <div className="mt-4">
           <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-            1. Biblioteca completa de Iconos Realistas (pulsa cualquiera para editar nombre o icono):
+            1. Biblioteca completa de Iconos Realistas ordenada por nombre (pulsa cualquiera para editar nombre o icono):
           </span>
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-            {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
-              const effectiveImg =
-                settings?.realisticCatalogCustomImages?.[rKey] ?? rKey;
-              const effectiveLbl = getRealisticCatalogDisplayLabel(
-                rKey,
-                settings?.realisticCatalogCustomLabels,
-                settings?.customRealisticIcons
-              );
-              return (
-                <div
-                  key={`cat-real-${rKey}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs transition hover:border-sky-500/50 dark:border-slate-800 dark:bg-slate-900/50"
-                >
-                  <button
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() =>
-                      setEditingRealisticCatalogItem({
-                        iconKey: rKey,
-                        labelInput: effectiveLbl,
-                        imageOverride:
-                          settings?.realisticCatalogCustomImages?.[rKey],
-                        isNew: false,
-                      })
-                    }
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  >
-                    <RealisticDeviceIllustration
-                      spec={effectiveImg}
-                      className="h-9 w-12 shrink-0"
-                    />
-                    <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
-                      {effectiveLbl}
-                    </span>
-                  </button>
-
-                  <label
-                    title="Subir imagen personalizada para este icono realista"
-                    className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                  >
-                    <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={readOnly}
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        try {
-                          const dataUrl = await readAndResizeIconImageFile(
-                            file,
-                            160
-                          );
-                          await updateVisualPreferences({
-                            realisticCatalogCustomImages: {
-                              ...(settings?.realisticCatalogCustomImages ?? {}),
-                              [rKey]: dataUrl,
-                            },
-                          });
-                          setFeedback(
-                            `Imagen realista actualizada para «${effectiveLbl}».`
-                          );
-                        } finally {
-                          e.target.value = '';
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-              );
-            })}
-
-            {(settings?.customRealisticIcons ?? []).map((cIcon) => (
+            {buildSortedRealisticCatalogEntries(
+              settings?.realisticCatalogCustomLabels,
+              settings?.realisticCatalogCustomImages,
+              settings?.customRealisticIcons
+            ).map((item) => (
               <div
-                key={cIcon.key}
-                className="flex items-center justify-between gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/[0.06] px-2.5 py-1.5 text-xs"
+                key={`cat-real-${item.key}`}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                  item.isCustom
+                    ? 'border-sky-500/40 bg-sky-500/[0.06]'
+                    : 'border-slate-200 bg-slate-50/70 hover:border-sky-500/50 dark:border-slate-800 dark:bg-slate-900/50'
+                }`}
               >
                 <button
                   type="button"
                   disabled={readOnly}
                   onClick={() =>
                     setEditingRealisticCatalogItem({
-                      iconKey: cIcon.key,
-                      labelInput: cIcon.label,
-                      imageOverride: cIcon.imageDataUrl,
+                      iconKey: item.key,
+                      labelInput: item.label,
+                      imageOverride: item.isCustom
+                        ? item.previewSpec
+                        : settings?.realisticCatalogCustomImages?.[item.key],
                       isNew: false,
                     })
                   }
                   className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                 >
                   <RealisticDeviceIllustration
-                    spec={cIcon.imageDataUrl}
+                    spec={item.previewSpec}
                     className="h-9 w-12 shrink-0"
                   />
-                  <span className="truncate font-bold text-slate-900 dark:text-white">
-                    {cIcon.label}
+                  <span
+                    className={`truncate ${
+                      item.isCustom
+                        ? 'font-bold text-slate-900 dark:text-white'
+                        : 'font-semibold text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {item.label}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  disabled={readOnly}
-onClick={() => setPendingDeleteCustomRealisticKey(cIcon.key)}
-                  className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  {!item.isCustom && (
+                    <label
+                      title="Subir imagen personalizada para este icono realista"
+                      className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={readOnly}
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            const dataUrl = await readAndResizeIconImageFile(
+                              file,
+                              160
+                            );
+                            await updateVisualPreferences({
+                              realisticCatalogCustomImages: {
+                                ...(settings?.realisticCatalogCustomImages ??
+                                  {}),
+                                [item.key]: dataUrl,
+                              },
+                            });
+                            setFeedback(
+                              `Imagen realista actualizada para «${item.label}».`
+                            );
+                          } finally {
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  {item.isCustom && (
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() =>
+                        setPendingDeleteCustomRealisticKey(item.key)
+                      }
+                      className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* 2. ASIGNACIÓN DE QUÉ ICONO REALISTA UTILIZA CADA TIPO DE DISPOSITIVO EN EL ESQUEMA SIMPLE */}
+        {/* 2. ASIGNACIÓN DE QUÉ ICONO REALISTA UTILIZA CADA TIPO DE DISPOSITIVO (ORDENADO ALFABÉTICAMENTE POR NOMBRE) */}
         <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
           <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-            2. Asignación activa por Tipo de Dispositivo en Esquema Simple (pulsa para cambiar):
+            2. Asignación activa por Tipo de Dispositivo en Esquema Simple (ordenada por nombre):
           </span>
           <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {[
-              ...SELECTABLE_DEVICE_ROLES,
-              ...(settings?.customDeviceTypes ?? []).map((ct) => ct.key),
-            ].map((roleKey) => {
+            {buildSortedRoleOptions(
+              settings?.roleCustomLabels,
+              settings?.customDeviceTypes
+            ).map((opt) => {
               const currentSpec = resolveRealisticIconSpec(
-                roleKey,
+                opt.key,
                 settings?.realisticRoleIcons,
                 settings?.realisticCatalogCustomImages,
                 settings?.customRealisticIcons
               );
-              const label = getRoleDisplayLabel(
-                roleKey,
-                settings?.roleCustomLabels,
-                settings?.customDeviceTypes
-              );
               return (
                 <button
-                  key={`real-assign-${roleKey}`}
+                  key={`real-assign-${opt.key}`}
                   type="button"
                   disabled={readOnly}
-                  onClick={() => setEditingRealisticRole(roleKey)}
+                  onClick={() => setEditingRealisticRole(opt.key)}
                   className="flex flex-col items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-center transition hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900/50"
                 >
                   <RealisticDeviceIllustration
@@ -1698,7 +1693,7 @@ onClick={() => setPendingDeleteCustomRealisticKey(cIcon.key)}
                     className="h-10 w-14"
                   />
                   <span className="line-clamp-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                    {label}
+                    {opt.label}
                   </span>
                 </button>
               );
@@ -1890,30 +1885,27 @@ onClick={() => setPendingDeleteCustomRealisticKey(cIcon.key)}
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {REALISTIC_ICON_KEYS.map((rKey: RealisticIconKey) => {
-                const effImg =
-                  settings?.realisticCatalogCustomImages?.[rKey] ?? rKey;
-                const effLbl = getRealisticCatalogDisplayLabel(
-                  rKey,
-                  settings?.realisticCatalogCustomLabels,
-                  settings?.customRealisticIcons
-                );
+              {buildSortedRealisticCatalogEntries(
+                settings?.realisticCatalogCustomLabels,
+                settings?.realisticCatalogCustomImages,
+                settings?.customRealisticIcons
+              ).map((item) => {
                 const active =
                   (settings?.realisticRoleIcons?.[editingRealisticRole] ??
                     (editingRealisticRole in DEFAULT_REALISTIC_ROLE_ICONS
                       ? DEFAULT_REALISTIC_ROLE_ICONS[
                           editingRealisticRole as DeviceRole
                         ]
-                      : 'real_other_gray')) === rKey;
+                      : 'real_other_gray')) === item.key;
                 return (
                   <button
-                    key={rKey}
+                    key={item.key}
                     type="button"
                     onClick={() => {
                       void updateVisualPreferences({
                         realisticRoleIcons: {
                           ...(settings?.realisticRoleIcons ?? {}),
-                          [editingRealisticRole]: rKey,
+                          [editingRealisticRole]: item.key,
                         },
                       });
                       setEditingRealisticRole(null);
@@ -1925,40 +1917,15 @@ onClick={() => setPendingDeleteCustomRealisticKey(cIcon.key)}
                     }`}
                   >
                     <RealisticDeviceIllustration
-                      spec={effImg}
+                      spec={item.previewSpec}
                       className="h-12 w-16"
                     />
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {effLbl}
+                      {item.label}
                     </span>
                   </button>
                 );
               })}
-
-              {(settings?.customRealisticIcons ?? []).map((cIcon) => (
-                <button
-                  key={cIcon.key}
-                  type="button"
-                  onClick={() => {
-                    void updateVisualPreferences({
-                      realisticRoleIcons: {
-                        ...(settings?.realisticRoleIcons ?? {}),
-                        [editingRealisticRole]: cIcon.key,
-                      },
-                    });
-                    setEditingRealisticRole(null);
-                  }}
-                  className="flex flex-col items-center gap-2 rounded-xl border border-sky-500/40 p-3 text-center text-xs hover:border-sky-400"
-                >
-                  <RealisticDeviceIllustration
-                    spec={cIcon.imageDataUrl}
-                    className="h-12 w-16"
-                  />
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {cIcon.label}
-                  </span>
-                </button>
-              ))}
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
@@ -2014,6 +1981,37 @@ onClick={() => setPendingDeleteCustomRealisticKey(cIcon.key)}
         confirmLabel="Sí, eliminar icono realista"
         onConfirm={() => void executeConfirmedDeleteCustomRealistic()}
         onCancel={() => setPendingDeleteCustomRealisticKey(null)}
+      />
+
+      <SyncDiscrepanciesInspectorModal
+        open={adminInspectorOpen && Boolean(comparisonResult)}
+        comparison={comparisonResult}
+        folderName={linkedFolderName ?? undefined}
+        readOnly={readOnly}
+        onSaveAppToFolder={
+          linkedFolderName ? handleSaveDirectlyToFolder : undefined
+        }
+        onRequestRestoreFullJson={() => {
+          if (!comparisonResult) return;
+          setAdminInspectorOpen(false);
+          setPendingAdminJsonImport({
+            fileName: comparisonResult.fileName,
+            rawText: comparisonResult.rawJsonText,
+          });
+        }}
+        onAfterSingleItemApplied={async () => {
+          await refreshSettings();
+          await refreshStorageQuota();
+          if (comparisonResult) {
+            const refreshed = await compareSnapshotJsonWithLocalDb(
+              comparisonResult.fileName,
+              comparisonResult.rawJsonText
+            );
+            setComparisonResult(refreshed);
+          }
+          window.dispatchEvent(new CustomEvent('pspnet-force-sync-recheck'));
+        }}
+        onClose={() => setAdminInspectorOpen(false)}
       />
 
       {/* Confirmación antes de importar cualquier archivo JSON en Administración */}

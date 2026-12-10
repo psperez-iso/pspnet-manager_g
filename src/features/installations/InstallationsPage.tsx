@@ -1091,11 +1091,18 @@ export const InstallationsPage: React.FC = () => {
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               <option value="all">Todas las tecnologías</option>
-              {INSTALLATION_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {INSTALLATION_TYPE_LABELS[t]}
-                </option>
-              ))}
+              {[...INSTALLATION_TYPES]
+                .sort((a, b) =>
+                  INSTALLATION_TYPE_LABELS[a].localeCompare(
+                    INSTALLATION_TYPE_LABELS[b],
+                    'es'
+                  )
+                )
+                .map((t) => (
+                  <option key={t} value={t}>
+                    {INSTALLATION_TYPE_LABELS[t]}
+                  </option>
+                ))}
             </select>
           </div>
 
@@ -1550,7 +1557,11 @@ export const InstallationsPage: React.FC = () => {
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                       >
                         <option value="">Ninguna / Indicar nombre manual</option>
-                        {substationCandidates.map((sub) => (
+                        {[...substationCandidates]
+                          .sort((a, b) =>
+                            a.name.localeCompare(b.name, 'es', { numeric: true })
+                          )
+                          .map((sub) => (
                           <option key={sub.id} value={sub.id}>
                             {sub.name}{' '}
                             {sub.isHeaderSubstation ? '(SET Cabecera)' : ''}
@@ -1682,7 +1693,9 @@ export const InstallationsPage: React.FC = () => {
                         Tecnólogos de máquinas del parque (puedes elegir varios)
                       </label>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {WIND_TECHNOLOGISTS.map((wt) => {
+                        {[...WIND_TECHNOLOGISTS]
+                          .sort((a, b) => a.localeCompare(b, 'es'))
+                          .map((wt) => {
                           const active = selectedTechnologists.includes(wt);
                           return (
                             <button
@@ -1898,7 +1911,9 @@ export const InstallationsPage: React.FC = () => {
                               className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                             >
                               <option value="">— Seleccionar tecnólogo Avifauna —</option>
-                              {availableFaunaTechOptions.map((ft) => (
+                              {[...availableFaunaTechOptions]
+                              .sort((a, b) => a.localeCompare(b, 'es'))
+                              .map((ft) => (
                                 <option key={ft} value={ft}>
                                   {ft}
                                 </option>
@@ -1969,7 +1984,9 @@ export const InstallationsPage: React.FC = () => {
                             className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                           >
                             <option value="">— Seleccionar tecnólogo Quirópteros —</option>
-                            {availableFaunaTechOptions.map((ft) => (
+                            {[...availableFaunaTechOptions]
+                              .sort((a, b) => a.localeCompare(b, 'es'))
+                              .map((ft) => (
                               <option key={ft} value={ft}>
                                 {ft}
                               </option>

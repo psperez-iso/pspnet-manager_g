@@ -40,6 +40,7 @@ interface AppContextValue {
     installationColumns?: InstallationColumnKey[];
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
+    freeLinkDefaultColorHex?: string;
     pdfDefaultTheme?: ThemeMode;
   }) => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -140,6 +141,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       installationColumns?: InstallationColumnKey[];
       dashboardWidgets?: DashboardWidgetId[];
       clusterBoxColorHex?: string;
+      freeLinkDefaultColorHex?: string;
       pdfDefaultTheme?: ThemeMode;
     }) => {
       const updated = await settingsRepository.updatePreferences(patch);

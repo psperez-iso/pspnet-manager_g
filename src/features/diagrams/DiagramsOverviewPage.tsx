@@ -121,8 +121,16 @@ import {
   type SwitchVlanZoneVisual,
   type VlanBusNodeData,
 } from './TopologyNodes';
-import { DiagramRealisticIconsModal } from './DiagramRealisticIconsModal';
-import { PortLabeledEdge, type TopologyEdgeData } from './TopologyEdges';
+import {
+  DiagramRealisticIconsModal,
+  type ParkClusterRealisticItem,
+} from './DiagramRealisticIconsModal';
+import { FreeLinkStyleModal } from './FreeLinkStyleModal';
+import {
+  PortLabeledEdge,
+  type DraggableEdgeLabelSlot,
+  type TopologyEdgeData,
+} from './TopologyEdges';
 import { ConnectionFormModal } from './ConnectionFormModal';
 import {
   DiagramAuxiliaryTable,
@@ -152,6 +160,7 @@ interface DiagramVisualSnapshot {
   busSegments: BusSegmentVisual[];
   freeRealisticNodes?: FreeRealisticNodeVisual[];
   freeRealisticLinks?: FreeRealisticLinkVisual[];
+  clusterRealisticIcons?: Record<string, string>;
 }
 
 function extractChildDeviceIdFromHandle(
@@ -173,6 +182,7 @@ function extractSnapshot(d: Diagram): DiagramVisualSnapshot {
     busSegments: d.busSegments ?? [],
     freeRealisticNodes: d.freeRealisticNodes ?? [],
     freeRealisticLinks: d.freeRealisticLinks ?? [],
+    clusterRealisticIcons: d.clusterRealisticIcons ?? {},
   };
 }
 
@@ -252,7 +262,7 @@ const TopologyCanvasInner: React.FC<{
   const [selectedBusNetId, setSelectedBusNetId] = useState<string>('');
   const [showBusAdder, setShowBusAdder] = useState(false);
   const [realisticManagerOpen, setRealisticManagerOpen] = useState(false);
-  const [freeLinkToDelete, setFreeLinkToDelete] =
+  const [editingFreeLink, setEditingFreeLink] =
     useState<FreeRealisticLinkVisual | null>(null);
 
   const hoverTimerRef = useRef<number | null>(null);
@@ -649,14 +659,22 @@ const TopologyCanvasInner: React.FC<{
     [canMoveTopology, diagram]
   );
 
+  const canEditLinesOrLabels = !readOnly && !isCurrentModeLocked;
+
   const handleSelectConnection = useCallback(
     (connId: string) => {
-      if (!canMoveTopology) return;
+      if (readOnly) return;
+      if (isCurrentModeLocked) {
+        setFeedback(
+          'Este modo de esquema está validado y bloqueado. Quita su bloqueo si deseas editar el estilo de la línea.'
+        );
+        return;
+      }
       if (connId.startsWith('freelink-')) {
         const fl = (diagram?.freeRealisticLinks ?? []).find(
           (x) => x.id === connId
         );
-        if (fl) setFreeLinkToDelete(fl);
+        if (fl) setEditingFreeLink(fl);
         return;
       }
       const found = connections.find((c) => c.id === connId);
@@ -666,7 +684,35 @@ const TopologyCanvasInner: React.FC<{
         setConnectionModalOpen(true);
       }
     },
-    [canMoveTopology, connections, diagram]
+    [connections, diagram, isCurrentModeLocked, readOnly]
+  );
+
+  const handleUpdateEdgeLabelPosition = useCallback(
+    async (
+      connId: string,
+      slot: DraggableEdgeLabelSlot,
+      ratio: number
+    ) => {
+      if (!diagram || readOnly || isCurrentModeLocked) return;
+      const patch =
+        slot === 'source'
+          ? { sourcePillPosRatio: ratio }
+          : slot === 'target'
+            ? { targetPillPosRatio: ratio }
+            : { centerLabelPosRatio: ratio };
+
+      const updated = await diagramRepository.updateEdgeVisualStyle(
+        diagram.id,
+        connId,
+        activeViewMode,
+        patch
+      );
+      setDiagram(updated);
+      setUndoState((prev) =>
+        prev ? pushUndoSnapshot(prev, extractSnapshot(updated)) : null
+      );
+    },
+    [activeViewMode, diagram, isCurrentModeLocked, readOnly]
   );
 
   const handleConfirmSuggested = useCallback(
@@ -862,6 +908,42 @@ const TopologyCanvasInner: React.FC<{
       suppressedAutoMemberIds,
     };
   }, [connections, devices, lockedUnconfiguredIdsForMode]);
+
+  const parkClustersForSimpleModal = useMemo((): ParkClusterRealisticItem[] => {
+    const out: ParkClusterRealisticItem[] = [];
+    const customIconsMap = diagram?.clusterRealisticIcons ?? {};
+    const roleLabels = appSettings?.roleCustomLabels;
+    const customTypes = appSettings?.customDeviceTypes;
+
+    for (const d of devices) {
+      if (d.isHidden) continue;
+      if (d.role === 'device_cluster') {
+        const cnt = (autoClusterInfo.manualClusterMembers.get(d.id) ?? []).length;
+        out.push({
+          clusterKey: d.id,
+          title: d.name,
+          memberCount: cnt,
+          overrideSpec: customIconsMap[d.id] ?? d.realisticIconOverride,
+        });
+      } else if (autoClusterInfo.autoRepresentativeMap.has(d.id)) {
+        const autoList = autoClusterInfo.autoRepresentativeMap.get(d.id) ?? [];
+        out.push({
+          clusterKey: d.id,
+          title: `${getRoleDisplayLabel(d.role, roleLabels, customTypes)}s`,
+          memberCount: autoList.length,
+          overrideSpec: customIconsMap[d.id],
+        });
+      }
+    }
+    return out;
+  }, [
+    appSettings?.customDeviceTypes,
+    appSettings?.roleCustomLabels,
+    autoClusterInfo.autoRepresentativeMap,
+    autoClusterInfo.manualClusterMembers,
+    devices,
+    diagram?.clusterRealisticIcons,
+  ]);
 
   const handleOpenClusterDetailById = useCallback(
     (deviceId: string) => {
@@ -1358,7 +1440,10 @@ const TopologyCanvasInner: React.FC<{
         role: dev.role,
         vendor: dev.vendor,
         iconOverride: dev.iconOverride,
-        realisticIconOverride: dev.realisticIconOverride,
+        realisticIconOverride: isClusterBox
+          ? (diagram.clusterRealisticIcons?.[dev.id] ??
+            (dev.role === 'device_cluster' ? dev.realisticIconOverride : undefined))
+          : dev.realisticIconOverride,
         textColor: getDeviceEffectiveTextColor(
           dev.role,
           dev.textColorOverride,
@@ -1682,6 +1767,8 @@ const TopologyCanvasInner: React.FC<{
         isNatLink: conn.isNatLink,
         isNonNetworkElementLink,
         segmentColorOverride: spec.matchedVlanColor,
+        styleOverride: activeEdgeLayoutMap[conn.id]?.styleOverride,
+        canDragLabels: canEditLinesOrLabels,
         routeLaneOffset: routing?.routeLaneOffset ?? 0,
         obstacles: obstaclesForEdge,
         mediumType: conn.mediumType,
@@ -1690,6 +1777,7 @@ const TopologyCanvasInner: React.FC<{
         showLineLabels,
         onSelectConnection: handleSelectConnection,
         onConfirmSuggested: canMoveTopology ? handleConfirmSuggested : undefined,
+        onUpdateLabelPosition: handleUpdateEdgeLabelPosition,
       };
 
       return {
@@ -1736,7 +1824,9 @@ const TopologyCanvasInner: React.FC<{
         label: lk.label,
         mediumType: lk.mediumType ?? 'ethernet',
         validationState: 'confirmed',
-        segmentColorOverride: '#0ea5e9',
+        segmentColorOverride: appSettings?.freeLinkDefaultColorHex ?? '#0ea5e9',
+        styleOverride: lk.styleByMode?.[activeViewMode],
+        canDragLabels: canEditLinesOrLabels,
         routeLaneOffset: fRoute?.routeLaneOffset ?? 0,
         obstacles: autoAdjustEnabled
           ? allObstacleBoxes.filter((ob) => !allowed.has(ob.id))
@@ -1744,6 +1834,7 @@ const TopologyCanvasInner: React.FC<{
         showInterfaces: false,
         showLineLabels,
         onSelectConnection: handleSelectConnection,
+        onUpdateLabelPosition: handleUpdateEdgeLabelPosition,
       };
 
       builtEdges.push({
@@ -1801,7 +1892,9 @@ const TopologyCanvasInner: React.FC<{
     handleDeleteBus,
     handleDeleteFreeNode,
     handleNodeResizeEnd,
+    canEditLinesOrLabels,
     handleSelectConnection,
+    handleUpdateEdgeLabelPosition,
     handleConfirmSuggested,
     setNodes,
     setEdges,
@@ -3396,6 +3489,21 @@ const TopologyCanvasInner: React.FC<{
         devices={devices}
         editingConnection={editingConnection}
         initialDraft={draftConnection}
+        diagramId={diagram?.id}
+        activeViewMode={activeViewMode}
+        currentEdgeStyle={
+          diagram && editingConnection
+            ? getDiagramModeEdgeLayouts(diagram, activeViewMode)[
+                editingConnection.id
+              ]?.styleOverride
+            : undefined
+        }
+        onDiagramUpdated={(upd) => {
+          setDiagram(upd);
+          setUndoState((prev) =>
+            prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+          );
+        }}
         readOnly={readOnly}
         onClose={() => {
           setConnectionModalOpen(false);
@@ -3519,6 +3627,8 @@ const TopologyCanvasInner: React.FC<{
           activeViewMode={activeViewMode}
           diagram={diagram}
           devices={devices}
+          parkClusters={parkClustersForSimpleModal}
+          suppressedClusterMemberIds={autoClusterInfo.suppressedAutoMemberIds}
           settings={appSettings}
           onDiagramUpdated={(upd) => {
             setDiagram(upd);
@@ -3531,27 +3641,21 @@ const TopologyCanvasInner: React.FC<{
         />
       )}
 
-      <ConfirmDialog
-        open={freeLinkToDelete !== null}
-        danger
-        title="Eliminar línea de unión de icono libre"
-        description="¿Deseas quitar esta línea manual conectada al icono realista libre?"
-        confirmLabel="Sí, eliminar línea"
-        onConfirm={async () => {
-          if (!diagram || !freeLinkToDelete) return;
-          const target = freeLinkToDelete;
-          setFreeLinkToDelete(null);
-          const upd = await diagramRepository.removeFreeRealisticLink(
-            diagram.id,
-            target.id
-          );
+      <FreeLinkStyleModal
+        open={editingFreeLink !== null}
+        diagram={diagram}
+        freeLink={editingFreeLink}
+        activeViewMode={activeViewMode}
+        defaultFreeLinkColorHex={appSettings?.freeLinkDefaultColorHex ?? '#0ea5e9'}
+        readOnly={readOnly}
+        onDiagramUpdated={(upd) => {
           setDiagram(upd);
           setUndoState((prev) =>
             prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
           );
-          setFeedback('Línea de icono libre eliminada.');
         }}
-        onCancel={() => setFreeLinkToDelete(null)}
+        onFeedback={(msg) => setFeedback(msg)}
+        onClose={() => setEditingFreeLink(null)}
       />
 
       <ConfirmDialog
