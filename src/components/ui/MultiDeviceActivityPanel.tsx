@@ -23,7 +23,7 @@ interface MultiDeviceActivityPanelProps {
   compact?: boolean;
   readOnly?: boolean;
   inactiveDaysThreshold?: number;
-  onRefreshRequested: () => Promise<void> | void;
+  onRefreshRequested: () => Promise<unknown> | void;
   onFeedback?: (msg: string) => void;
 }
 

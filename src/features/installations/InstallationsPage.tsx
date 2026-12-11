@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  Archive,
   ArrowDownAZ,
   ArrowLeft,
   ArrowRight,

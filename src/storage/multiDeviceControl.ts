@@ -41,7 +41,6 @@ export interface MultiDeviceActivityReport {
 
 interface ExtendedSubDirectoryHandle extends FileSystemDirectoryHandle {
   values?: () => AsyncIterable<FileSystemHandle>;
-  removeEntry?: (name: string) => Promise<void>;
 }
 
 interface ExtendedRootDirectoryHandle extends FileSystemDirectoryHandle {
@@ -499,7 +498,7 @@ export async function forgetPeerDeviceRecordInFolder(
   })) as ExtendedSubDirectoryHandle;
 
   const fileName = `device_${targetDeviceId}.json`;
-  if (controlDir.removeEntry) {
+  if (typeof controlDir.removeEntry === 'function') {
     await controlDir.removeEntry(fileName);
   }
   emitMultiDeviceUpdated();

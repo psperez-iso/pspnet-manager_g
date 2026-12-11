@@ -522,7 +522,9 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               compact
               readOnly={readOnly}
               inactiveDaysThreshold={inactiveDaysThreshold}
-              onRefreshRequested={() => refreshMultiDeviceOnly(false)}
+              onRefreshRequested={async () => {
+                await refreshMultiDeviceOnly(false);
+              }}
             />
           </div>
 
