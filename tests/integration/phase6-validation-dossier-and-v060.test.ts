@@ -44,7 +44,7 @@ describe('Fase 6 (v0.6.0) — Validación Oficial, Versiones, Dossier Consolidad
         'tlogo_omterra_official',
         {},
         [],
-        '3d_logo',
+        'custom',
         { tlogo_omterra_official: '3d_plaque' }
       )
     ).toBe('plaque::tlogo_omterra_official');
