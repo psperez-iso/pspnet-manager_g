@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
+  Archive,
   ArrowUpRight,
   CheckCircle2,
   FileDown,
@@ -208,47 +209,25 @@ export const ValidationDossierPage: React.FC = () => {
         }}
       />
 
-      {/* Cabecera principal y selector de instalación + exportación de Dossier Consolidado */}
+      {/* Cabecera principal enfocada en Validación Oficial y Versiones + acceso directo a Exportación Documental */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Validación Oficial, Versiones y Dossier Técnico
+            Validación Oficial y Control de Versiones
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Auditoría automática pre-validación, gestión de versiones oficiales inmutables (`v1`, `v2`…) y exportación consolidada en Excel multipestaña y PDF.
+            Checklist automático pre-validación y gestión de versiones oficiales inmutables (v1, v2…) con comparación, restauración y copias históricas.
           </p>
         </div>
 
         {installations.length > 0 && selectedInstId && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={exportingFormat !== null}
-              onClick={() => void handleExportExcel('live')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-500/25 disabled:opacity-50 dark:text-emerald-200"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-500" />
-              <span>
-                {exportingFormat === 'xlsx-live'
-                  ? 'Generando Excel…'
-                  : 'Dossier Excel (.xlsx)'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={exportingFormat !== null}
-              onClick={() => void handleExportPdf('live')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-sky-500 disabled:opacity-50"
-            >
-              <FileDown className="h-4 w-4" />
-              <span>
-                {exportingFormat === 'pdf-live'
-                  ? 'Generando PDF…'
-                  : 'Dossier PDF (.pdf)'}
-              </span>
-            </button>
-          </div>
+          <Link
+            to={`/exportaciones?installationId=${selectedInstId}`}
+            className="inline-flex items-center gap-2 self-start rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-emerald-400"
+          >
+            <Archive className="h-4 w-4" />
+            <span>Abrir Exportación Documental de esta planta</span>
+          </Link>
         )}
       </div>
 

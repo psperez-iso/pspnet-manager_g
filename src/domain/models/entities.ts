@@ -439,6 +439,7 @@ export interface AppSettings {
   hoverDelayMs: number;
   autoSyncCheckEnabled?: boolean;
   autoSyncIntervalMinutes?: number;
+  multiDeviceInactiveDaysThreshold?: number;
   showTechnicalIds?: boolean;
   showInventoryIcons?: boolean;
   inventoryColumns?: InventoryColumnKey[];

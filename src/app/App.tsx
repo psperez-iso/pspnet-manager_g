@@ -9,6 +9,7 @@ import { WindTurbinesPage } from '../features/turbines/WindTurbinesPage';
 import { ImportsPage } from '../features/imports/ImportsPage';
 import { DiagramsOverviewPage } from '../features/diagrams/DiagramsOverviewPage';
 import { ValidationDossierPage } from '../features/validation/ValidationDossierPage';
+import { DocumentExportsPage } from '../features/exports/DocumentExportsPage';
 import { PhaseModuleNoticePage } from '../features/common/PhaseModuleNoticePage';
 import { AdminPage } from '../features/admin/AdminPage';
 
@@ -49,6 +50,7 @@ const AppShell: React.FC = () => {
           <Route path="/aerogeneradores" element={<WindTurbinesPage />} />
           <Route path="/esquemas" element={<DiagramsOverviewPage />} />
           <Route path="/validacion" element={<ValidationDossierPage />} />
+          <Route path="/exportaciones" element={<DocumentExportsPage />} />
           <Route path="/importaciones" element={<ImportsPage />} />
           <Route
             path="/asistente"

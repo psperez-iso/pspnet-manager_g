@@ -1,5 +1,6 @@
 import { db } from './db';
 import { generateId, nowIso } from '../utils/id';
+import { recordLocalEditInDeviceControl } from './multiDeviceControl';
 
 export const MAX_ACTION_REVERT_STEPS = 12;
 
@@ -132,6 +133,9 @@ class AppActionUndoService {
       this.redoStack = [];
       this.trimMemoryBudget();
       this.notify();
+      if (!label.startsWith('Importación de copia')) {
+        void recordLocalEditInDeviceControl(label);
+      }
     } catch {
       // Ignorar fallos no críticos de captura
     }

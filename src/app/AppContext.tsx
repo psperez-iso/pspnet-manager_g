@@ -20,6 +20,7 @@ interface AppContextValue {
   updateVisualPreferences: (patch: {
     autoSyncCheckEnabled?: boolean;
     autoSyncIntervalMinutes?: number;
+    multiDeviceInactiveDaysThreshold?: number;
     showTechnicalIds?: boolean;
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
@@ -132,6 +133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (patch: {
       autoSyncCheckEnabled?: boolean;
       autoSyncIntervalMinutes?: number;
+      multiDeviceInactiveDaysThreshold?: number;
       showTechnicalIds?: boolean;
       showInventoryIcons?: boolean;
       inventoryColumns?: InventoryColumnKey[];

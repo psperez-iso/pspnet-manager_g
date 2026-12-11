@@ -61,6 +61,12 @@ import {
 } from '../../storage/localFolderSync';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
+import { MultiDeviceActivityPanel } from '../../components/ui/MultiDeviceActivityPanel';
+import {
+  buildLocalDeviceControlRecord,
+  readMultiDeviceActivityReport,
+  type MultiDeviceActivityReport,
+} from '../../storage/multiDeviceControl';
 import { SyncDiscrepanciesInspectorModal } from '../../components/ui/SyncDiscrepanciesInspectorModal';
 import {
   buildSortedRoleOptions,
@@ -112,7 +118,31 @@ export const AdminPage: React.FC = () => {
   const [syncIntervalInput, setSyncIntervalInput] = useState<number>(
     settings?.autoSyncIntervalMinutes ?? 5
   );
+  const [inactiveDaysInput, setInactiveDaysInput] = useState<number>(
+    settings?.multiDeviceInactiveDaysThreshold ?? 14
+  );
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
+  const [adminMultiReport, setAdminMultiReport] =
+    useState<MultiDeviceActivityReport>(() => {
+      const own = buildLocalDeviceControlRecord();
+      const selfItem = {
+        ...own,
+        isCurrentDevice: true,
+        isInactiveByDays: false,
+        inactiveDays: 0,
+      };
+      return {
+        supportedAndLinked: false,
+        permissionGranted: false,
+        currentDevice: own,
+        allDevices: [selfItem],
+        visibleDevices: [selfItem],
+        hiddenInactiveDevices: [],
+        peersWithPendingChanges: [],
+      };
+    });
+  const [confirmAdminSaveOverPeer, setConfirmAdminSaveOverPeer] =
+    useState<boolean>(false);
   const [comparisonResult, setComparisonResult] =
     useState<BackupFreshnessComparison | null>(null);
   const [adminInspectorOpen, setAdminInspectorOpen] = useState(false);
@@ -169,6 +199,7 @@ export const AdminPage: React.FC = () => {
     if (settings) {
       setHoverInput(settings.hoverDelayMs);
       setSyncIntervalInput(settings.autoSyncIntervalMinutes ?? 5);
+      setInactiveDaysInput(settings.multiDeviceInactiveDaysThreshold ?? 14);
       setEditableRules(settings.subnetColorRules.map((r) => ({ ...r })));
     }
   }, [settings]);
@@ -178,9 +209,23 @@ export const AdminPage: React.FC = () => {
     void getLinkedDirectoryHandle().then((h) => {
       if (h) setLinkedFolderName(h.name);
     });
-    return deletionUndoManager.subscribe(() => {
+    const loadMulti = () => {
+      void readMultiDeviceActivityReport({
+        inactiveDaysThreshold: settings?.multiDeviceInactiveDaysThreshold ?? 14,
+        ensureOwnRecord: true,
+      }).then(setAdminMultiReport);
+    };
+    loadMulti();
+    window.addEventListener('pspnet-multidevice-updated', loadMulti);
+    window.addEventListener('pspnet-force-sync-recheck', loadMulti);
+    const unsubUndo = deletionUndoManager.subscribe(() => {
       setUndoEntries(deletionUndoManager.getAll());
     });
+    return () => {
+      unsubUndo();
+      window.removeEventListener('pspnet-multidevice-updated', loadMulti);
+      window.removeEventListener('pspnet-force-sync-recheck', loadMulti);
+    };
   }, []);
 
   const refreshStorageQuota = async () => {
@@ -263,13 +308,25 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const refreshAdminMultiReport = async (interactive = false) => {
+    const rep = await readMultiDeviceActivityReport({
+      inactiveDaysThreshold: settings?.multiDeviceInactiveDaysThreshold ?? 14,
+      ensureOwnRecord: true,
+      interactivePermission: interactive,
+    });
+    setAdminMultiReport(rep);
+    return rep;
+  };
+
   const handleLinkFolderInAdmin = async () => {
     setRuleError(null);
     try {
       const handle = await pickAndLinkLocalBackupFolder();
       setLinkedFolderName(handle.name);
+      await refreshAdminMultiReport(true);
+      window.dispatchEvent(new CustomEvent('pspnet-force-sync-recheck'));
       setFeedback(
-        `Carpeta «${handle.name}» vinculada para sincronización automática.`
+        `Carpeta «${handle.name}» vinculada y subcarpeta _pspnet_sync_control lista.`
       );
     } catch (err) {
       if (err instanceof Error && err.name !== 'AbortError') {
@@ -278,11 +335,18 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleSaveDirectlyToFolder = async () => {
+  const executeDirectSaveToFolderInAdmin = async () => {
+    setConfirmAdminSaveOverPeer(false);
     setRuleError(null);
     try {
       const saved = await exportSnapshotDirectlyToLinkedFolder();
       await refreshSettings();
+      await refreshAdminMultiReport(false);
+      window.dispatchEvent(
+        new CustomEvent('pspnet-force-sync-recheck', {
+          detail: { syncedFileName: saved },
+        })
+      );
       setFeedback(
         `Copia «${saved}» guardada directamente en la carpeta vinculada.`
       );
@@ -291,6 +355,28 @@ export const AdminPage: React.FC = () => {
         err instanceof Error ? err.message : 'No se pudo escribir en carpeta.'
       );
     }
+  };
+
+  const handleSaveDirectlyToFolder = async () => {
+    const rep = await refreshAdminMultiReport(false);
+    if (rep.peersWithPendingChanges.length > 0) {
+      setConfirmAdminSaveOverPeer(true);
+      return;
+    }
+    await executeDirectSaveToFolderInAdmin();
+  };
+
+  const handleSaveInactiveDays = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clamped = Math.max(1, Math.min(365, Math.round(inactiveDaysInput)));
+    setInactiveDaysInput(clamped);
+    await updateVisualPreferences({
+      multiDeviceInactiveDaysThreshold: clamped,
+    });
+    await refreshAdminMultiReport(false);
+    setFeedback(
+      `Auto-ocultación de equipos inactivos sin cambios fijada en ${clamped} día(s).`
+    );
   };
 
   const handleCompareManualFile = async (
@@ -615,14 +701,17 @@ export const AdminPage: React.FC = () => {
         ))}
       </nav>
 
-      {/* SECCIÓN 1: SINCRONIZACIÓN Y COPIAS JSON */}
-      <section id="admin-sec-sync" className="scroll-mt-28 rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
+      {/* SECCIÓN 1 REORDENADA: SINCRONIZACIÓN CON JSON LOCAL, COPIAS Y CONTROL MULTI-DISPOSITIVO */}
+      <section
+        id="admin-sec-sync"
+        className="scroll-mt-28 space-y-5 rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]"
+      >
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <FolderSync className="h-5 w-5 text-emerald-500" />
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Sincronización con JSON local, Copias y Reset Total
+                Sincronización con JSON local, Copias y Control Multi-dispositivo
               </h2>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -631,11 +720,15 @@ export const AdminPage: React.FC = () => {
                   Carpeta vinculada:{' '}
                   <strong className="font-mono text-emerald-600 dark:text-emerald-400">
                     {linkedFolderName}
-                  </strong>
-                  . El botón superior <strong>Sincronización</strong> muestra discrepancias exactas y permite elegir cualquier JSON de la carpeta.
+                  </strong>{' '}
+                  (control multi-navegador activo sin colisiones en{' '}
+                  <code className="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">
+                    _pspnet_sync_control/
+                  </code>
+                  ).
                 </>
               ) : (
-                'Vincula una carpeta de tu PC para revisar automáticamente al abrir la app y cada X minutos si tus datos coinciden con el último JSON.'
+                'Vincula una carpeta de tu PC o unidad compartida (Drive/OneDrive/Red) para revisar discrepancias y coordinar cambios entre navegadores.'
               )}
             </p>
           </div>
@@ -709,56 +802,113 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
-            <input
-              type="checkbox"
-              disabled={readOnly}
-              checked={settings?.autoSyncCheckEnabled ?? true}
-              onChange={(e) =>
-                void updateVisualPreferences({
-                  autoSyncCheckEnabled: e.target.checked,
-                })
-              }
-              className="h-4 w-4 rounded border-slate-300 text-emerald-500"
-            />
-            <span>
-              Revisar automáticamente la sincronización al abrir la app y periódicamente
-            </span>
-          </label>
-
-          <form onSubmit={handleSaveSyncInterval} className="flex items-center gap-2">
-            <label
-              htmlFor="sync-interval-min"
-              className="text-slate-600 dark:text-slate-400"
-            >
-              Comprobar cada (minutos):
+        {/* Bloque de parámetros de sincronización periódica y caducidad de equipos inactivos */}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={settings?.autoSyncCheckEnabled ?? true}
+                onChange={(e) =>
+                  void updateVisualPreferences({
+                    autoSyncCheckEnabled: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded border-slate-300 text-emerald-500"
+              />
+              <span>Revisión automática al abrir y periódica</span>
             </label>
-            <input
-              id="sync-interval-min"
-              type="number"
-              min={1}
-              max={240}
-              disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
-              value={syncIntervalInput}
-              onChange={(e) => setSyncIntervalInput(Number(e.target.value))}
-              className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            />
-            <button
-              type="submit"
-              disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
-              className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+
+            <form
+              onSubmit={handleSaveSyncInterval}
+              className="flex items-center gap-2"
             >
-              Aplicar
-            </button>
-          </form>
+              <label
+                htmlFor="sync-interval-min"
+                className="text-slate-600 dark:text-slate-400"
+              >
+                Cada (min):
+              </label>
+              <input
+                id="sync-interval-min"
+                type="number"
+                min={1}
+                max={240}
+                disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
+                value={syncIntervalInput}
+                onChange={(e) => setSyncIntervalInput(Number(e.target.value))}
+                className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
+                className="rounded-lg bg-emerald-500 px-2.5 py-1 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                Aplicar
+              </button>
+            </form>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <div>
+              <span className="block font-semibold text-slate-800 dark:text-slate-200">
+                Auto-ocultar otros equipos inactivos (sólo si tienen 0 cambios pendientes)
+              </span>
+              <span className="block text-[11px] text-slate-500">
+                Los equipos con cambios sin exportar nunca se ocultan automáticamente.
+              </span>
+            </div>
+
+            <form
+              onSubmit={handleSaveInactiveDays}
+              className="flex items-center gap-2"
+            >
+              <label
+                htmlFor="inactive-days-threshold"
+                className="text-slate-600 dark:text-slate-400"
+              >
+                Tras (días):
+              </label>
+              <input
+                id="inactive-days-threshold"
+                type="number"
+                min={1}
+                max={365}
+                disabled={readOnly}
+                value={inactiveDaysInput}
+                onChange={(e) => setInactiveDaysInput(Number(e.target.value))}
+                className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={readOnly}
+                className="rounded-lg bg-emerald-500 px-2.5 py-1 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                Guardar
+              </button>
+            </form>
+          </div>
         </div>
 
+        {/* Panel completo de Identidad (Alias editable) y Tabla de Dispositivos Registrados */}
+        <MultiDeviceActivityPanel
+          report={adminMultiReport}
+          compact={false}
+          readOnly={readOnly}
+          inactiveDaysThreshold={
+            settings?.multiDeviceInactiveDaysThreshold ?? 14
+          }
+          onRefreshRequested={() => void refreshAdminMultiReport(false)}
+          onFeedback={(msg) => setFeedback(msg)}
+        />
+
         {comparisonResult && (
-          <div className="mt-3 space-y-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 text-xs">
+          <div className="space-y-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>
-                Comparación con <strong>{comparisonResult.fileName}</strong> ({formatDateTimeEs(comparisonResult.fileExportedAt)}):{' '}
+                Comparación con <strong>{comparisonResult.fileName}</strong> (
+                {formatDateTimeEs(comparisonResult.fileExportedAt)}):{' '}
                 <strong>
                   {comparisonResult.discrepancyReport.identicalData
                     ? '0 discrepancias (100 % idéntico).'
@@ -775,27 +925,30 @@ export const AdminPage: React.FC = () => {
                     Ver detalle campo a campo…
                   </button>
                 )}
-                {!comparisonResult.discrepancyReport.identicalData && !readOnly && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingAdminJsonImport({
-                        fileName: comparisonResult.fileName,
-                        rawText: comparisonResult.rawJsonText,
-                      })
-                    }
-                    className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
-                  >
-                    Importar este JSON
-                  </button>
-                )}
+                {!comparisonResult.discrepancyReport.identicalData &&
+                  !readOnly && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingAdminJsonImport({
+                          fileName: comparisonResult.fileName,
+                          rawText: comparisonResult.rawJsonText,
+                        })
+                      }
+                      className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950"
+                    >
+                      Importar este JSON
+                    </button>
+                  )}
               </div>
             </div>
             {comparisonResult.discrepancyReport.summaryLines.length > 0 && (
               <ul className="list-inside list-disc text-[11px] text-slate-700 dark:text-slate-300">
-                {comparisonResult.discrepancyReport.summaryLines.map((l, idx) => (
-                  <li key={idx}>{l}</li>
-                ))}
+                {comparisonResult.discrepancyReport.summaryLines.map(
+                  (l, idx) => (
+                    <li key={idx}>{l}</li>
+                  )
+                )}
               </ul>
             )}
           </div>
@@ -2047,6 +2200,15 @@ export const AdminPage: React.FC = () => {
         onClose={() => setAdminInspectorOpen(false)}
       />
 
+      <ConfirmDialog
+        open={confirmAdminSaveOverPeer}
+        title="Otro dispositivo tiene cambios sin exportar"
+        description={`En la carpeta «${linkedFolderName ?? ''}» consta que ${adminMultiReport.peersWithPendingChanges.map((p) => `«${p.alias}» (${p.pendingChangesCount} cambio(s))`).join(', ')} tiene modificaciones locales aún no guardadas en JSON. ¿Deseas guardar igualmente tu copia JSON actual en la carpeta?`}
+        confirmLabel="Guardar igualmente en carpeta"
+        onConfirm={() => void executeDirectSaveToFolderInAdmin()}
+        onCancel={() => setConfirmAdminSaveOverPeer(false)}
+      />
+
       {/* Confirmación antes de importar cualquier archivo JSON en Administración */}
       <ConfirmDialog
         open={pendingAdminJsonImport !== null}
@@ -2054,7 +2216,7 @@ export const AdminPage: React.FC = () => {
         title="Confirmar Importación de Copia JSON"
         description={
           pendingAdminJsonImport
-            ? `¿Deseas importar y restaurar la base de datos local desde «${pendingAdminJsonImport.fileName}»? Los datos actuales se reemplazarán por el contenido de este JSON.`
+            ? `¿Deseas importar y restaurar la base de datos local desde «${pendingAdminJsonImport.fileName}»?${adminMultiReport.peersWithPendingChanges.length > 0 ? ` ¡ATENCIÓN! Hay ${adminMultiReport.peersWithPendingChanges.length} dispositivo(s) con cambios locales sin exportar (${adminMultiReport.peersWithPendingChanges.map((p) => p.alias).join(', ')}).` : ''} Los datos actuales se reemplazarán por el contenido de este JSON.`
             : ''
         }
         confirmLabel="Sí, importar JSON"

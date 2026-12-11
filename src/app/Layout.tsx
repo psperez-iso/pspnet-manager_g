@@ -5,6 +5,7 @@ import {
   Wind,
   Server,
   Network,
+  Archive,
   FileSpreadsheet,
   Settings,
   Sun,
@@ -20,6 +21,7 @@ import { GlobalSyncHeaderBar } from '../components/ui/GlobalSyncHeaderBar';
 import { WindTurbineIcon } from '../components/ui/DeviceIconBadge';
 import { ScrollToTopButton } from '../components/ui/ScrollToTopButton';
 import { WindSyncDiscrepancyModal } from '../components/ui/WindSyncDiscrepancyModal';
+import { WelcomeOnboardingModal } from '../components/ui/WelcomeOnboardingModal';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
@@ -27,7 +29,8 @@ const NAV_ITEMS = [
   { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
   { to: '/inventario', label: 'Inventario', icon: Server },
   { to: '/esquemas', label: 'Esquemas', icon: Network },
-  { to: '/validacion', label: 'Validación y Dossier', icon: ShieldCheck },
+  { to: '/validacion', label: 'Validación y Versiones', icon: ShieldCheck },
+  { to: '/exportaciones', label: 'Exportación Documental', icon: Archive },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
   { to: '/administracion', label: 'Administración', icon: Settings },
 ];
@@ -144,6 +147,7 @@ export const Layout: React.FC = () => {
         <DeletionUndoBanner />
         <ScrollToTopButton />
         <WindSyncDiscrepancyModal />
+        <WelcomeOnboardingModal />
       </div>
     </div>
   );

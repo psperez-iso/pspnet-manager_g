@@ -8,6 +8,7 @@ import { generateId, nowIso } from '../../utils/id';
 import { db, type PSPnetDatabase } from '../db';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../version';
 import { deletionUndoManager } from './deletionUndoService';
+import { markLocalDeviceSyncedInControl } from '../multiDeviceControl';
 
 export interface StoreBreakdownStats {
   installations: number;
@@ -214,6 +215,9 @@ export class StorageMaintenanceRepository {
       if (currentGlobal) {
         await this.database.appSettings.put(currentGlobal);
       }
+      if (this.database === db) {
+        await markLocalDeviceSyncedInControl();
+      }
     }
 
     return {
@@ -372,6 +376,9 @@ export class StorageMaintenanceRepository {
   async resetAllApplicationData(): Promise<AppSettings> {
     this.database.assertWritable();
     deletionUndoManager.clear();
+    if (this.database === db) {
+      await markLocalDeviceSyncedInControl();
+    }
 
     let freshSettings!: AppSettings;
 

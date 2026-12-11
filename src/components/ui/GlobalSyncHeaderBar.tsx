@@ -3,10 +3,12 @@ import { Link, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Download,
   ExternalLink,
   FolderOpen,
+  Laptop,
   PenLine,
   Redo2,
   RefreshCw,
@@ -27,7 +29,14 @@ import {
   exportSnapshotDirectlyToLinkedFolder,
   type GlobalSyncHealthResult,
 } from '../../storage/localFolderSync';
+import {
+  buildLocalDeviceControlRecord,
+  markLocalDeviceSyncedInControl,
+  readMultiDeviceActivityReport,
+  type MultiDeviceActivityReport,
+} from '../../storage/multiDeviceControl';
 import { formatDateTimeEs } from '../../utils/sanitize';
+import { MultiDeviceActivityPanel } from './MultiDeviceActivityPanel';
 import { SyncDiscrepanciesInspectorModal } from './SyncDiscrepanciesInspectorModal';
 import { useAppContext } from '../../app/AppContext';
 
@@ -36,8 +45,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const location = useLocation();
   const isHomePage = location.pathname === '/';
 
-  // Flag estrictamente en memoria de la sesión actual (al cerrar y volver a abrir la app vale false):
-  // Vale true únicamente si en esta sesión hemos partido de (o alcanzado) un estado 100% sincronizado (0 diferencias).
   const wasSyncedInThisSessionRef = useRef<boolean>(false);
   const [workingFromSyncedBase, setWorkingFromSyncedBase] =
     useState<boolean>(false);
@@ -49,17 +56,37 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     discrepancyLines: [],
     availableFolderFiles: [],
   });
+
+  const [multiReport, setMultiReport] = useState<MultiDeviceActivityReport>(
+    () => {
+      const own = buildLocalDeviceControlRecord();
+      const selfItem = {
+        ...own,
+        isCurrentDevice: true,
+        isInactiveByDays: false,
+        inactiveDays: 0,
+      };
+      return {
+        supportedAndLinked: false,
+        permissionGranted: false,
+        currentDevice: own,
+        allDevices: [selfItem],
+        visibleDevices: [selfItem],
+        hiddenInactiveDevices: [],
+        peersWithPendingChanges: [],
+      };
+    }
+  );
+
   const [selectedFolderFileName, setSelectedFolderFileName] =
     useState<string>('');
   const [checking, setChecking] = useState(false);
   const [showDetailsPopover, setShowDetailsPopover] = useState(false);
-
   const [showDetailedModal, setShowDetailedModal] = useState(false);
 
   const [syncBadgeText, setSyncBadgeText] = useState<string | null>(null);
   const [syncBadgeFading, setSyncBadgeFading] = useState(false);
 
-  // Pilas de Deshacer y Revertir (Rehacer) con ventana emergente de confirmación
   const [latestUndo, setLatestUndo] = useState<AppRevertCheckpoint | null>(
     appActionUndoService.getLatestUndo()
   );
@@ -70,11 +97,16 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     mode: 'undo' | 'redo';
     checkpoint: AppRevertCheckpoint;
   } | null>(null);
+
   const [pendingJsonImport, setPendingJsonImport] = useState<{
     fileName: string;
     rawText: string;
     sourceLabel: string;
   } | null>(null);
+
+  // Confirmación de seguridad al guardar en carpeta cuando otro dispositivo tiene cambios locales pendientes
+  const [confirmSaveOverPeerPending, setConfirmSaveOverPeerPending] =
+    useState<boolean>(false);
 
   useEffect(() => {
     const updateStacks = () => {
@@ -103,50 +135,107 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   }, [syncBadgeText]);
 
   const changeLogsCount = useLiveQuery(() => db.changeLogs.count(), [], 0);
+  const inactiveDaysThreshold =
+    settings?.multiDeviceInactiveDaysThreshold ?? 14;
 
-  const runCheck = useCallback(async (interactive = false) => {
-    setChecking(true);
-    try {
-      const res = await evaluateGlobalSyncHealth(interactive);
-      setHealth(res);
-
-      if (res.synced) {
-        wasSyncedInThisSessionRef.current = true;
-        setWorkingFromSyncedBase(false);
-      } else if (
-        wasSyncedInThisSessionRef.current &&
-        res.reason !== 'folder_permission_needed'
-      ) {
-        setWorkingFromSyncedBase(true);
-      } else {
-        setWorkingFromSyncedBase(false);
-      }
-
-      if (res.availableFolderFiles.length > 0) {
-        setSelectedFolderFileName(res.availableFolderFiles[0].fileName);
-      }
-      if (interactive) {
-        setShowDetailsPopover(true);
-      }
-    } catch (err) {
-      setHealth({
-        synced: false,
-        reason: 'never_exported',
-        discrepancyLines: [],
-        availableFolderFiles: [],
-        message:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo verificar la sincronización.',
+  const refreshMultiDeviceOnly = useCallback(
+    async (interactive = false) => {
+      const rep = await readMultiDeviceActivityReport({
+        inactiveDaysThreshold,
+        ensureOwnRecord: true,
+        interactivePermission: interactive,
       });
-    } finally {
-      setChecking(false);
-    }
-  }, []);
+      setMultiReport(rep);
+      return rep;
+    },
+    [inactiveDaysThreshold]
+  );
+
+  const runCheck = useCallback(
+    async (interactive = false) => {
+      setChecking(true);
+      try {
+        const res = await evaluateGlobalSyncHealth(interactive);
+        setHealth(res);
+
+        const rep = await readMultiDeviceActivityReport({
+          inactiveDaysThreshold,
+          ensureOwnRecord: true,
+          interactivePermission: interactive,
+        });
+        setMultiReport(rep);
+
+        if (res.synced) {
+          wasSyncedInThisSessionRef.current = true;
+          setWorkingFromSyncedBase(false);
+        } else if (
+          wasSyncedInThisSessionRef.current &&
+          res.reason !== 'folder_permission_needed'
+        ) {
+          setWorkingFromSyncedBase(true);
+        } else {
+          setWorkingFromSyncedBase(false);
+        }
+
+        if (res.availableFolderFiles.length > 0) {
+          setSelectedFolderFileName(res.availableFolderFiles[0].fileName);
+        }
+        if (interactive) {
+          setShowDetailsPopover(true);
+        }
+      } catch (err) {
+        setHealth({
+          synced: false,
+          reason: 'never_exported',
+          discrepancyLines: [],
+          availableFolderFiles: [],
+          message:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo verificar la sincronización.',
+        });
+      } finally {
+        setChecking(false);
+      }
+    },
+    [inactiveDaysThreshold]
+  );
 
   useEffect(() => {
     void runCheck(false);
   }, [runCheck, changeLogsCount, settings?.lastBackupAt]);
+
+  useEffect(() => {
+    const onForceRecheck = (ev: Event) => {
+      const customEv = ev as CustomEvent<{ syncedFileName?: string }>;
+      wasSyncedInThisSessionRef.current = true;
+      setWorkingFromSyncedBase(false);
+      if (customEv.detail?.syncedFileName) {
+        triggerFiveSecondSyncedBanner(customEv.detail.syncedFileName);
+      }
+      void runCheck(false);
+    };
+    const onMultiDeviceUpdated = () => {
+      void refreshMultiDeviceOnly(false);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void runCheck(false);
+      }
+    };
+
+    window.addEventListener('pspnet-force-sync-recheck', onForceRecheck);
+    window.addEventListener('pspnet-multidevice-updated', onMultiDeviceUpdated);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pspnet-force-sync-recheck', onForceRecheck);
+      window.removeEventListener(
+        'pspnet-multidevice-updated',
+        onMultiDeviceUpdated
+      );
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [refreshMultiDeviceOnly, runCheck]);
 
   useEffect(() => {
     const enabled = settings?.autoSyncCheckEnabled ?? true;
@@ -154,11 +243,21 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     if (!enabled) return;
 
     const timerId = window.setInterval(() => {
-      void runCheck(false);
+      // Chequeo silencioso espaciado SÓLO cuando la pestaña está activa en pantalla
+      if (
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible'
+      ) {
+        void runCheck(false);
+      }
     }, intervalMin * 60 * 1000);
 
     return () => window.clearInterval(timerId);
-  }, [runCheck, settings?.autoSyncCheckEnabled, settings?.autoSyncIntervalMinutes]);
+  }, [
+    runCheck,
+    settings?.autoSyncCheckEnabled,
+    settings?.autoSyncIntervalMinutes,
+  ]);
 
   const handleApplyHistoryAction = async () => {
     if (!confirmHistoryModal || readOnly) return;
@@ -173,7 +272,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     await runCheck(false);
   };
 
-  const requestConfirmImportSelectedFolderJson = () => {
+  const requestConfirmImportSelectedFolderJson = async () => {
+    await refreshMultiDeviceOnly(false);
     const chosen =
       health.availableFolderFiles.find(
         (f) => f.fileName === selectedFolderFileName
@@ -194,6 +294,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      await refreshMultiDeviceOnly(false);
       const text = await file.text();
       const cmp = await compareSnapshotJsonWithLocalDb(file.name, text);
       setShowDetailsPopover(false);
@@ -215,6 +316,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       `Importación de copia «${target.fileName}»`
     );
     await storageMaintenanceRepository.importFullSnapshot(target.rawText);
+    await markLocalDeviceSyncedInControl(target.fileName);
     await refreshSettings();
     wasSyncedInThisSessionRef.current = true;
     setWorkingFromSyncedBase(false);
@@ -222,7 +324,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     await runCheck(false);
   };
 
-  const handleSaveToFolderNow = async () => {
+  const executeDirectSaveToFolder = async () => {
+    setConfirmSaveOverPeerPending(false);
     const saved = await exportSnapshotDirectlyToLinkedFolder();
     await refreshSettings();
     wasSyncedInThisSessionRef.current = true;
@@ -232,13 +335,21 @@ export const GlobalSyncHeaderBar: React.FC = () => {
     await runCheck(false);
   };
 
-
+  const handleRequestSaveToFolderNow = async () => {
+    const latestRep = await refreshMultiDeviceOnly(false);
+    if (latestRep.peersWithPendingChanges.length > 0) {
+      setShowDetailsPopover(false);
+      setConfirmSaveOverPeerPending(true);
+      return;
+    }
+    await executeDirectSaveToFolder();
+  };
 
   const isOrangeWorking = !health.synced && workingFromSyncedBase;
+  const peersPending = multiReport.peersWithPendingChanges;
 
   return (
     <div className="relative flex flex-wrap items-center justify-end gap-2.5">
-      {/* Botones globales en toda la app: Deshacer cambio y Revertir cambio (con modal previo de confirmación) */}
       {latestUndo && !readOnly && (
         <button
           type="button"
@@ -267,7 +378,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </button>
       )}
 
-      {/* En Inicio: texto de última copia JSON ubicado ENTRE Deshacer/Revertir y el botón de Sincronización */}
       {isHomePage && (
         <span className="hidden text-[11px] text-slate-500 lg:inline dark:text-slate-400">
           Última copia JSON registrada (hora España):{' '}
@@ -279,7 +389,23 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </span>
       )}
 
-      {/* Aviso en tonos naranjas a la izquierda cuando se está editando partiendo de un sistema previamente sincronizado */}
+      {/* INDICADOR COMPACTO NO BLOQUEANTE SI OTRO DISPOSITIVO TIENE CAMBIOS SIN EXPORTAR */}
+      {peersPending.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowDetailsPopover((v) => !v)}
+          title="Otro equipo tiene cambios locales pendientes de guardar en JSON. Pulsa para ver el detalle sin bloquear tu trabajo."
+          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-500/25 dark:text-amber-200"
+        >
+          <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+          <span>
+            {peersPending.length === 1
+              ? `Actividad en «${peersPending[0].alias}» (${peersPending[0].pendingChangesCount} sin guardar)`
+              : `${peersPending.length} equipos con cambios sin guardar`}
+          </span>
+        </button>
+      )}
+
       {isOrangeWorking && (
         <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
           <PenLine className="h-3 w-3 shrink-0" />
@@ -287,7 +413,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </span>
       )}
 
-      {/* Etiqueta "SINCRONIZADO · fichero.json" que se desvanece a los 5 segundos */}
       {syncBadgeText && (
         <span
           className={`rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition-opacity duration-1000 dark:text-emerald-300 ${
@@ -298,7 +423,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </span>
       )}
 
-      {/* Botón Semáforo 3 estados: Verde = Sincronizado | Naranja = Editando sobre base sincronizada | Rojo = Desincronizado */}
       <button
         type="button"
         onClick={() => void runCheck(true)}
@@ -328,7 +452,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       </button>
 
       {showDetailsPopover && (
-        <div className="absolute top-10 right-0 z-50 w-96 max-w-[92vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-slate-700 dark:bg-[#131d27]">
+        <div className="absolute top-10 right-0 z-50 w-[520px] max-w-[95vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-slate-700 dark:bg-[#131d27]">
           <div className="flex items-start justify-between gap-2">
             <span
               className={`font-bold ${
@@ -374,7 +498,8 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                 ))}
               </ul>
 
-              {(health.newestFileComparison?.discrepancyReport.items.length ?? 0) > 0 && (
+              {(health.newestFileComparison?.discrepancyReport.items.length ??
+                0) > 0 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -389,6 +514,17 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* BLOQUE MULTI-DISPOSITIVO INTEGRADO (RENOMBRAR ESTE EQUIPO + ACTIVIDAD EN OTROS DISPOSITIVOS) */}
+          <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <MultiDeviceActivityPanel
+              report={multiReport}
+              compact
+              readOnly={readOnly}
+              inactiveDaysThreshold={inactiveDaysThreshold}
+              onRefreshRequested={() => refreshMultiDeviceOnly(false)}
+            />
+          </div>
 
           <div className="mt-3 flex flex-col gap-2.5 border-t border-slate-200 pt-3 dark:border-slate-800">
             {health.availableFolderFiles.length > 0 && !readOnly && (
@@ -414,7 +550,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                 </select>
                 <button
                   type="button"
-                  onClick={requestConfirmImportSelectedFolderJson}
+                  onClick={() => void requestConfirmImportSelectedFolderJson()}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   <Upload className="h-3.5 w-3.5" />
@@ -426,7 +562,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
             {health.folderName && !health.synced && !readOnly && (
               <button
                 type="button"
-                onClick={() => void handleSaveToFolderNow()}
+                onClick={() => void handleRequestSaveToFolderNow()}
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-bold text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -453,20 +589,86 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
             >
               <Settings className="h-3 w-3" />
-              <span>Configurar carpeta de backups en Administración</span>
+              <span>Configurar carpeta y equipos en Administración</span>
             </Link>
           </div>
         </div>
       )}
 
-      {/* VENTANA EMERGENTE DE CONFIRMACIÓN ANTES DE IMPORTAR CUALQUIER JSON */}
+      {/* AVISO ESPECÍFICO AL GUARDAR EN CARPETA SI OTRO EQUIPO TIENE CAMBIOS PENDIENTES */}
+      {confirmSaveOverPeerPending && (
+        <div
+          className="fixed inset-0 z-[82] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-amber-500/45 bg-white p-6 shadow-2xl dark:bg-[#111921]">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-500" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Otro dispositivo tiene cambios sin exportar
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmSaveOverPeerPending(false)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+              <p>
+                Antes de guardar una nueva copia JSON en{' '}
+                <strong>«{health.folderName}»</strong>, ten en cuenta que hay modificaciones locales pendientes de exportar en:
+              </p>
+              <ul className="space-y-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-[11px] text-amber-950 dark:text-amber-100">
+                {peersPending.map((p) => (
+                  <li key={p.deviceId}>
+                    <strong>«{p.alias}»</strong> ({p.browserOs}) —{' '}
+                    <strong>{p.pendingChangesCount} cambio(s)</strong> (última actividad:{' '}
+                    {formatDateTimeEs(p.lastActiveAt)})
+                    {p.pendingSummaries.length > 0
+                      ? `: ${p.pendingSummaries.slice(0, 2).join(' · ')}`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11px] text-slate-500">
+                ¿Deseas guardar igualmente tu copia JSON actual en la carpeta compartida?
+              </p>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setConfirmSaveOverPeerPending(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeDirectSaveToFolder()}
+                className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+              >
+                Guardar igualmente mi copia JSON
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VENTANA EMERGENTE DE CONFIRMACIÓN ANTES DE IMPORTAR CUALQUIER JSON (CON AVISO SI OTRO EQUIPO TIENE CAMBIOS PENDIENTES) */}
       {pendingJsonImport && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <Upload className="h-5 w-5 text-emerald-500" />
@@ -483,7 +685,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               </button>
             </div>
 
-            <div className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+            <div className="mt-4 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
               <p>
                 ¿Seguro que deseas importar y restaurar los datos desde{' '}
                 <strong className="font-mono text-slate-900 dark:text-white">
@@ -491,6 +693,22 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                 </strong>{' '}
                 ({pendingJsonImport.sourceLabel})?
               </p>
+
+              {peersPending.length > 0 && (
+                <div className="rounded-xl border border-red-500/45 bg-red-500/10 p-3 text-[11px] text-red-900 dark:text-red-200">
+                  <strong className="block font-bold">
+                    Aviso Multi-dispositivo: otro equipo tiene cambios sin exportar al JSON:
+                  </strong>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    {peersPending.map((p) => (
+                      <li key={p.deviceId}>
+                        <strong>{p.alias}</strong>: {p.pendingChangesCount} cambio(s) sin guardar ({formatDateTimeEs(p.lastActiveAt)}). Ese trabajo aún no figura en este JSON.
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] font-medium text-amber-900 dark:text-amber-200">
                 Los datos actuales de la app serán sustituidos por los de este archivo JSON (quedará un punto automático en «Deshacer cambio» por si deseas volver atrás).
               </p>
@@ -516,7 +734,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </div>
       )}
 
-      {/* VENTANA EMERGENTE DE DETALLE PARA DESHACER O REVERTIR CAMBIO */}
       {confirmHistoryModal && (
         <div
           className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
@@ -593,14 +810,15 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL INTERACTIVO CAMPO A CAMPO DE DISCREPANCIAS («Ver más») */}
       <SyncDiscrepanciesInspectorModal
         open={showDetailedModal && Boolean(health.newestFileComparison)}
         comparison={health.newestFileComparison ?? null}
         folderName={health.folderName}
         readOnly={readOnly}
-        onSaveAppToFolder={handleSaveToFolderNow}
-        onRequestRestoreFullJson={requestConfirmImportSelectedFolderJson}
+        onSaveAppToFolder={handleRequestSaveToFolderNow}
+        onRequestRestoreFullJson={() =>
+          void requestConfirmImportSelectedFolderJson()
+        }
         onAfterSingleItemApplied={async () => {
           await refreshSettings();
           await runCheck(false);

@@ -1,6 +1,11 @@
 import { db } from './db';
 import { getSpainFileTimestamp } from '../utils/sanitize';
 import {
+  flushOwnDeviceControlFileToFolder,
+  markLocalDeviceSyncedInControl,
+  reconcileOwnControlWithFolderHealth,
+} from './multiDeviceControl';
+import {
   storageMaintenanceRepository,
   type QuickFullSnapshotFile,
 } from './repositories/storageMaintenanceRepository';
@@ -82,6 +87,7 @@ export async function pickAndLinkLocalBackupFolder(): Promise<ExtendedDirectoryH
   }
   const handle = await win.showDirectoryPicker({ mode: 'readwrite' });
   await saveLinkedDirectoryHandle(handle);
+  await flushOwnDeviceControlFileToFolder(false);
   return handle;
 }
 
@@ -1508,6 +1514,7 @@ export async function exportSnapshotDirectlyToLinkedFolder(): Promise<string> {
   const writable = await fileHandle.createWritable();
   await writable.write(JSON.stringify(snapshot, null, 2));
   await writable.close();
+  await markLocalDeviceSyncedInControl(fileName);
   return fileName;
 }
 
@@ -1595,6 +1602,11 @@ export async function evaluateGlobalSyncHealth(
     );
 
     if (cmp.discrepancyReport.identicalData) {
+      await reconcileOwnControlWithFolderHealth({
+        syncedWithLatestJson: true,
+        latestJsonFileName: newest.fileName,
+        discrepancySummaryLines: [],
+      });
       return {
         synced: true,
         reason: 'synced_with_folder',
@@ -1606,6 +1618,11 @@ export async function evaluateGlobalSyncHealth(
       };
     }
 
+    await reconcileOwnControlWithFolderHealth({
+      syncedWithLatestJson: false,
+      latestJsonFileName: newest.fileName,
+      discrepancySummaryLines: cmp.discrepancyReport.summaryLines,
+    });
     return {
       synced: false,
       reason:

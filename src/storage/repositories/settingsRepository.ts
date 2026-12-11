@@ -40,6 +40,8 @@ export class SettingsRepository {
         ...existing,
         autoSyncCheckEnabled: existing.autoSyncCheckEnabled ?? true,
         autoSyncIntervalMinutes: existing.autoSyncIntervalMinutes ?? 5,
+        multiDeviceInactiveDaysThreshold:
+          existing.multiDeviceInactiveDaysThreshold ?? 14,
         showTechnicalIds: existing.showTechnicalIds ?? false,
         showInventoryIcons: existing.showInventoryIcons ?? true,
         inventoryColumns:
@@ -117,6 +119,7 @@ export class SettingsRepository {
     hoverDelayMs?: number;
     autoSyncCheckEnabled?: boolean;
     autoSyncIntervalMinutes?: number;
+    multiDeviceInactiveDaysThreshold?: number;
     showTechnicalIds?: boolean;
     showInventoryIcons?: boolean;
     inventoryColumns?: InventoryColumnKey[];
@@ -170,6 +173,12 @@ export class SettingsRepository {
             : {}),
           ...(parsed.autoSyncIntervalMinutes !== undefined
             ? { autoSyncIntervalMinutes: parsed.autoSyncIntervalMinutes }
+            : {}),
+          ...(parsed.multiDeviceInactiveDaysThreshold !== undefined
+            ? {
+                multiDeviceInactiveDaysThreshold:
+                  parsed.multiDeviceInactiveDaysThreshold,
+              }
             : {}),
           ...(parsed.showTechnicalIds !== undefined
             ? { showTechnicalIds: parsed.showTechnicalIds }

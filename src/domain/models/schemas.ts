@@ -310,6 +310,12 @@ export const updatePreferencesSchema = z.object({
     .min(1, 'El intervalo mínimo es 1 minuto.')
     .max(240, 'El intervalo máximo es 240 minutos.')
     .optional(),
+  multiDeviceInactiveDaysThreshold: z
+    .number()
+    .int()
+    .min(1, 'El mínimo es 1 día.')
+    .max(365, 'El máximo es 365 días.')
+    .optional(),
   showTechnicalIds: z.boolean().optional(),
   showInventoryIcons: z.boolean().optional(),
   inventoryColumns: z.array(z.enum(INVENTORY_COLUMN_KEYS)).min(1).optional(),

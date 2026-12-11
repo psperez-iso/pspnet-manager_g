@@ -1229,7 +1229,7 @@ export const InstallationsPage: React.FC = () => {
                       </span>
                     </th>
                   ))}
-                  <th className="w-[260px] py-2.5 pl-3 text-right font-semibold">
+                  <th className="w-[295px] py-2.5 pl-3 text-right font-semibold">
                     Accesos y Acciones
                   </th>
                 </tr>
@@ -1249,7 +1249,7 @@ export const InstallationsPage: React.FC = () => {
                       ))}
 
                       {/* Columna derecha compacta y alineada SIN huecos en blanco cuando no es parque eólico */}
-                      <td className="w-[260px] py-3.5 pl-3 text-right">
+                      <td className="w-[295px] py-3.5 pl-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           {inst.type === 'wind' && (
                             <Link
@@ -1279,10 +1279,18 @@ export const InstallationsPage: React.FC = () => {
 
                           <Link
                             to={`/validacion?installationId=${inst.id}`}
-                            title="Validación oficial, versiones y Dossier Técnico"
+                            title="Validación oficial y control de versiones"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-purple-500/40 bg-purple-500/10 text-purple-700 hover:bg-purple-500/20 dark:text-purple-300"
                           >
                             <ShieldCheck className="h-4 w-4" />
+                          </Link>
+
+                          <Link
+                            to={`/exportaciones?installationId=${inst.id}`}
+                            title="Exportación Documental (Excel, PDF y Paquete ZIP)"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/40 bg-teal-500/10 text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                          >
+                            <Archive className="h-4 w-4" />
                           </Link>
 
                           <button
