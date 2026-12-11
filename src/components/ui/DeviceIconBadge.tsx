@@ -77,9 +77,13 @@ export interface SortedRoleOption {
 export function buildSortedRoleOptions(
   roleCustomLabels?: Record<string, string>,
   customDeviceTypes?: CustomDeviceTypeDefinition[],
-  roleTextColors?: Record<string, string>
+  roleTextColors?: Record<string, string>,
+  removedDefaultDeviceRoles?: string[]
 ): SortedRoleOption[] {
-  const entries: SortedRoleOption[] = SELECTABLE_DEVICE_ROLES.map((r) => ({
+  const removedSet = new Set(removedDefaultDeviceRoles ?? []);
+  const entries: SortedRoleOption[] = SELECTABLE_DEVICE_ROLES.filter(
+    (r) => !removedSet.has(r)
+  ).map((r) => ({
     key: r,
     label: getRoleDisplayLabel(r, roleCustomLabels, customDeviceTypes),
     isCustom: false,

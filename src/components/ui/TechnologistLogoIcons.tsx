@@ -6,6 +6,7 @@ import {
 } from '../../domain/models/catalogs';
 import type {
   CustomRealisticIconDefinition,
+  TechLogoIndividualVariant,
   TechLogoRenderVariant,
 } from '../../domain/models/entities';
 
@@ -13,7 +14,8 @@ export interface SortedTechLogoItem {
   key: string;
   label: string;
   previewSpec: string;
-  effectiveVariant: TechLogoRenderVariant | 'custom_image';
+  effectiveVariant: TechLogoIndividualVariant;
+  savedCustomVariant: TechLogoIndividualVariant;
   isCustom: boolean;
 }
 
@@ -22,7 +24,7 @@ export function getTechLogoDisplayLabel(
   customLabels?: Record<string, string>,
   customTechLogos?: CustomRealisticIconDefinition[]
 ): string {
-  const cleanKey = logoKey.replace(/^(?:plaque|logo3d)::/, '');
+  const cleanKey = logoKey.replace(/^(?:plaque|logo3d|official)::/, '');
   if (customLabels?.[cleanKey]) return customLabels[cleanKey];
   const found = customTechLogos?.find((c) => c.key === cleanKey);
   if (found) return found.label;
@@ -32,25 +34,61 @@ export function getTechLogoDisplayLabel(
   return cleanKey;
 }
 
+function resolveSavedCustomVariantForKey(
+  key: string,
+  customImages?: Record<string, string>,
+  perKeyStyles?: Record<string, TechLogoIndividualVariant>
+): TechLogoIndividualVariant {
+  const explicit = perKeyStyles?.[key];
+  if (explicit === 'custom_image') {
+    return customImages?.[key] ? 'custom_image' : '3d_logo';
+  }
+  if (explicit) return explicit;
+  if (customImages?.[key]) return 'custom_image';
+  return '3d_logo';
+}
+
+function variantToSpecForKey(
+  key: string,
+  variant: TechLogoIndividualVariant,
+  customImages?: Record<string, string>
+): string {
+  if (variant === 'custom_image' && customImages?.[key]) {
+    return customImages[key];
+  }
+  if (variant === '3d_plaque') return `plaque::${key}`;
+  if (variant === 'official_flat') return `official::${key}`;
+  return `logo3d::${key}`;
+}
+
 export function resolveTechLogoPreviewSpec(
   rawSpec: string,
   customImages?: Record<string, string>,
   customTechLogos?: CustomRealisticIconDefinition[],
   globalVariant: TechLogoRenderVariant = '3d_logo',
-  perKeyStyles?: Record<string, TechLogoRenderVariant>
+  perKeyStyles?: Record<string, TechLogoIndividualVariant>
 ): string {
   if (rawSpec.startsWith('data:image/')) return rawSpec;
-  if (rawSpec.startsWith('plaque::') || rawSpec.startsWith('logo3d::')) {
+  if (
+    rawSpec.startsWith('plaque::') ||
+    rawSpec.startsWith('logo3d::') ||
+    rawSpec.startsWith('official::')
+  ) {
     return rawSpec;
   }
-  if (customImages?.[rawSpec]) return customImages[rawSpec];
-  const found = customTechLogos?.find((c) => c.key === rawSpec);
-  if (found) return found.imageDataUrl;
+  const foundCustom = customTechLogos?.find((c) => c.key === rawSpec);
+  if (foundCustom) return foundCustom.imageDataUrl;
 
-  const chosenVariant = perKeyStyles?.[rawSpec] ?? globalVariant;
-  return chosenVariant === '3d_plaque'
-    ? `plaque::${rawSpec}`
-    : `logo3d::${rawSpec}`;
+  if (globalVariant === 'custom') {
+    const savedV = resolveSavedCustomVariantForKey(
+      rawSpec,
+      customImages,
+      perKeyStyles
+    );
+    return variantToSpecForKey(rawSpec, savedV, customImages);
+  }
+
+  return variantToSpecForKey(rawSpec, globalVariant, customImages);
 }
 
 export function buildSortedTechLogoEntries(
@@ -58,7 +96,7 @@ export function buildSortedTechLogoEntries(
   customImages?: Record<string, string>,
   customTechLogos?: CustomRealisticIconDefinition[],
   globalVariant: TechLogoRenderVariant = '3d_logo',
-  perKeyStyles?: Record<string, TechLogoRenderVariant>,
+  perKeyStyles?: Record<string, TechLogoIndividualVariant>,
   removedDefaultKeys?: string[]
 ): SortedTechLogoItem[] {
   const removedSet = new Set(removedDefaultKeys ?? []);
@@ -66,17 +104,20 @@ export function buildSortedTechLogoEntries(
 
   for (const k of TECH_LOGO_ICON_KEYS) {
     if (removedSet.has(k)) continue;
-    const hasCustomImg = Boolean(customImages?.[k]);
-    const variant = perKeyStyles?.[k] ?? globalVariant;
+    const savedCustomV = resolveSavedCustomVariantForKey(
+      k,
+      customImages,
+      perKeyStyles
+    );
+    const activeV: TechLogoIndividualVariant =
+      globalVariant === 'custom' ? savedCustomV : globalVariant;
+
     list.push({
       key: k,
       label: getTechLogoDisplayLabel(k, customLabels, customTechLogos),
-      previewSpec: hasCustomImg
-        ? customImages![k]
-        : variant === '3d_plaque'
-          ? `plaque::${k}`
-          : `logo3d::${k}`,
-      effectiveVariant: hasCustomImg ? 'custom_image' : variant,
+      previewSpec: variantToSpecForKey(k, activeV, customImages),
+      effectiveVariant: activeV,
+      savedCustomVariant: savedCustomV,
       isCustom: false,
     });
   }
@@ -87,6 +128,7 @@ export function buildSortedTechLogoEntries(
       label: c.label,
       previewSpec: c.imageDataUrl,
       effectiveVariant: 'custom_image',
+      savedCustomVariant: 'custom_image',
       isCustom: true,
     });
   }
@@ -161,29 +203,32 @@ function renderExtruded3dText(params: {
   );
 }
 
+/**
+ * MODO 1: Logo 3D libre (sin placa rectangular, con márgenes amplios anti-recorte en todos los extremos).
+ */
 function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
   switch (key) {
     case 'tlogo_omterra_official':
     case 'tlogo_omterra_dark': {
       const isDarkVar = key === 'tlogo_omterra_dark';
       return (
-        <svg viewBox="0 0 112 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 124 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'omterra',
-            x: 56,
+            x: 61,
             y: 31,
-            fontSize: 21,
+            fontSize: 20.5,
             frontFill: isDarkVar ? '#E9D5FF' : '#8C41DE',
             depthFill: '#3B0764',
             highlightStroke: '#FFFFFF',
             letterSpacing: 0.4,
           })}
           <g>
-            <polygon points="14,41 101,41 99,45 12,45" fill="#1E1B4B" />
-            <rect x="12" y="37" width="22" height="5" rx="1" fill="#500A78" />
-            <rect x="34" y="37" width="22" height="5" fill="#8C41DE" />
-            <rect x="56" y="37" width="21" height="5" fill="#C8A5FF" />
-            <rect x="77" y="37" width="22" height="5" rx="1" fill="#1DB44C" />
+            <polygon points="18,41 107,41 105,45 16,45" fill="#1E1B4B" />
+            <rect x="16" y="37" width="22.5" height="5" rx="1" fill="#500A78" />
+            <rect x="38.5" y="37" width="22.5" height="5" fill="#8C41DE" />
+            <rect x="61" y="37" width="22" height="5" fill="#C8A5FF" />
+            <rect x="83" y="37" width="22.5" height="5" rx="1" fill="#1DB44C" />
           </g>
         </svg>
       );
@@ -193,22 +238,22 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
     case 'tlogo_sgre_dark': {
       const mainCol = key === 'tlogo_sgre_dark' ? '#2DD4BF' : '#0098A2';
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'SIEMENS',
-            x: 58,
+            x: 63,
             y: 23,
-            fontSize: 15.5,
+            fontSize: 15,
             frontFill: mainCol,
             depthFill: '#115E59',
             highlightStroke: '#CCFBF1',
-            letterSpacing: 1.1,
+            letterSpacing: 1,
           })}
           {renderExtruded3dText({
             text: 'Gamesa',
-            x: 58,
+            x: 63,
             y: 43,
-            fontSize: 16.5,
+            fontSize: 16,
             frontFill: '#10B981',
             depthFill: '#064E3B',
             highlightStroke: '#D1FAE5',
@@ -220,7 +265,7 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
 
     case 'tlogo_gamesa_classic_green':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
           <path
             d="M21,31 C21,19 32,16 37,22 L32,26 C29.5,22 25.5,24 25.5,31 C25.5,37 30,39 33.5,36 V32.5 H29.5 V28.5 H38.5 V40 C32,45 21,42 21,31 Z"
             fill="#064E3B"
@@ -234,9 +279,9 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
           />
           {renderExtruded3dText({
             text: 'Gamesa',
-            x: 74,
+            x: 80,
             y: 36,
-            fontSize: 18,
+            fontSize: 17.5,
             frontFill: '#10B981',
             depthFill: '#064E3B',
             highlightStroke: '#ECFDF5',
@@ -250,17 +295,17 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
       const front = key === 'tlogo_vestas_navy' ? '#38BDF8' : '#2563EB';
       const depth = key === 'tlogo_vestas_navy' ? '#0C4A6E' : '#1E3A8A';
       return (
-        <svg viewBox="0 0 112 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 124 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'Vestas',
-            x: 55,
+            x: 60,
             y: 37,
-            fontSize: 25,
+            fontSize: 24,
             frontFill: front,
             depthFill: depth,
             highlightStroke: '#DBEAFE',
             italic: true,
-            letterSpacing: 1.2,
+            letterSpacing: 1.1,
           })}
         </svg>
       );
@@ -271,7 +316,7 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
       const lime = '#C7FF05';
       const teal = '#0D9488';
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 132 56" className="h-full w-full drop-shadow-lg">
           <circle cx="24.5" cy="30.5" r="15.5" fill="#042F2E" />
           <circle cx="23" cy="28" r="15.5" fill="#005E60" stroke={lime} strokeWidth="2.2" />
           <circle cx="23" cy="28" r="12" fill="none" stroke="#99F6E4" strokeWidth="0.9" strokeDasharray="4 2" />
@@ -280,13 +325,13 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
           </text>
           {renderExtruded3dText({
             text: 'VERNOVA',
-            x: 78,
+            x: 84,
             y: 34,
-            fontSize: 14.5,
+            fontSize: 13.8,
             frontFill: key === 'tlogo_ge_vernova_lime' ? lime : teal,
             depthFill: '#042F2E',
             highlightStroke: '#FFFFFF',
-            letterSpacing: 0.9,
+            letterSpacing: 0.7,
           })}
         </svg>
       );
@@ -294,11 +339,11 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
 
     case 'tlogo_ge_monogram_blue':
       return (
-        <svg viewBox="0 0 100 58" className="h-full w-full drop-shadow-lg">
-          <circle cx="52" cy="31" r="22" fill="#1E3A8A" />
-          <circle cx="49" cy="28" r="22" fill="#1A73E8" stroke="#FFFFFF" strokeWidth="2.4" />
-          <circle cx="49" cy="28" r="17.5" fill="none" stroke="#BFDBFE" strokeWidth="1.2" />
-          <text x="49" y="35" textAnchor="middle" fontSize="20" fontStyle="italic" fontWeight="900" fontFamily="Georgia, serif" fill="#FFFFFF">
+        <svg viewBox="0 0 104 58" className="h-full w-full drop-shadow-lg">
+          <circle cx="53" cy="31" r="22" fill="#1E3A8A" />
+          <circle cx="50" cy="28" r="22" fill="#1A73E8" stroke="#FFFFFF" strokeWidth="2.4" />
+          <circle cx="50" cy="28" r="17.5" fill="none" stroke="#BFDBFE" strokeWidth="1.2" />
+          <text x="50" y="35" textAnchor="middle" fontSize="20" fontStyle="italic" fontWeight="900" fontFamily="Georgia, serif" fill="#FFFFFF">
             GE
           </text>
         </svg>
@@ -306,57 +351,39 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
 
     case 'tlogo_nordex_blue':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'NORDEX',
-            x: 58,
+            x: 63,
             y: 36,
-            fontSize: 22,
+            fontSize: 20.5,
             frontFill: '#0284C7',
             depthFill: '#0C4A6E',
             highlightStroke: '#E0F2FE',
-            letterSpacing: 1.4,
+            letterSpacing: 1.2,
           })}
-          <polygon points="16,42 100,42 97,46 13,46" fill="#38BDF8" />
+          <polygon points="18,42 108,42 105,46 15,46" fill="#38BDF8" />
         </svg>
       );
 
     case 'tlogo_nordex_acciona':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'NORDEX',
-            x: 59,
+            x: 63,
             y: 24,
-            fontSize: 16.5,
+            fontSize: 16,
             frontFill: '#0284C7',
             depthFill: '#0C4A6E',
             highlightStroke: '#E0F2FE',
-            letterSpacing: 1.1,
+            letterSpacing: 1,
           })}
           {renderExtruded3dText({
             text: 'acciona',
-            x: 59,
+            x: 63,
             y: 44,
-            fontSize: 16,
-            frontFill: '#EF4444',
-            depthFill: '#7F1D1D',
-            highlightStroke: '#FEE2E2',
-            letterSpacing: 0.8,
-          })}
-        </svg>
-      );
-
-    case 'tlogo_acciona_red':
-      return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
-          <path d="M18,22 L30,11 L26,23 L35,23 L21,37 L24,25 Z" fill="#7F1D1D" transform="translate(1.8,2.2)" />
-          <path d="M18,22 L30,11 L26,23 L35,23 L21,37 L24,25 Z" fill="#EF4444" stroke="#FECACA" strokeWidth="0.6" />
-          {renderExtruded3dText({
-            text: 'acciona',
-            x: 74,
-            y: 35,
-            fontSize: 19,
+            fontSize: 15.5,
             frontFill: '#EF4444',
             depthFill: '#7F1D1D',
             highlightStroke: '#FEE2E2',
@@ -365,22 +392,40 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
         </svg>
       );
 
+    case 'tlogo_acciona_red':
+      return (
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
+          <path d="M18,22 L30,11 L26,23 L35,23 L21,37 L24,25 Z" fill="#7F1D1D" transform="translate(1.8,2.2)" />
+          <path d="M18,22 L30,11 L26,23 L35,23 L21,37 L24,25 Z" fill="#EF4444" stroke="#FECACA" strokeWidth="0.6" />
+          {renderExtruded3dText({
+            text: 'acciona',
+            x: 80,
+            y: 35,
+            fontSize: 18,
+            frontFill: '#EF4444',
+            depthFill: '#7F1D1D',
+            highlightStroke: '#FEE2E2',
+            letterSpacing: 0.6,
+          })}
+        </svg>
+      );
+
     case 'tlogo_enercon_teal':
     case 'tlogo_enercon_arches':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
-          <path d="M24,23 A34,14 0 0,1 92,23" fill="none" stroke="#064E3B" strokeWidth="4" transform="translate(1.5,2)" />
-          <path d="M24,23 A34,14 0 0,1 92,23" fill="none" stroke="#10B981" strokeWidth="3.5" strokeLinecap="round" />
-          <path d="M35,25 A23,9 0 0,1 81,25" fill="none" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" />
+        <svg viewBox="0 0 130 56" className="h-full w-full drop-shadow-lg">
+          <path d="M28,23 A36,14 0 0,1 100,23" fill="none" stroke="#064E3B" strokeWidth="4" transform="translate(1.5,2)" />
+          <path d="M28,23 A36,14 0 0,1 100,23" fill="none" stroke="#10B981" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M39,25 A25,9 0 0,1 89,25" fill="none" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" />
           {renderExtruded3dText({
             text: 'ENERCON',
-            x: 58,
+            x: 64,
             y: 43,
-            fontSize: 17.5,
+            fontSize: 16.5,
             frontFill: '#10B981',
             depthFill: '#064E3B',
             highlightStroke: '#D1FAE5',
-            letterSpacing: 1.2,
+            letterSpacing: 1,
           })}
         </svg>
       );
@@ -388,33 +433,33 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
     case 'tlogo_abb_red':
     case 'tlogo_abb_dark_plate':
       return (
-        <svg viewBox="0 0 110 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'ABB',
-            x: 55,
+            x: 57,
             y: 41,
-            fontSize: 33,
+            fontSize: 32,
             frontFill: '#FF000F',
             depthFill: '#7F1D1D',
             highlightStroke: '#FCA5A5',
             letterSpacing: 2,
           })}
-          <line x1="14" y1="27" x2="96" y2="27" stroke="#0f172a" strokeOpacity="0.55" strokeWidth="1.8" />
+          <line x1="16" y1="27" x2="98" y2="27" stroke="#0f172a" strokeOpacity="0.55" strokeWidth="1.8" />
         </svg>
       );
 
     case 'tlogo_ingeteam_red':
     case 'tlogo_ingeteam_dark':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 132 56" className="h-full w-full drop-shadow-lg">
           <circle cx="17" cy="29" r="7" fill="none" stroke="#7F1D1D" strokeWidth="3.2" transform="translate(1.5,2)" />
           <circle cx="17" cy="29" r="7" fill="none" stroke="#EF4444" strokeWidth="3" />
           <circle cx="17" cy="29" r="2.4" fill="#FCA5A5" />
           {renderExtruded3dText({
             text: 'Ingeteam',
-            x: 71,
+            x: 78,
             y: 35,
-            fontSize: 18.5,
+            fontSize: 17.5,
             frontFill: '#EF4444',
             depthFill: '#7F1D1D',
             highlightStroke: '#FEE2E2',
@@ -425,33 +470,33 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
 
     case 'tlogo_isotrol_blue':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'ISOTROL',
-            x: 58,
+            x: 63,
             y: 33,
-            fontSize: 19.5,
+            fontSize: 18.5,
             frontFill: '#0EA5E9',
             depthFill: '#0C4A6E',
             highlightStroke: '#E0F2FE',
-            letterSpacing: 1.2,
+            letterSpacing: 1,
           })}
-          <path d="M22,41 Q58,47 94,41" stroke="#38BDF8" strokeWidth="2.8" fill="none" strokeLinecap="round" />
+          <path d="M24,41 Q64,47 104,41" stroke="#38BDF8" strokeWidth="2.8" fill="none" strokeLinecap="round" />
         </svg>
       );
 
     case 'tlogo_sma_solar':
       return (
-        <svg viewBox="0 0 112 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
           <polygon points="14,19 20,14 38,14 33,19" fill="#FCA5A5" />
           <polygon points="33,19 38,14 38,34 33,39" fill="#7F1D1D" />
           <rect x="14" y="19" width="19" height="20" rx="2.5" fill="#DC2626" />
           <path d="M17,30 Q23.5,21 30,30" stroke="#FFFFFF" strokeWidth="2.4" fill="none" />
           {renderExtruded3dText({
             text: 'SMA',
-            x: 72,
+            x: 75,
             y: 37,
-            fontSize: 26,
+            fontSize: 25,
             frontFill: '#2563EB',
             depthFill: '#1E3A8A',
             highlightStroke: '#DBEAFE',
@@ -462,217 +507,218 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
 
     case 'tlogo_huawei_fusion':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 126 56" className="h-full w-full drop-shadow-lg">
           {[-48, -24, 0, 24, 48].map((deg) => (
             <ellipse
               key={deg}
-              cx="58"
+              cx="63"
               cy="15"
               rx="2.7"
               ry="7.5"
               fill="#EF4444"
               stroke="#FCA5A5"
               strokeWidth="0.4"
-              transform={`rotate(${deg} 58 23)`}
+              transform={`rotate(${deg} 63 23)`}
             />
           ))}
           {renderExtruded3dText({
             text: 'HUAWEI',
-            x: 58,
+            x: 62,
             y: 44,
-            fontSize: 17,
+            fontSize: 16.5,
             frontFill: '#EF4444',
             depthFill: '#7F1D1D',
             highlightStroke: '#FEE2E2',
-            letterSpacing: 1.5,
+            letterSpacing: 1.3,
           })}
         </svg>
       );
 
     case 'tlogo_sungrow_orange':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
-          <path d="M26,20 A36,12 0 0,1 90,20" fill="none" stroke="#F97316" strokeWidth="3.2" strokeLinecap="round" />
+        <svg viewBox="0 0 132 56" className="h-full w-full drop-shadow-lg">
+          <path d="M30,20 A38,12 0 0,1 102,20" fill="none" stroke="#F97316" strokeWidth="3.2" strokeLinecap="round" />
           {renderExtruded3dText({
             text: 'SUNGROW',
-            x: 59,
+            x: 65,
             y: 39,
-            fontSize: 18,
+            fontSize: 16.8,
             frontFill: '#F97316',
             depthFill: '#7C2D12',
             highlightStroke: '#FFEDD5',
-            letterSpacing: 0.9,
+            letterSpacing: 0.7,
           })}
         </svg>
       );
 
     case 'tlogo_envision_cyan':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 132 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'ENVISION',
-            x: 59,
+            x: 65,
             y: 36,
-            fontSize: 18.5,
+            fontSize: 17,
             frontFill: '#06B6D4',
             depthFill: '#164E63',
             highlightStroke: '#CFFAFE',
-            letterSpacing: 1.3,
+            letterSpacing: 1,
           })}
         </svg>
       );
 
     case 'tlogo_goldwind_blue':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 136 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'GOLDWIND',
-            x: 59,
+            x: 67,
             y: 36,
-            fontSize: 17.5,
+            fontSize: 16.2,
             frontFill: '#0284C7',
             depthFill: '#1E3A8A',
             highlightStroke: '#E0F2FE',
-            letterSpacing: 0.9,
+            letterSpacing: 0.7,
           })}
         </svg>
       );
 
     case 'tlogo_suzlon_green':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 126 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'SUZLON',
-            x: 58,
+            x: 62,
             y: 36,
-            fontSize: 21,
+            fontSize: 19.5,
             frontFill: '#10B981',
             depthFill: '#064E3B',
             highlightStroke: '#D1FAE5',
-            letterSpacing: 1.4,
+            letterSpacing: 1.2,
           })}
         </svg>
       );
 
     case 'tlogo_alstom_power':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 126 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'ALSTOM',
-            x: 58,
+            x: 62,
             y: 37,
-            fontSize: 21,
+            fontSize: 19.5,
             frontFill: '#3B82F6',
             depthFill: '#1E3A8A',
             highlightStroke: '#DBEAFE',
-            letterSpacing: 1.3,
+            letterSpacing: 1.1,
           })}
-          <circle cx="63" cy="18" r="4" fill="#EF4444" stroke="#FCA5A5" strokeWidth="0.8" />
+          <circle cx="67" cy="18" r="4" fill="#EF4444" stroke="#FCA5A5" strokeWidth="0.8" />
         </svg>
       );
 
     case 'tlogo_ecotecnia_wind':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 130 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'ecotècnia',
-            x: 59,
+            x: 64,
             y: 36,
-            fontSize: 19,
+            fontSize: 18,
             frontFill: '#22C55E',
             depthFill: '#14532D',
             highlightStroke: '#DCFCE7',
-            letterSpacing: 0.6,
+            letterSpacing: 0.5,
           })}
         </svg>
       );
 
     case 'tlogo_made_endesa':
       return (
-        <svg viewBox="0 0 112 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'MADE',
-            x: 56,
+            x: 58,
             y: 38,
-            fontSize: 26,
+            fontSize: 25,
             frontFill: '#2563EB',
             depthFill: '#1E3A8A',
             highlightStroke: '#DBEAFE',
-            letterSpacing: 2.2,
+            letterSpacing: 2,
           })}
         </svg>
       );
 
     case 'tlogo_dtbird':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 126 56" className="h-full w-full drop-shadow-lg">
           <path d="M12,26 Q21,14 29,25 Q37,14 46,26" fill="none" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
           {renderExtruded3dText({
             text: 'DTBird',
-            x: 75,
+            x: 80,
             y: 37,
-            fontSize: 20,
+            fontSize: 19,
             frontFill: '#38BDF8',
             depthFill: '#0C4A6E',
             highlightStroke: '#E0F2FE',
-            letterSpacing: 0.6,
+            letterSpacing: 0.5,
           })}
         </svg>
       );
 
     case 'tlogo_biodiv_wind':
       return (
-        <svg viewBox="0 0 118 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 126 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'BIODIV',
-            x: 59,
+            x: 62,
             y: 30,
-            fontSize: 19,
+            fontSize: 18.5,
             frontFill: '#22C55E',
             depthFill: '#14532D',
             highlightStroke: '#DCFCE7',
-            letterSpacing: 1,
+            letterSpacing: 0.9,
           })}
           {renderExtruded3dText({
             text: 'WIND',
-            x: 59,
+            x: 62,
             y: 45,
             fontSize: 11,
             frontFill: '#86EFAC',
             depthFill: '#14532D',
-            letterSpacing: 2.2,
+            letterSpacing: 2,
           })}
         </svg>
       );
 
     case 'tlogo_bioseco':
       return (
-        <svg viewBox="0 0 116 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 128 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: 'BIOSECO',
-            x: 58,
+            x: 63,
             y: 36,
-            fontSize: 19.5,
+            fontSize: 18.2,
             frontFill: '#14B8A6',
             depthFill: '#134E4A',
             highlightStroke: '#CCFBF1',
-            letterSpacing: 1.1,
+            letterSpacing: 0.9,
           })}
         </svg>
       );
 
+    // 3D OBSERVER: viewBox ancho (158x56) con holgura lateral para que jamás aparezca recortado en ninguno de sus dos extremos!
     case 'tlogo_3d_observer':
       return (
-        <svg viewBox="0 0 120 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 158 56" className="h-full w-full drop-shadow-lg">
           {renderExtruded3dText({
             text: '3D OBSERVER',
-            x: 60,
+            x: 78,
             y: 35,
-            fontSize: 15.5,
+            fontSize: 13.8,
             frontFill: '#818CF8',
             depthFill: '#1E1B4B',
             highlightStroke: '#E0E7FF',
-            letterSpacing: 0.7,
+            letterSpacing: 0.45,
           })}
         </svg>
       );
@@ -680,33 +726,399 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
     case 'tlogo_artificial_vision':
     default:
       return (
-        <svg viewBox="0 0 120 56" className="h-full w-full drop-shadow-lg">
+        <svg viewBox="0 0 142 56" className="h-full w-full drop-shadow-lg">
           <circle cx="19" cy="29" r="9" fill="#0F172A" stroke="#38BDF8" strokeWidth="2.4" />
           <circle cx="19" cy="29" r="3.6" fill="#38BDF8" />
           {renderExtruded3dText({
             text: 'ARTIFICIAL',
-            x: 74,
+            x: 84,
             y: 25,
-            fontSize: 12,
+            fontSize: 11.8,
             frontFill: '#E2E8F0',
             depthFill: '#0F172A',
-            letterSpacing: 0.8,
+            letterSpacing: 0.6,
           })}
           {renderExtruded3dText({
             text: 'VISION',
-            x: 74,
+            x: 84,
             y: 42,
-            fontSize: 14.5,
+            fontSize: 14.2,
             frontFill: '#38BDF8',
             depthFill: '#0C4A6E',
             highlightStroke: '#E0F2FE',
-            letterSpacing: 1.5,
+            letterSpacing: 1.3,
           })}
         </svg>
       );
   }
 }
 
+/**
+ * MODO 3 (NUEVO): Logotipo Oficial 2D plano de cada compañía (NO homogéneo, NO 3D, sin placas, con tamaño visual similar).
+ */
+function renderOfficialFlatCompanyLogo(key: TechLogoIconKey) {
+  switch (key) {
+    case 'tlogo_omterra_official':
+    case 'tlogo_omterra_dark': {
+      const dark = key === 'tlogo_omterra_dark';
+      return (
+        <svg viewBox="0 0 140 48" className="h-full w-full">
+          <text
+            x="70"
+            y="27"
+            textAnchor="middle"
+            fontSize="23"
+            fontWeight="800"
+            fontFamily="Inter, system-ui, sans-serif"
+            letterSpacing="-0.4"
+            fill={dark ? '#C8A5FF' : '#500A78'}
+          >
+            omterra
+          </text>
+          <rect x="22" y="34" width="24" height="4.5" fill="#500A78" />
+          <rect x="46" y="34" width="24" height="4.5" fill="#8C41DE" />
+          <rect x="70" y="34" width="24" height="4.5" fill="#C8A5FF" />
+          <rect x="94" y="34" width="24" height="4.5" fill="#1DB44C" />
+        </svg>
+      );
+    }
+
+    case 'tlogo_siemens_gamesa_teal':
+    case 'tlogo_sgre_dark': {
+      const gamesaFill = key === 'tlogo_sgre_dark' ? '#94a3b8' : '#334155';
+      return (
+        <svg viewBox="0 0 150 48" className="h-full w-full">
+          <text x="75" y="19" textAnchor="middle" fontSize="14.5" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1.3" fill="#009999">
+            SIEMENS
+          </text>
+          <text x="64" y="35" textAnchor="middle" fontSize="14.5" fontWeight="700" fontFamily="Inter, sans-serif" fill={gamesaFill}>
+            Gamesa
+          </text>
+          <text x="75" y="44" textAnchor="middle" fontSize="6.4" fontWeight="700" fontFamily="sans-serif" letterSpacing="1.1" fill="#009999">
+            RENEWABLE ENERGY
+          </text>
+        </svg>
+      );
+    }
+
+    case 'tlogo_gamesa_classic_green':
+      return (
+        <svg viewBox="0 0 140 48" className="h-full w-full">
+          <path d="M22,25 C22,14 33,12 38,18 L34,21 C31,17 26.5,18.5 26.5,25 C26.5,31 31,33 34.5,30 V27 H30.5 V23.5 H39 V33 C33,38 22,35.5 22,25 Z" fill="#008556" />
+          <path d="M18,17 Q28,8 40,14" fill="none" stroke="#65a30d" strokeWidth="2.4" strokeLinecap="round" />
+          <text x="86" y="31" textAnchor="middle" fontSize="20" fontWeight="700" fontFamily="Inter, sans-serif" fill="#008556">
+            Gamesa
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_vestas_blue':
+    case 'tlogo_vestas_navy':
+      return (
+        <svg viewBox="0 0 140 48" className="h-full w-full">
+          <text
+            x="70"
+            y="34"
+            textAnchor="middle"
+            fontSize="28"
+            fontStyle="italic"
+            fontWeight="900"
+            fontFamily="Arial, sans-serif"
+            letterSpacing="1.5"
+            fill={key === 'tlogo_vestas_navy' ? '#1F3144' : '#015AFF'}
+          >
+            Vestas
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_ge_vernova_evergreen':
+    case 'tlogo_ge_vernova_lime': {
+      const accent = key === 'tlogo_ge_vernova_lime' ? '#84cc16' : '#005E60';
+      return (
+        <svg viewBox="0 0 154 48" className="h-full w-full">
+          <circle cx="24" cy="24" r="16" fill="#005E60" />
+          <circle cx="24" cy="24" r="13.2" fill="none" stroke="#C7FF05" strokeWidth="1.3" />
+          <text x="24" y="29" textAnchor="middle" fontSize="14.5" fontStyle="italic" fontWeight="900" fontFamily="Georgia, serif" fill="#FFFFFF">
+            GE
+          </text>
+          <text x="96" y="21" textAnchor="middle" fontSize="10.5" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="1.8" fill={accent}>
+            GE
+          </text>
+          <text x="96" y="35" textAnchor="middle" fontSize="14" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="1.4" fill={accent}>
+            VERNOVA
+          </text>
+        </svg>
+      );
+    }
+
+    case 'tlogo_ge_monogram_blue':
+      return (
+        <svg viewBox="0 0 130 48" className="h-full w-full">
+          <circle cx="28" cy="24" r="18" fill="#005EB8" />
+          <circle cx="28" cy="24" r="14.8" fill="none" stroke="#FFFFFF" strokeWidth="1.5" />
+          <text x="28" y="30" textAnchor="middle" fontSize="16.5" fontStyle="italic" fontWeight="900" fontFamily="Georgia, serif" fill="#FFFFFF">
+            GE
+          </text>
+          <text x="88" y="22" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="Inter, sans-serif" fill="#005EB8">
+            Renewable
+          </text>
+          <text x="88" y="35" textAnchor="middle" fontSize="11.5" fontWeight="400" fontFamily="Inter, sans-serif" fill="#005EB8">
+            Energy
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_nordex_blue':
+      return (
+        <svg viewBox="0 0 140 48" className="h-full w-full">
+          <rect x="16" y="10" width="108" height="3.5" fill="#004B87" />
+          <text x="70" y="33" textAnchor="middle" fontSize="22" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="2" fill="#004B87">
+            NORDEX
+          </text>
+          <rect x="16" y="38" width="108" height="3.5" fill="#009FE3" />
+        </svg>
+      );
+
+    case 'tlogo_nordex_acciona':
+      return (
+        <svg viewBox="0 0 152 48" className="h-full w-full">
+          <text x="44" y="28" textAnchor="middle" fontSize="15" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="0.8" fill="#004B87">
+            NORDEX
+          </text>
+          <line x1="82" y1="11" x2="82" y2="37" stroke="#94a3b8" strokeWidth="1.4" />
+          <text x="117" y="28" textAnchor="middle" fontSize="14.5" fontWeight="800" fontFamily="Inter, sans-serif" fill="#E30613">
+            acciona
+          </text>
+          <text x="76" y="42" textAnchor="middle" fontSize="7" fontWeight="700" fontFamily="sans-serif" letterSpacing="1.8" fill="#64748b">
+            WINDPOWER
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_acciona_red':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <path d="M18,22 C22,10 32,8 35,15 C30,15 26,18 26,23 C31,20 36,22 35,28 C29,27 24,31 21,37 C19,31 16,27 18,22 Z" fill="#E30613" />
+          <text x="88" y="30" textAnchor="middle" fontSize="20.5" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="0.5" fill="#E30613">
+            acciona
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_enercon_teal':
+    case 'tlogo_enercon_arches':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <path d="M32,19 A40,14 0 0,1 112,19" fill="none" stroke="#007A5E" strokeWidth="3.2" />
+          <path d="M44,21.5 A28,9 0 0,1 100,21.5" fill="none" stroke="#00A884" strokeWidth="2.4" />
+          <text x="72" y="39" textAnchor="middle" fontSize="17.5" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1.6" fill="#007A5E">
+            ENERCON
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_abb_red':
+    case 'tlogo_abb_dark_plate':
+      return (
+        <svg viewBox="0 0 130 48" className="h-full w-full">
+          <text x="65" y="38" textAnchor="middle" fontSize="36" fontWeight="900" fontFamily="Arial Black, Arial, sans-serif" letterSpacing="1.8" fill="#FF000F">
+            ABB
+          </text>
+          <line x1="16" y1="23.5" x2="114" y2="23.5" stroke="#ffffff" strokeWidth="2.1" />
+          <line x1="65" y1="8" x2="65" y2="41" stroke="#ffffff" strokeWidth="1.6" />
+        </svg>
+      );
+
+    case 'tlogo_ingeteam_red':
+    case 'tlogo_ingeteam_dark':
+      return (
+        <svg viewBox="0 0 148 48" className="h-full w-full">
+          <path d="M14,32 A13,13 0 1,1 32,16" fill="none" stroke="#D90429" strokeWidth="3.2" strokeLinecap="round" />
+          <circle cx="23" cy="24" r="3.2" fill="#64748b" />
+          <text x="90" y="30" textAnchor="middle" fontSize="19.5" fontWeight="800" fontFamily="Inter, sans-serif" fill="#D90429">
+            Ingeteam
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_isotrol_blue':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <circle cx="22" cy="24" r="9.5" fill="none" stroke="#005596" strokeWidth="2.8" />
+          <circle cx="22" cy="24" r="3.5" fill="#00A3E0" />
+          <text x="86" y="30" textAnchor="middle" fontSize="19" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="1" fill="#005596">
+            ISOTROL
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_sma_solar':
+      return (
+        <svg viewBox="0 0 136 48" className="h-full w-full">
+          <rect x="18" y="12" width="24" height="24" rx="3" fill="#DC2626" />
+          <path d="M21,26 Q26,17 30,24 T39,22" fill="none" stroke="#FFFFFF" strokeWidth="2.4" />
+          <text x="84" y="33" textAnchor="middle" fontSize="26" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1.5" fill="#003366">
+            SMA
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_huawei_fusion':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          {[-56, -33, -11, 11, 33, 56].map((deg) => (
+            <ellipse
+              key={deg}
+              cx="72"
+              cy="14"
+              rx="2.5"
+              ry="7.5"
+              fill="#CF0A2C"
+              transform={`rotate(${deg} 72 22)`}
+            />
+          ))}
+          <text x="72" y="40" textAnchor="middle" fontSize="14.5" fontWeight="800" fontFamily="Arial, sans-serif" letterSpacing="2" fill="#CF0A2C">
+            HUAWEI
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_sungrow_orange':
+      return (
+        <svg viewBox="0 0 148 48" className="h-full w-full">
+          <path d="M36,18 A42,13 0 0,1 112,18" fill="none" stroke="#F37021" strokeWidth="3" strokeLinecap="round" />
+          <text x="74" y="35" textAnchor="middle" fontSize="19" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1.2" fill="#F37021">
+            SUNGROW
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_envision_cyan':
+      return (
+        <svg viewBox="0 0 148 48" className="h-full w-full">
+          <text x="74" y="31" textAnchor="middle" fontSize="19.5" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="2" fill="#0085CA">
+            ENVISION
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_goldwind_blue':
+      return (
+        <svg viewBox="0 0 150 48" className="h-full w-full">
+          <circle cx="20" cy="24" r="8.5" fill="#005BAC" />
+          <path d="M14,24 Q20,17 26,24" fill="none" stroke="#FFFFFF" strokeWidth="2" />
+          <text x="88" y="30" textAnchor="middle" fontSize="17" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1" fill="#005BAC">
+            GOLDWIND
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_suzlon_green':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <circle cx="22" cy="24" r="9" fill="#008542" />
+          <path d="M22,15 V33 M13,24 H31" stroke="#FFFFFF" strokeWidth="1.8" />
+          <text x="84" y="31" textAnchor="middle" fontSize="20" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1.5" fill="#008542">
+            SUZLON
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_alstom_power':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <text x="72" y="33" textAnchor="middle" fontSize="22" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="1.8" fill="#1E3A8A">
+            ALSTOM
+          </text>
+          <circle cx="77.5" cy="14" r="3.8" fill="#EF4444" />
+        </svg>
+      );
+
+    case 'tlogo_ecotecnia_wind':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <circle cx="20" cy="24" r="7" fill="none" stroke="#059669" strokeWidth="2.5" />
+          <text x="84" y="30" textAnchor="middle" fontSize="19.5" fontWeight="700" fontFamily="Inter, sans-serif" fill="#059669">
+            ecotècnia
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_made_endesa':
+      return (
+        <svg viewBox="0 0 136 48" className="h-full w-full">
+          <text x="68" y="33" textAnchor="middle" fontSize="25" fontWeight="900" fontFamily="Arial, sans-serif" letterSpacing="3" fill="#1D4ED8">
+            MADE
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_dtbird':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <path d="M16,25 Q24,14 31,24 Q38,14 46,25" fill="none" stroke="#EAB308" strokeWidth="3" strokeLinecap="round" />
+          <text x="92" y="31" textAnchor="middle" fontSize="20.5" fontWeight="900" fontFamily="Inter, sans-serif" fill="#0369A1">
+            DTBird
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_biodiv_wind':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <path d="M18,30 C18,18 28,14 34,14 C34,22 28,30 18,30 Z" fill="#16A34A" />
+          <text x="86" y="25" textAnchor="middle" fontSize="17" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="1" fill="#15803D">
+            BIODIV
+          </text>
+          <text x="86" y="38" textAnchor="middle" fontSize="9.5" fontWeight="700" fontFamily="Inter, sans-serif" letterSpacing="2.5" fill="#22C55E">
+            WIND
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_bioseco':
+      return (
+        <svg viewBox="0 0 144 48" className="h-full w-full">
+          <circle cx="22" cy="24" r="8" fill="none" stroke="#0D9488" strokeWidth="2.6" />
+          <path d="M18,24 L22,20 L26,24" fill="none" stroke="#0D9488" strokeWidth="2.2" />
+          <text x="86" y="30" textAnchor="middle" fontSize="19" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="1.2" fill="#0F766E">
+            BIOSECO
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_3d_observer':
+      return (
+        <svg viewBox="0 0 156 48" className="h-full w-full">
+          <polygon points="14,24 23,15 32,24 23,33" fill="none" stroke="#4F46E5" strokeWidth="2.4" />
+          <circle cx="23" cy="24" r="3" fill="#4F46E5" />
+          <text x="94" y="29" textAnchor="middle" fontSize="15" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="0.8" fill="#4338CA">
+            3D OBSERVER
+          </text>
+        </svg>
+      );
+
+    case 'tlogo_artificial_vision':
+    default:
+      return (
+        <svg viewBox="0 0 154 48" className="h-full w-full">
+          <ellipse cx="24" cy="24" rx="11" ry="7" fill="none" stroke="#0284C7" strokeWidth="2.2" />
+          <circle cx="24" cy="24" r="3.2" fill="#0284C7" />
+          <text x="94" y="22" textAnchor="middle" fontSize="12" fontWeight="800" fontFamily="Inter, sans-serif" letterSpacing="1" fill="#334155">
+            ARTIFICIAL
+          </text>
+          <text x="94" y="36" textAnchor="middle" fontSize="13.5" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="2" fill="#0284C7">
+            VISION
+          </text>
+        </svg>
+      );
+  }
+}
+
+/**
+ * MODO 2: Placa 3D biselada rectangular.
+ */
 function render3dBrandPlaque(params: {
   topBevel: string;
   plateFill: string;
@@ -1027,7 +1439,7 @@ function renderPlaqueVariantLogo(key: TechLogoIconKey) {
         plateFill: '#312e81',
         plateStroke: '#818cf8',
         accentBar: '#a5b4fc',
-        children: <text x="45" y="33" textAnchor="middle" fontSize="9.8" fontWeight="900" fontFamily="sans-serif" fill="#c7d2fe">3D OBSERVER</text>,
+        children: <text x="45" y="33" textAnchor="middle" fontSize="9.2" fontWeight="900" fontFamily="sans-serif" fill="#c7d2fe">3D OBSERVER</text>,
       });
     case 'tlogo_artificial_vision':
     default:
@@ -1036,7 +1448,7 @@ function renderPlaqueVariantLogo(key: TechLogoIconKey) {
         plateFill: '#1e293b',
         plateStroke: '#38bdf8',
         accentBar: '#38bdf8',
-        children: <text x="45" y="33" textAnchor="middle" fontSize="8.8" fontWeight="900" fontFamily="sans-serif" fill="#38bdf8">ARTIFICIAL VISION</text>,
+        children: <text x="45" y="33" textAnchor="middle" fontSize="8.2" fontWeight="900" fontFamily="sans-serif" fill="#38bdf8">ARTIFICIAL VISION</text>,
       });
   }
 }
@@ -1059,6 +1471,13 @@ export const TechnologistLogoIllustration: React.FC<{
   if (spec.startsWith('plaque::')) {
     const cleanKey = spec.slice('plaque::'.length) as TechLogoIconKey;
     return <div className={className}>{renderPlaqueVariantLogo(cleanKey)}</div>;
+  }
+
+  if (spec.startsWith('official::')) {
+    const cleanKey = spec.slice('official::'.length) as TechLogoIconKey;
+    return (
+      <div className={className}>{renderOfficialFlatCompanyLogo(cleanKey)}</div>
+    );
   }
 
   const cleanKey = spec.replace(/^logo3d::/, '') as TechLogoIconKey;

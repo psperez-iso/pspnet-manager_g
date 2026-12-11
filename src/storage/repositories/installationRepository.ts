@@ -316,90 +316,126 @@ export class InstallationRepository {
             ? sanitizeText(patch.code) || undefined
             : existing.code;
 
-        const targetStatus = patch.status ?? existing.status;
+        const nextType = patch.type ?? existing.type;
+        const nextLocation =
+          patch.location !== undefined
+            ? sanitizeText(patch.location)
+            : existing.location;
+        const nextNomMw =
+          'nominalPowerMw' in patch
+            ? patch.nominalPowerMw
+            : existing.nominalPowerMw;
+        const nextRelMw =
+          'releasedPowerMw' in patch
+            ? patch.releasedPowerMw
+            : existing.releasedPowerMw;
+        const nextTbCount =
+          'turbineCount' in patch ? patch.turbineCount : existing.turbineCount;
+        const nextTbTechs =
+          'turbineTechnologists' in patch
+            ? patch.turbineTechnologists
+            : existing.turbineTechnologists;
+        const nextTbAssign =
+          'turbineTechAssignments' in patch
+            ? patch.turbineTechAssignments
+            : existing.turbineTechAssignments;
+        const nextHeaderSub =
+          'isHeaderSubstation' in patch
+            ? patch.isHeaderSubstation
+            : existing.isHeaderSubstation;
+        const nextEvacId =
+          'evacuationSubstationId' in patch
+            ? patch.evacuationSubstationId
+            : existing.evacuationSubstationId;
+        const nextEvacName =
+          'evacuationSubstationName' in patch
+            ? patch.evacuationSubstationName
+            : existing.evacuationSubstationName;
+        const nextPv = 'pvConfig' in patch ? patch.pvConfig : existing.pvConfig;
+        const nextAvi =
+          'avifaunaConfig' in patch
+            ? patch.avifaunaConfig
+            : existing.avifaunaConfig;
+        const nextChiro =
+          'chiropteraConfig' in patch
+            ? patch.chiropteraConfig
+            : existing.chiropteraConfig;
+        const nextCustom =
+          patch.customFields !== undefined
+            ? sanitizeCustomFields(patch.customFields)
+            : existing.customFields;
+        const nextNotes =
+          patch.notes !== undefined
+            ? sanitizeMultilineText(patch.notes)
+            : existing.notes;
 
-        if (
-          existing.status === 'validated' &&
-          patch.status === undefined &&
-          (patch.name !== undefined ||
-            patch.location !== undefined ||
-            patch.notes !== undefined ||
-            patch.customFields !== undefined ||
-            patch.nominalPowerMw !== undefined ||
-            patch.releasedPowerMw !== undefined ||
-            patch.turbineCount !== undefined ||
-            patch.turbineTechnologists !== undefined ||
-            patch.avifaunaConfig !== undefined ||
-            patch.chiropteraConfig !== undefined)
-        ) {
+        const canon = (v: unknown) => JSON.stringify(v ?? null);
+        const anyMasterDataChanged =
+          nextName !== existing.name ||
+          (nextCode ?? '') !== (existing.code ?? '') ||
+          nextType !== existing.type ||
+          nextLocation !== existing.location ||
+          nextNomMw !== existing.nominalPowerMw ||
+          nextRelMw !== existing.releasedPowerMw ||
+          nextTbCount !== existing.turbineCount ||
+          Boolean(nextHeaderSub) !== Boolean(existing.isHeaderSubstation) ||
+          (nextEvacId ?? '') !== (existing.evacuationSubstationId ?? '') ||
+          (nextEvacName ?? '') !== (existing.evacuationSubstationName ?? '') ||
+          canon(nextTbTechs ?? []) !== canon(existing.turbineTechnologists ?? []) ||
+          canon(nextTbAssign ?? {}) !== canon(existing.turbineTechAssignments ?? {}) ||
+          canon(nextPv ?? null) !== canon(existing.pvConfig ?? null) ||
+          canon(nextAvi?.enabled ? nextAvi : { enabled: false }) !==
+            canon(
+              existing.avifaunaConfig?.enabled
+                ? existing.avifaunaConfig
+                : { enabled: false }
+            ) ||
+          canon(nextChiro?.enabled ? nextChiro : { enabled: false }) !==
+            canon(
+              existing.chiropteraConfig?.enabled
+                ? existing.chiropteraConfig
+                : { enabled: false }
+            ) ||
+          canon(nextCustom) !== canon(existing.customFields) ||
+          nextNotes !== existing.notes;
+
+        let forcePendingAfterEdit = false;
+        if (existing.status === 'validated' && anyMasterDataChanged) {
           await markPendingReviewIfValidated(
             this.database,
             id,
             `Edición de ficha de instalación «${nextName}»`
           );
+          forcePendingAfterEdit = true;
         }
 
         const refreshedExisting =
           (await this.database.installations.get(id)) ?? existing;
         const now = nowIso();
+        const targetStatus = forcePendingAfterEdit
+          ? 'pending_review'
+          : patch.status ?? refreshedExisting.status;
 
         updated = {
           ...refreshedExisting,
           name: nextName,
           code: nextCode,
-          type: patch.type ?? refreshedExisting.type,
-          location:
-            patch.location !== undefined
-              ? sanitizeText(patch.location)
-              : refreshedExisting.location,
-          status:
-            patch.status !== undefined ? targetStatus : refreshedExisting.status,
-          nominalPowerMw:
-            'nominalPowerMw' in patch
-              ? patch.nominalPowerMw
-              : refreshedExisting.nominalPowerMw,
-          releasedPowerMw:
-            'releasedPowerMw' in patch
-              ? patch.releasedPowerMw
-              : refreshedExisting.releasedPowerMw,
-          turbineCount:
-            'turbineCount' in patch
-              ? patch.turbineCount
-              : refreshedExisting.turbineCount,
-          turbineTechnologists:
-            'turbineTechnologists' in patch
-              ? patch.turbineTechnologists
-              : refreshedExisting.turbineTechnologists,
-          isHeaderSubstation:
-            'isHeaderSubstation' in patch
-              ? patch.isHeaderSubstation
-              : refreshedExisting.isHeaderSubstation,
-          evacuationSubstationId:
-            'evacuationSubstationId' in patch
-              ? patch.evacuationSubstationId
-              : refreshedExisting.evacuationSubstationId,
-          evacuationSubstationName:
-            'evacuationSubstationName' in patch
-              ? patch.evacuationSubstationName
-              : refreshedExisting.evacuationSubstationName,
-          pvConfig:
-            'pvConfig' in patch ? patch.pvConfig : refreshedExisting.pvConfig,
-          avifaunaConfig:
-            'avifaunaConfig' in patch
-              ? patch.avifaunaConfig
-              : refreshedExisting.avifaunaConfig,
-          chiropteraConfig:
-            'chiropteraConfig' in patch
-              ? patch.chiropteraConfig
-              : refreshedExisting.chiropteraConfig,
-          customFields:
-            patch.customFields !== undefined
-              ? sanitizeCustomFields(patch.customFields)
-              : refreshedExisting.customFields,
-          notes:
-            patch.notes !== undefined
-              ? sanitizeMultilineText(patch.notes)
-              : refreshedExisting.notes,
+          type: nextType,
+          location: nextLocation,
+          status: targetStatus,
+          nominalPowerMw: nextNomMw,
+          releasedPowerMw: nextRelMw,
+          turbineCount: nextTbCount,
+          turbineTechnologists: nextTbTechs,
+          turbineTechAssignments: nextTbAssign,
+          isHeaderSubstation: nextHeaderSub,
+          evacuationSubstationId: nextEvacId,
+          evacuationSubstationName: nextEvacName,
+          pvConfig: nextPv,
+          avifaunaConfig: nextAvi,
+          chiropteraConfig: nextChiro,
+          customFields: nextCustom,
+          notes: nextNotes,
           updatedAt: now,
         };
 
@@ -431,6 +467,34 @@ export class InstallationRepository {
       }
     );
 
+    return updated;
+  }
+
+  async setValidationChecklistItemAcknowledged(
+    id: string,
+    checkKey: string,
+    acknowledged: boolean,
+    note?: string
+  ): Promise<Installation> {
+    this.database.assertWritable();
+    const existing = await this.database.installations.get(id);
+    if (!existing) {
+      throw new Error('Instalación no encontrada.');
+    }
+    const nextAck = { ...(existing.acknowledgedValidationItems ?? {}) };
+    if (acknowledged) {
+      nextAck[checkKey] = {
+        acknowledgedAt: nowIso(),
+        ...(note && note.trim() ? { note: sanitizeText(note) } : {}),
+      };
+    } else {
+      delete nextAck[checkKey];
+    }
+    const updated: Installation = {
+      ...existing,
+      acknowledgedValidationItems: nextAck,
+    };
+    await this.database.installations.put(updated);
     return updated;
   }
 

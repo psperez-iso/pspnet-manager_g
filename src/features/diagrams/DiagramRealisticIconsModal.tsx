@@ -149,7 +149,8 @@ export const DiagramRealisticIconsModal: React.FC<
   const sortedSystemRealisticEntries = buildSortedRealisticCatalogEntries(
     settings?.realisticCatalogCustomLabels,
     settings?.realisticCatalogCustomImages,
-    settings?.customRealisticIcons
+    settings?.customRealisticIcons,
+    settings?.removedDefaultRealisticIconKeys
   );
 
   const sortedTechLogoEntries = buildSortedTechLogoEntries(

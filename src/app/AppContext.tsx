@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppSettings, CabinetBorderStyle, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, TechLogoRenderVariant, ThemeMode } from '../domain/models/entities';
+import type { AppSettings, CabinetBorderStyle, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, TechLogoIndividualVariant, TechLogoRenderVariant, ThemeMode } from '../domain/models/entities';
 import type {
   DashboardWidgetId,
   InstallationColumnKey,
@@ -42,8 +42,13 @@ interface AppContextValue {
     customChiropteraTechnologists?: string[];
     removedDefaultChiropteraTechnologists?: string[];
     techLogoDisplayStyle?: TechLogoRenderVariant;
-    techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+    techLogoPerKeyStyle?: Record<string, TechLogoIndividualVariant>;
     removedDefaultTechLogoKeys?: string[];
+    deletedCustomTechLogoIcons?: CustomRealisticIconDefinition[];
+    removedDefaultDeviceRoles?: string[];
+    deletedCustomDeviceTypes?: CustomDeviceTypeDefinition[];
+    removedDefaultRealisticIconKeys?: string[];
+    deletedCustomRealisticIcons?: CustomRealisticIconDefinition[];
     techLogoCustomLabels?: Record<string, string>;
     techLogoCustomImages?: Record<string, string>;
     customTechLogoIcons?: CustomRealisticIconDefinition[];
@@ -155,8 +160,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       customChiropteraTechnologists?: string[];
       removedDefaultChiropteraTechnologists?: string[];
       techLogoDisplayStyle?: TechLogoRenderVariant;
-      techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+      techLogoPerKeyStyle?: Record<string, TechLogoIndividualVariant>;
       removedDefaultTechLogoKeys?: string[];
+      deletedCustomTechLogoIcons?: CustomRealisticIconDefinition[];
+      removedDefaultDeviceRoles?: string[];
+      deletedCustomDeviceTypes?: CustomDeviceTypeDefinition[];
+      removedDefaultRealisticIconKeys?: string[];
+      deletedCustomRealisticIcons?: CustomRealisticIconDefinition[];
       techLogoCustomLabels?: Record<string, string>;
       techLogoCustomImages?: Record<string, string>;
       customTechLogoIcons?: CustomRealisticIconDefinition[];

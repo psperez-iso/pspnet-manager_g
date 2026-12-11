@@ -361,11 +361,46 @@ export const updatePreferencesSchema = z.object({
   removedDefaultFaunaTechnologists: z.array(z.string()).optional(),
   customChiropteraTechnologists: z.array(z.string()).optional(),
   removedDefaultChiropteraTechnologists: z.array(z.string()).optional(),
-  techLogoDisplayStyle: z.enum(['3d_logo', '3d_plaque']).optional(),
+  techLogoDisplayStyle: z
+    .enum(['3d_logo', '3d_plaque', 'official_flat', 'custom'])
+    .optional(),
   techLogoPerKeyStyle: z
-    .record(z.string(), z.enum(['3d_logo', '3d_plaque']))
+    .record(
+      z.string(),
+      z.enum(['3d_logo', '3d_plaque', 'official_flat', 'custom_image'])
+    )
     .optional(),
   removedDefaultTechLogoKeys: z.array(z.string()).optional(),
+  deletedCustomTechLogoIcons: z
+    .array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        imageDataUrl: z.string(),
+      })
+    )
+    .optional(),
+  removedDefaultDeviceRoles: z.array(z.string()).optional(),
+  deletedCustomDeviceTypes: z
+    .array(
+      z.object({
+        key: z.string().min(1),
+        label: z.string().min(1),
+        iconSpec: z.string().min(1),
+        textColor: z.string().optional(),
+      })
+    )
+    .optional(),
+  removedDefaultRealisticIconKeys: z.array(z.string()).optional(),
+  deletedCustomRealisticIcons: z
+    .array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        imageDataUrl: z.string(),
+      })
+    )
+    .optional(),
   techLogoCustomLabels: z.record(z.string(), z.string()).optional(),
   techLogoCustomImages: z.record(z.string(), z.string()).optional(),
   customTechLogoIcons: z

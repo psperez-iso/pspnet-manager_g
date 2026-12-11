@@ -39,14 +39,26 @@ import {
   sanitizeText,
 } from '../../utils/sanitize';
 
-export type ValidationCheckStatus = 'ok' | 'warning' | 'error';
+export type ValidationCheckStatus = 'ok' | 'warning' | 'error' | 'acknowledged';
+
+export interface ValidationCheckDetailEntry {
+  key: string;
+  text: string;
+  acknowledgedAt?: string;
+  acknowledgedNote?: string;
+}
 
 export interface ValidationCheckItem {
   id: string;
   title: string;
+  rawStatus: 'ok' | 'warning' | 'error';
   status: ValidationCheckStatus;
   summary: string;
   details: string[];
+  detailEntries: ValidationCheckDetailEntry[];
+  blockAcknowledgedAt?: string;
+  acknowledgedCount: number;
+  unacknowledgedCount: number;
   actionRoute?: string;
   actionLabel?: string;
 }
@@ -54,6 +66,8 @@ export interface ValidationCheckItem {
 export interface InstallationValidationAudit {
   installation: Installation;
   activeVersion?: ValidationVersion;
+  referenceValidatedVersion?: ValidationVersion;
+  changesSinceValidatedVersion?: VersionComparisonSummary;
   counts: {
     devices: number;
     groups: number;
@@ -64,6 +78,7 @@ export interface InstallationValidationAudit {
     versions: number;
   };
   okCount: number;
+  acknowledgedChecksCount: number;
   warningCount: number;
   errorCount: number;
   readyForCleanValidation: boolean;
@@ -163,7 +178,7 @@ export async function evaluateInstallationValidationChecklist(
   installationId: string,
   database: PSPnetDatabase = db
 ): Promise<InstallationValidationAudit> {
-  const [bundle, allInstallations, versions] = await Promise.all([
+  const [bundle, allInstallations, rawVersions] = await Promise.all([
     loadLiveBundle(installationId, database),
     database.installations.toArray(),
     database.validationVersions
@@ -171,6 +186,10 @@ export async function evaluateInstallationValidationChecklist(
       .equals(installationId)
       .toArray(),
   ]);
+
+  const versions = [...rawVersions].sort(
+    (a, b) => b.versionNumber - a.versionNumber
+  );
 
   const {
     installation,
@@ -187,12 +206,87 @@ export async function evaluateInstallationValidationChecklist(
     ? versions.find((v) => v.id === installation.activeValidatedVersionId)
     : undefined;
 
+  const referenceValidatedVersion = activeVersion ?? versions[0];
+  let changesSinceValidatedVersion: VersionComparisonSummary | undefined;
+  if (referenceValidatedVersion) {
+    const cmp = await compareValidatedVersionWithLive(
+      referenceValidatedVersion.id,
+      database
+    );
+    if (!cmp.identicalToLive || installation.status === 'pending_review') {
+      changesSinceValidatedVersion = cmp;
+    }
+  }
+
+  const ackMap = installation.acknowledgedValidationItems ?? {};
+
+  const finalizeCheckItem = (params: {
+    id: string;
+    title: string;
+    rawStatus: 'ok' | 'warning' | 'error';
+    okSummary: string;
+    issueSummaryPrefix: string;
+    details: string[];
+    actionRoute?: string;
+    actionLabel?: string;
+  }): ValidationCheckItem => {
+    const blockAck = ackMap[`${params.id}::__block__`];
+    const detailEntries: ValidationCheckDetailEntry[] = params.details.map(
+      (txt) => {
+        const dKey = `${params.id}::${txt}`;
+        const itemAck = ackMap[dKey] ?? blockAck;
+        return {
+          key: dKey,
+          text: txt,
+          acknowledgedAt: itemAck?.acknowledgedAt,
+          acknowledgedNote: itemAck?.note,
+        };
+      }
+    );
+
+    const acknowledgedCount = detailEntries.filter((d) =>
+      Boolean(d.acknowledgedAt)
+    ).length;
+    const unacknowledgedCount = detailEntries.length - acknowledgedCount;
+
+    let effectiveStatus: ValidationCheckStatus = params.rawStatus;
+    if (
+      params.rawStatus !== 'ok' &&
+      (Boolean(blockAck) ||
+        (detailEntries.length > 0 && unacknowledgedCount === 0))
+    ) {
+      effectiveStatus = 'acknowledged';
+    }
+
+    const summary =
+      params.details.length === 0
+        ? params.okSummary
+        : effectiveStatus === 'acknowledged'
+          ? `Comprobado / validado manualmente (${detailEntries.length} punto${detailEntries.length === 1 ? '' : 's'} dado${detailEntries.length === 1 ? '' : 's'} por válido${detailEntries.length === 1 ? '' : 's'}).`
+          : acknowledgedCount > 0
+            ? `${unacknowledgedCount} pendiente(s) de revisar · ${acknowledgedCount} ya comprobado(s) manualmente.`
+            : `${params.details.length} ${params.issueSummaryPrefix}`;
+
+    return {
+      id: params.id,
+      title: params.title,
+      rawStatus: params.rawStatus,
+      status: effectiveStatus,
+      summary,
+      details: params.details,
+      detailEntries,
+      blockAcknowledgedAt: blockAck?.acknowledgedAt,
+      acknowledgedCount,
+      unacknowledgedCount,
+      actionRoute: params.actionRoute,
+      actionLabel: params.actionLabel,
+    };
+  };
+
   const checks: ValidationCheckItem[] = [];
 
-  // 1. Datos maestros y evacuación
   const masterDetails: string[] = [];
-  let masterStatus: ValidationCheckStatus = 'ok';
-
+  let masterStatus: 'ok' | 'warning' | 'error' = 'ok';
   if (!installation.location.trim()) {
     masterStatus = 'warning';
     masterDetails.push('Falta completar la Ubicación / Provincia en la ficha del parque.');
@@ -229,24 +323,22 @@ export async function evaluateInstallationValidationChecklist(
     }
   }
 
-  checks.push({
-    id: 'master_data',
-    title: '1. Datos maestros, potencias y evacuación',
-    status: masterStatus,
-    summary:
-      masterDetails.length === 0
-        ? 'Ficha general, ubicación, potencias y evacuación coherentes.'
-        : `${masterDetails.length} observación(es) en datos maestros.`,
-    details: masterDetails,
-    actionRoute: '/instalaciones',
-    actionLabel: 'Revisar en Instalaciones',
-  });
+  checks.push(
+    finalizeCheckItem({
+      id: 'master_data',
+      title: '1. Datos maestros, potencias y evacuación',
+      rawStatus: masterStatus,
+      okSummary: 'Ficha general, ubicación, potencias y evacuación coherentes.',
+      issueSummaryPrefix: 'observación(es) en datos maestros.',
+      details: masterDetails,
+      actionRoute: '/instalaciones',
+      actionLabel: 'Revisar en Instalaciones',
+    })
+  );
 
-  // 2. Inventario de dispositivos y armarios
   const invDetails: string[] = [];
-  let invStatus: ValidationCheckStatus = 'ok';
+  let invStatus: 'ok' | 'warning' | 'error' = 'ok';
   const realDevices = devices.filter((d) => d.role !== 'device_cluster');
-
   if (realDevices.length === 0) {
     invStatus = 'warning';
     invDetails.push('La instalación aún no tiene dispositivos de red registrados en Inventario.');
@@ -263,7 +355,6 @@ export async function evaluateInstallationValidationChecklist(
           .join(', ')}${unassigned.length > 4 ? '…' : ''}).`
       );
     }
-
     const freq = new Map<string, string[]>();
     for (const d of realDevices) {
       const k = normalizeForSearch(d.name);
@@ -282,25 +373,23 @@ export async function evaluateInstallationValidationChecklist(
     }
   }
 
-  checks.push({
-    id: 'inventory_groups',
-    title: '2. Inventario de equipos y armarios',
-    status: invStatus,
-    summary:
-      invDetails.length === 0
-        ? `${realDevices.length} equipo(s) y ${groups.length} armario(s)/ubicaciones sin incidencias.`
-        : `${invDetails.length} aviso(s) en equipos o armarios.`,
-    details: invDetails,
-    actionRoute: `/inventario?installationId=${installation.id}`,
-    actionLabel: 'Abrir Inventario',
-  });
+  checks.push(
+    finalizeCheckItem({
+      id: 'inventory_groups',
+      title: '2. Inventario de equipos y armarios',
+      rawStatus: invStatus,
+      okSummary: `${realDevices.length} equipo(s) y ${groups.length} armario(s)/ubicaciones sin incidencias.`,
+      issueSummaryPrefix: 'aviso(s) en equipos o armarios.',
+      details: invDetails,
+      actionRoute: `/inventario?installationId=${installation.id}`,
+      actionLabel: 'Abrir Inventario',
+    })
+  );
 
-  // 3. Direccionamiento IPv4, Gateways y Subredes CIDR / VLAN
   const ipDetails: string[] = [];
-  let ipStatus: ValidationCheckStatus = 'ok';
+  let ipStatus: 'ok' | 'warning' | 'error' = 'ok';
   const netById = new Map(networks.map((n) => [n.id, n]));
   const devById = new Map(devices.map((d) => [d.id, d]));
-
   const addrOwners = new Map<string, string[]>();
   for (const ip of ipAddresses) {
     const key = `${ip.category}::${ip.address}`;
@@ -317,7 +406,6 @@ export async function evaluateInstallationValidationChecklist(
       associatedNetworkVlan: assocNet?.vlanId,
       ipVlanId: ip.vlanId,
     });
-
     for (const iss of issues) {
       if (iss.severity === 'error') ipStatus = 'error';
       else if (ipStatus === 'ok') ipStatus = 'warning';
@@ -325,7 +413,6 @@ export async function evaluateInstallationValidationChecklist(
       ipDetails.push(`${ownerName} (${ip.address}/${ip.prefixLength}): ${iss.message}`);
     }
   }
-
   for (const [key, owners] of addrOwners.entries()) {
     if (owners.length > 1) {
       const [, addr] = key.split('::');
@@ -336,25 +423,24 @@ export async function evaluateInstallationValidationChecklist(
     }
   }
 
-  checks.push({
-    id: 'ipv4_coherence',
-    title: '3. Coherencia IPv4, Gateways y VLANs',
-    status: ipStatus,
-    summary:
-      ipAddresses.length === 0
-        ? 'Sin direcciones IPv4 registradas todavía.'
-        : ipDetails.length === 0
-          ? `${ipAddresses.length} dirección(es) IPv4 y ${networks.length} subred(es) CIDR validadas sin conflictos.`
-          : `${ipDetails.length} anomalía(s) detectadas en direccionamiento IPv4.`,
-    details: ipDetails.slice(0, 12),
-    actionRoute: `/inventario?installationId=${installation.id}`,
-    actionLabel: 'Revisar Direccionamiento',
-  });
+  checks.push(
+    finalizeCheckItem({
+      id: 'ipv4_coherence',
+      title: '3. Coherencia IPv4, Gateways y VLANs',
+      rawStatus: ipStatus,
+      okSummary:
+        ipAddresses.length === 0
+          ? 'Sin direcciones IPv4 registradas todavía.'
+          : `${ipAddresses.length} dirección(es) IPv4 y ${networks.length} subred(es) CIDR validadas sin conflictos.`,
+      issueSummaryPrefix: 'anomalía(s) detectadas en direccionamiento IPv4.',
+      details: ipDetails.slice(0, 14),
+      actionRoute: `/inventario?installationId=${installation.id}`,
+      actionLabel: 'Revisar Direccionamiento',
+    })
+  );
 
-  // 4. Enlaces topológicos y puertos pendientes o sugeridos
   const topoDetails: string[] = [];
-  let topoStatus: ValidationCheckStatus = 'ok';
-
+  let topoStatus: 'ok' | 'warning' | 'error' = 'ok';
   const suggestedConns = connections.filter((c) => c.validationState === 'suggested');
   const pendingConns = connections.filter(
     (c) => c.validationState === 'pending_validation'
@@ -364,7 +450,6 @@ export async function evaluateInstallationValidationChecklist(
       i.validationState === 'suggested' ||
       i.validationState === 'pending_validation'
   );
-
   if (suggestedConns.length > 0) {
     topoStatus = 'warning';
     topoDetails.push(
@@ -383,31 +468,28 @@ export async function evaluateInstallationValidationChecklist(
       `Hay ${unconfirmedIfaces.length} boca(s)/interfaz(ces) pendientes de confirmación física.`
     );
   }
-
   if (realDevices.length >= 2 && connections.length === 0) {
     if (topoStatus === 'ok') topoStatus = 'warning';
     topoDetails.push('Existen varios dispositivos pero 0 enlaces topológicos definidos en Esquemas.');
   }
 
-  checks.push({
-    id: 'topology_links',
-    title: '4. Enlaces topológicos y confirmación de bocas',
-    status: topoStatus,
-    summary:
-      topoDetails.length === 0
-        ? `${connections.length} enlace(s) confirmados y 0 sugerencias pendientes.`
-        : `${topoDetails.length} punto(s) de topología por confirmar.`,
-    details: topoDetails,
-    actionRoute: `/esquemas?installationId=${installation.id}`,
-    actionLabel: 'Abrir Esquemas',
-  });
+  checks.push(
+    finalizeCheckItem({
+      id: 'topology_links',
+      title: '4. Enlaces topológicos y confirmación de bocas',
+      rawStatus: topoStatus,
+      okSummary: `${connections.length} enlace(s) confirmados y 0 sugerencias pendientes.`,
+      issueSummaryPrefix: 'punto(s) de topología por confirmar.',
+      details: topoDetails,
+      actionRoute: `/esquemas?installationId=${installation.id}`,
+      actionLabel: 'Abrir Esquemas',
+    })
+  );
 
-  // 5. Consistencia de Aerogeneradores y sistemas ambientales (si es parque eólico o tiene aeros)
   if (installation.type === 'wind' || windTurbines.length > 0) {
     const windDetails: string[] = [];
-    let windStatus: ValidationCheckStatus = 'ok';
+    let windStatus: 'ok' | 'warning' | 'error' = 'ok';
     const expectedCount = installation.turbineCount ?? 0;
-
     if (expectedCount !== windTurbines.length) {
       windStatus = 'error';
       windDetails.push(
@@ -427,27 +509,32 @@ export async function evaluateInstallationValidationChecklist(
       }
     }
 
-    checks.push({
-      id: 'wind_turbines',
-      title: '5. Sincronización de Aerogeneradores y Fauna',
-      status: windStatus,
-      summary:
-        windDetails.length === 0
-          ? `${windTurbines.length} aerogenerador(es) sincronizados con tecnólogo y configuración ambiental.`
-          : `${windDetails.length} incidencia(s) en aerogeneradores.`,
-      details: windDetails,
-      actionRoute: `/aerogeneradores?installationId=${installation.id}`,
-      actionLabel: 'Abrir Aerogeneradores',
-    });
+    checks.push(
+      finalizeCheckItem({
+        id: 'wind_turbines',
+        title: '5. Sincronización de Aerogeneradores y Fauna',
+        rawStatus: windStatus,
+        okSummary: `${windTurbines.length} aerogenerador(es) sincronizados con tecnólogo y configuración ambiental.`,
+        issueSummaryPrefix: 'incidencia(s) en aerogeneradores.',
+        details: windDetails,
+        actionRoute: `/aerogeneradores?installationId=${installation.id}`,
+        actionLabel: 'Abrir Aerogeneradores',
+      })
+    );
   }
 
   const okCount = checks.filter((c) => c.status === 'ok').length;
+  const acknowledgedChecksCount = checks.filter(
+    (c) => c.status === 'acknowledged'
+  ).length;
   const warningCount = checks.filter((c) => c.status === 'warning').length;
   const errorCount = checks.filter((c) => c.status === 'error').length;
 
   return {
     installation,
     activeVersion,
+    referenceValidatedVersion,
+    changesSinceValidatedVersion,
     counts: {
       devices: realDevices.length,
       groups: groups.length,
@@ -458,6 +545,7 @@ export async function evaluateInstallationValidationChecklist(
       versions: versions.length,
     },
     okCount,
+    acknowledgedChecksCount,
     warningCount,
     errorCount,
     readyForCleanValidation: errorCount === 0,
@@ -647,29 +735,44 @@ export async function compareValidatedVersionWithLive(
     }
   };
 
-  // Ficha maestra
+  const formatMasterVal = (val: unknown): string => {
+    if (val === undefined || val === null || val === '') return '—';
+    if (Array.isArray(val)) return val.length > 0 ? val.join(', ') : '—';
+    if (typeof val === 'boolean') return val ? 'Sí' : 'No';
+    if (typeof val === 'object') return 'Configuración actualizada';
+    return String(val);
+  };
+
   const masterFields: Array<[keyof Installation, string]> = [
     ['name', 'Nombre'],
     ['code', 'Siglas'],
+    ['type', 'Tipología'],
     ['location', 'Ubicación'],
-    ['nominalPowerMw', 'Potencia Nominal'],
-    ['releasedPowerMw', 'Potencia Liberada'],
-    ['turbineCount', 'Nº Aeros'],
+    ['nominalPowerMw', 'Potencia Nominal (MW)'],
+    ['releasedPowerMw', 'Potencia Liberada (MW)'],
+    ['turbineCount', 'Nº Aerogeneradores'],
+    ['turbineTechnologists', 'Tecnólogos Eólicos'],
+    ['evacuationSubstationId', 'SET de Evacuación'],
+    ['evacuationSubstationName', 'SET de Evacuación (Manual)'],
+    ['pvConfig', 'Configuración Fotovoltaica'],
+    ['avifaunaConfig', 'Configuración Avifauna'],
+    ['chiropteraConfig', 'Configuración Quirópteros'],
+    ['notes', 'Observaciones'],
   ];
-  const changedMaster: string[] = [];
+
   for (const [k, lbl] of masterFields) {
-    if (
-      JSON.stringify(liveBundle.installation[k] ?? null) !==
-      JSON.stringify(snapBundle.installation[k] ?? null)
-    ) {
-      changedMaster.push(lbl);
+    const liveV = liveBundle.installation[k];
+    const snapV = snapBundle.installation[k];
+    if (JSON.stringify(liveV ?? null) !== JSON.stringify(snapV ?? null)) {
+      totalDifferences += 1;
+      if (typeof liveV === 'object' || typeof snapV === 'object') {
+        lines.push(`Ficha de instalación — ${lbl}: modificado respecto a v${version.versionNumber}.`);
+      } else {
+        lines.push(
+          `Ficha de instalación — ${lbl}: «${formatMasterVal(snapV)}» → «${formatMasterVal(liveV)}».`
+        );
+      }
     }
-  }
-  if (changedMaster.length > 0) {
-    totalDifferences += changedMaster.length;
-    lines.push(
-      `Ficha de la instalación modificada en: ${changedMaster.join(', ')}.`
-    );
   }
 
   const devNameMap = new Map<string, string>();
@@ -975,9 +1078,11 @@ export async function buildInstallationTechnicalDossierWorkbook(params: {
       status:
         chk.status === 'ok'
           ? 'CORRECTO'
-          : chk.status === 'warning'
-            ? 'AVISO'
-            : 'ERROR A REVISAR',
+          : chk.status === 'acknowledged'
+            ? 'COMPROBADO / VALIDADO'
+            : chk.status === 'warning'
+              ? 'AVISO'
+              : 'ERROR A REVISAR',
       detail:
         chk.details.length > 0
           ? `${chk.summary} (${chk.details.join(' | ')})`
@@ -1316,13 +1421,15 @@ export async function exportInstallationTechnicalDossierPdf(params: {
     const badgeText =
       chk.status === 'ok'
         ? '[OK]'
-        : chk.status === 'warning'
-          ? '[AVISO]'
-          : '[ERROR]';
+        : chk.status === 'acknowledged'
+          ? '[COMPROBADO]'
+          : chk.status === 'warning'
+            ? '[AVISO]'
+            : '[ERROR]';
     pdf.setFillColor(
-      chk.status === 'ok' ? 236 : chk.status === 'warning' ? 254 : 254,
-      chk.status === 'ok' ? 253 : chk.status === 'warning' ? 243 : 226,
-      chk.status === 'ok' ? 245 : chk.status === 'warning' ? 199 : 226
+      chk.status === 'ok' || chk.status === 'acknowledged' ? 236 : 254,
+      chk.status === 'ok' || chk.status === 'acknowledged' ? 253 : chk.status === 'warning' ? 243 : 226,
+      chk.status === 'ok' || chk.status === 'acknowledged' ? 245 : chk.status === 'warning' ? 199 : 226
     );
     pdf.roundedRect(margin, y, usableW, 9.5, 1.2, 1.2, 'F');
     pdf.setFont('helvetica', 'bold');

@@ -630,7 +630,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 </option>
                 {buildSortedRoleOptions(
                   settings?.roleCustomLabels,
-                  settings?.customDeviceTypes
+                  settings?.customDeviceTypes,
+                  settings?.roleTextColors,
+                  settings?.removedDefaultDeviceRoles
                 ).map((opt) => (
                   <option key={opt.key} value={opt.key}>
                     {opt.label}
@@ -1166,7 +1168,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               {buildSortedRealisticCatalogEntries(
                 settings?.realisticCatalogCustomLabels,
                 settings?.realisticCatalogCustomImages,
-                settings?.customRealisticIcons
+                settings?.customRealisticIcons,
+                settings?.removedDefaultRealisticIconKeys
               ).map((item) => {
                 const isSelected = realisticIconOverride === item.key;
                 return (

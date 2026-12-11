@@ -1365,7 +1365,9 @@ export const InventoryPage: React.FC = () => {
                 <option value="all">Todos los tipos</option>
                 {buildSortedRoleOptions(
                   settings?.roleCustomLabels,
-                  settings?.customDeviceTypes
+                  settings?.customDeviceTypes,
+                  settings?.roleTextColors,
+                  settings?.removedDefaultDeviceRoles
                 ).map((opt) => (
                   <option key={opt.key} value={opt.key}>
                     {opt.label}

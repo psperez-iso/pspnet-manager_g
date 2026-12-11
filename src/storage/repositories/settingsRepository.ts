@@ -5,6 +5,7 @@ import type {
   CustomDeviceTypeDefinition,
   CustomRealisticIconDefinition,
   MigrationHistoryEntry,
+  TechLogoIndividualVariant,
   TechLogoRenderVariant,
   RoleIconMapping,
   SubnetColorRule,
@@ -89,6 +90,12 @@ export class SettingsRepository {
         techLogoDisplayStyle: existing.techLogoDisplayStyle ?? '3d_logo',
         techLogoPerKeyStyle: existing.techLogoPerKeyStyle ?? {},
         removedDefaultTechLogoKeys: existing.removedDefaultTechLogoKeys ?? [],
+        deletedCustomTechLogoIcons: existing.deletedCustomTechLogoIcons ?? [],
+        removedDefaultDeviceRoles: existing.removedDefaultDeviceRoles ?? [],
+        deletedCustomDeviceTypes: existing.deletedCustomDeviceTypes ?? [],
+        removedDefaultRealisticIconKeys:
+          existing.removedDefaultRealisticIconKeys ?? [],
+        deletedCustomRealisticIcons: existing.deletedCustomRealisticIcons ?? [],
         techLogoCustomLabels: existing.techLogoCustomLabels ?? {},
         techLogoCustomImages: existing.techLogoCustomImages ?? {},
         customTechLogoIcons: existing.customTechLogoIcons ?? [],
@@ -141,8 +148,13 @@ export class SettingsRepository {
     customChiropteraTechnologists?: string[];
     removedDefaultChiropteraTechnologists?: string[];
     techLogoDisplayStyle?: TechLogoRenderVariant;
-    techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+    techLogoPerKeyStyle?: Record<string, TechLogoIndividualVariant>;
     removedDefaultTechLogoKeys?: string[];
+    deletedCustomTechLogoIcons?: CustomRealisticIconDefinition[];
+    removedDefaultDeviceRoles?: string[];
+    deletedCustomDeviceTypes?: CustomDeviceTypeDefinition[];
+    removedDefaultRealisticIconKeys?: string[];
+    deletedCustomRealisticIcons?: CustomRealisticIconDefinition[];
     techLogoCustomLabels?: Record<string, string>;
     techLogoCustomImages?: Record<string, string>;
     customTechLogoIcons?: CustomRealisticIconDefinition[];
@@ -266,6 +278,26 @@ export class SettingsRepository {
             : {}),
           ...(parsed.removedDefaultTechLogoKeys !== undefined
             ? { removedDefaultTechLogoKeys: parsed.removedDefaultTechLogoKeys }
+            : {}),
+          ...(parsed.deletedCustomTechLogoIcons !== undefined
+            ? { deletedCustomTechLogoIcons: parsed.deletedCustomTechLogoIcons }
+            : {}),
+          ...(parsed.removedDefaultDeviceRoles !== undefined
+            ? { removedDefaultDeviceRoles: parsed.removedDefaultDeviceRoles }
+            : {}),
+          ...(parsed.deletedCustomDeviceTypes !== undefined
+            ? { deletedCustomDeviceTypes: parsed.deletedCustomDeviceTypes }
+            : {}),
+          ...(parsed.removedDefaultRealisticIconKeys !== undefined
+            ? {
+                removedDefaultRealisticIconKeys:
+                  parsed.removedDefaultRealisticIconKeys,
+              }
+            : {}),
+          ...(parsed.deletedCustomRealisticIcons !== undefined
+            ? {
+                deletedCustomRealisticIcons: parsed.deletedCustomRealisticIcons,
+              }
             : {}),
           ...(parsed.techLogoCustomLabels !== undefined
             ? { techLogoCustomLabels: parsed.techLogoCustomLabels }

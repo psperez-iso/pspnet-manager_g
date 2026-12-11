@@ -57,6 +57,11 @@ export interface Installation {
   avifaunaConfig?: AvifaunaInstallationConfig;
   chiropteraConfig?: ChiropteraInstallationConfig;
   activeValidatedVersionId?: string;
+  /** Avisos o errores del checklist de validación marcados individualmente como comprobados/normales por el usuario */
+  acknowledgedValidationItems?: Record<
+    string,
+    { acknowledgedAt: string; note?: string }
+  >;
   customFields: Record<string, string>;
   notes: string;
   createdAt: string;
@@ -229,7 +234,16 @@ export interface BusSegmentVisual {
 
 export type EdgeLineDashStyle = 'solid' | 'dashed' | 'dotted';
 export type CabinetBorderStyle = 'dashed' | 'solid' | 'dotted';
-export type TechLogoRenderVariant = '3d_logo' | '3d_plaque';
+export type TechLogoIndividualVariant =
+  | '3d_logo'
+  | '3d_plaque'
+  | 'official_flat'
+  | 'custom_image';
+export type TechLogoRenderVariant =
+  | '3d_logo'
+  | '3d_plaque'
+  | 'official_flat'
+  | 'custom';
 
 export interface CabinetVisualStyleOverride {
   colorHex?: string;
@@ -461,8 +475,13 @@ export interface AppSettings {
   customChiropteraTechnologists?: string[];
   removedDefaultChiropteraTechnologists?: string[];
   techLogoDisplayStyle?: TechLogoRenderVariant;
-  techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+  techLogoPerKeyStyle?: Record<string, TechLogoIndividualVariant>;
   removedDefaultTechLogoKeys?: string[];
+  deletedCustomTechLogoIcons?: CustomRealisticIconDefinition[];
+  removedDefaultDeviceRoles?: string[];
+  deletedCustomDeviceTypes?: CustomDeviceTypeDefinition[];
+  removedDefaultRealisticIconKeys?: string[];
+  deletedCustomRealisticIcons?: CustomRealisticIconDefinition[];
   techLogoCustomLabels?: Record<string, string>;
   techLogoCustomImages?: Record<string, string>;
   customTechLogoIcons?: CustomRealisticIconDefinition[];

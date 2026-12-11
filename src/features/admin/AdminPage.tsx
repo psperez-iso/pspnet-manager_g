@@ -28,9 +28,12 @@ import {
   INSTALLATION_TYPES,
   INSTALLATION_TYPE_LABELS,
   REALISTIC_ICON_KEYS,
+  REALISTIC_ICON_LABELS,
   type DeviceRole,
   type InstallationType,
+  type RealisticIconKey,
 } from '../../domain/models/catalogs';
+import { DEFAULT_SUBNET_COLOR_RULES } from '../../domain/models/defaults';
 import type {
   CabinetBorderStyle,
   CustomDeviceTypeDefinition,
@@ -60,6 +63,7 @@ import {
   type BackupFreshnessComparison,
 } from '../../storage/localFolderSync';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { IconRestoreChoiceModal } from '../../components/ui/IconRestoreChoiceModal';
 import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { MultiDeviceActivityPanel } from '../../components/ui/MultiDeviceActivityPanel';
 import {
@@ -164,11 +168,21 @@ export const AdminPage: React.FC = () => {
     isNew?: boolean;
   } | null>(null);
   const [creatingNewCustomType, setCreatingNewCustomType] = useState(false);
-  const [pendingDeleteCustomTypeKey, setPendingDeleteCustomTypeKey] = useState<
-    string | null
-  >(null);
-  const [pendingDeleteCustomRealisticKey, setPendingDeleteCustomRealisticKey] =
-    useState<string | null>(null);
+  const [pendingDeleteRoleTarget, setPendingDeleteRoleTarget] = useState<{
+    key: string;
+    label: string;
+    isCustom: boolean;
+  } | null>(null);
+  const [pendingDeleteRealisticTarget, setPendingDeleteRealisticTarget] =
+    useState<{
+      key: string;
+      label: string;
+      isCustom: boolean;
+    } | null>(null);
+  const [restoreStdIconsChoiceOpen, setRestoreStdIconsChoiceOpen] =
+    useState(false);
+  const [restoreRealIconsChoiceOpen, setRestoreRealIconsChoiceOpen] =
+    useState(false);
 
   const [pendingAdminJsonImport, setPendingAdminJsonImport] = useState<{
     fileName: string;
@@ -554,60 +568,167 @@ export const AdminPage: React.FC = () => {
     );
   };
 
-  const executeConfirmedDeleteCustomType = async () => {
-    if (!pendingDeleteCustomTypeKey) return;
-    const key = pendingDeleteCustomTypeKey;
-    setPendingDeleteCustomTypeKey(null);
+  const executeConfirmedDeleteRoleIcon = async () => {
+    if (!pendingDeleteRoleTarget) return;
+    const { key, label, isCustom } = pendingDeleteRoleTarget;
+    setPendingDeleteRoleTarget(null);
 
-    const nextCustom = (settings?.customDeviceTypes ?? []).filter(
-      (t) => t.key !== key
-    );
-    const nextRealisticMap = { ...(settings?.realisticRoleIcons ?? {}) };
-    delete nextRealisticMap[key];
+    if (isCustom) {
+      const foundCustom = (settings?.customDeviceTypes ?? []).find(
+        (t) => t.key === key
+      );
+      const nextCustom = (settings?.customDeviceTypes ?? []).filter(
+        (t) => t.key !== key
+      );
+      const nextRealisticMap = { ...(settings?.realisticRoleIcons ?? {}) };
+      delete nextRealisticMap[key];
+      const nextRoleIcons = { ...(settings?.roleDefaultIcons ?? {}) };
+      delete nextRoleIcons[key];
+      const nextLabels = { ...(settings?.roleCustomLabels ?? {}) };
+      delete nextLabels[key];
+      const nextColors = { ...(settings?.roleTextColors ?? {}) };
+      delete nextColors[key];
 
-    const nextRoleIcons = { ...(settings?.roleDefaultIcons ?? {}) };
-    delete nextRoleIcons[key];
-
-    const nextLabels = { ...(settings?.roleCustomLabels ?? {}) };
-    delete nextLabels[key];
-
-    const nextColors = { ...(settings?.roleTextColors ?? {}) };
-    delete nextColors[key];
-
-    const reassigned = await deviceRepository.reassignCustomRoleToOther(key);
-    await updateVisualPreferences({
-      customDeviceTypes: nextCustom,
-      realisticRoleIcons: nextRealisticMap,
-      roleDefaultIcons: nextRoleIcons,
-      roleCustomLabels: nextLabels,
-      roleTextColors: nextColors,
-    });
-    setFeedback(
-      reassigned > 0
-        ? `Tipo manual eliminado y ${reassigned} dispositivo(s) reasignados a «Otro dispositivo».`
-        : 'Tipo manual eliminado y sincronizado en todos los apartados.'
-    );
+      const reassigned = await deviceRepository.reassignCustomRoleToOther(key);
+      await updateVisualPreferences({
+        customDeviceTypes: nextCustom,
+        deletedCustomDeviceTypes: foundCustom
+          ? [...(settings?.deletedCustomDeviceTypes ?? []), foundCustom]
+          : settings?.deletedCustomDeviceTypes ?? [],
+        realisticRoleIcons: nextRealisticMap,
+        roleDefaultIcons: nextRoleIcons,
+        roleCustomLabels: nextLabels,
+        roleTextColors: nextColors,
+      });
+      setFeedback(
+        reassigned > 0
+          ? `Tipo «${label}» eliminado y ${reassigned} dispositivo(s) reasignados a «Otro dispositivo».`
+          : `Tipo «${label}» eliminado (podrás decidir si recuperarlo al pulsar Restaurar).`
+      );
+    } else {
+      const curRemoved = settings?.removedDefaultDeviceRoles ?? [];
+      if (!curRemoved.includes(key)) {
+        await updateVisualPreferences({
+          removedDefaultDeviceRoles: [...curRemoved, key],
+        });
+      }
+      setFeedback(
+        `Icono/tipo «${label}» eliminado del catálogo activo (recuperable al restaurar).`
+      );
+    }
   };
 
-  const executeConfirmedDeleteCustomRealistic = async () => {
-    if (!pendingDeleteCustomRealisticKey) return;
-    const rKey = pendingDeleteCustomRealisticKey;
-    setPendingDeleteCustomRealisticKey(null);
+  const executeRestoreStdIcons = async (includeDeleted: boolean) => {
+    setRestoreStdIconsChoiceOpen(false);
+    await settingsRepository.resetRoleDefaultIcons();
+    if (includeDeleted) {
+      const mergedCustom = [
+        ...(settings?.customDeviceTypes ?? []),
+        ...(settings?.deletedCustomDeviceTypes ?? []),
+      ];
+      const seen = new Set<string>();
+      const uniqueCustom = mergedCustom.filter((c) => {
+        if (seen.has(c.key)) return false;
+        seen.add(c.key);
+        return true;
+      });
+      await updateVisualPreferences({
+        roleCustomLabels: {},
+        roleTextColors: {},
+        removedDefaultDeviceRoles: [],
+        customDeviceTypes: uniqueCustom,
+        deletedCustomDeviceTypes: [],
+      });
+      await refreshSettings();
+      setFeedback(
+        'Iconos por defecto restaurados incluyendo todos los iconos eliminados.'
+      );
+    } else {
+      await updateVisualPreferences({
+        roleCustomLabels: {},
+        roleTextColors: {},
+      });
+      await refreshSettings();
+      setFeedback(
+        'Configuración de iconos por defecto restaurada sin recuperar los iconos eliminados.'
+      );
+    }
+  };
 
-    const nextList = (settings?.customRealisticIcons ?? []).filter(
-      (x) => x.key !== rKey
-    );
+  const executeConfirmedDeleteRealisticIcon = async () => {
+    if (!pendingDeleteRealisticTarget) return;
+    const { key: rKey, label, isCustom } = pendingDeleteRealisticTarget;
+    setPendingDeleteRealisticTarget(null);
+
     const nextRealisticMap = { ...(settings?.realisticRoleIcons ?? {}) };
     for (const [roleK, assignedSpec] of Object.entries(nextRealisticMap)) {
       if (assignedSpec === rKey) {
         delete nextRealisticMap[roleK];
       }
     }
-    await updateVisualPreferences({
-      customRealisticIcons: nextList,
-      realisticRoleIcons: nextRealisticMap,
-    });
-    setFeedback('Icono realista manual eliminado y sincronizado.');
+
+    if (isCustom) {
+      const foundCustom = (settings?.customRealisticIcons ?? []).find(
+        (x) => x.key === rKey
+      );
+      const nextList = (settings?.customRealisticIcons ?? []).filter(
+        (x) => x.key !== rKey
+      );
+      await updateVisualPreferences({
+        customRealisticIcons: nextList,
+        deletedCustomRealisticIcons: foundCustom
+          ? [...(settings?.deletedCustomRealisticIcons ?? []), foundCustom]
+          : settings?.deletedCustomRealisticIcons ?? [],
+        realisticRoleIcons: nextRealisticMap,
+      });
+    } else {
+      const curRemoved = settings?.removedDefaultRealisticIconKeys ?? [];
+      await updateVisualPreferences({
+        removedDefaultRealisticIconKeys: curRemoved.includes(rKey)
+          ? curRemoved
+          : [...curRemoved, rKey],
+        realisticRoleIcons: nextRealisticMap,
+      });
+    }
+    setFeedback(
+      `Icono realista «${label}» eliminado (podrás decidir si recuperarlo al pulsar Restaurar).`
+    );
+  };
+
+  const executeRestoreRealIcons = async (includeDeleted: boolean) => {
+    setRestoreRealIconsChoiceOpen(false);
+    if (includeDeleted) {
+      const mergedCustom = [
+        ...(settings?.customRealisticIcons ?? []),
+        ...(settings?.deletedCustomRealisticIcons ?? []),
+      ];
+      const seen = new Set<string>();
+      const uniqueCustom = mergedCustom.filter((c) => {
+        if (seen.has(c.key)) return false;
+        seen.add(c.key);
+        return true;
+      });
+      await updateVisualPreferences({
+        realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
+        realisticCatalogCustomLabels: {},
+        realisticCatalogCustomImages: {},
+        removedDefaultRealisticIconKeys: [],
+        customRealisticIcons: uniqueCustom,
+        deletedCustomRealisticIcons: [],
+      });
+      setFeedback(
+        'Catálogo de iconos realistas restaurado incluyendo todos los iconos eliminados.'
+      );
+    } else {
+      await updateVisualPreferences({
+        realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
+        realisticCatalogCustomLabels: {},
+        realisticCatalogCustomImages: {},
+      });
+      setFeedback(
+        'Configuración de iconos realistas restaurada sin recuperar los iconos eliminados.'
+      );
+    }
   };
 
   const handleSaveHover = async (e: React.FormEvent) => {
@@ -664,42 +785,6 @@ export const AdminPage: React.FC = () => {
           else setFeedback(null);
         }}
       />
-
-      {/* BARRA FIJA DE NAVEGACIÓN POR SUBSECCIONES DE ADMINISTRACIÓN */}
-      <nav
-        aria-label="Subsecciones de Administración"
-        className="sticky top-2 z-30 flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 text-[11.5px] shadow-md backdrop-blur-md dark:border-slate-800 dark:bg-[#111921]/95"
-      >
-        <span className="px-2 font-extrabold tracking-wider text-slate-400 uppercase">
-          Ir a:
-        </span>
-        {[
-          { id: 'admin-sec-sync', label: '1. Sincronización JSON' },
-          { id: 'admin-sec-undo', label: '2. Cola Deshacer' },
-          { id: 'admin-sec-storage', label: '3. Espacio y PDF' },
-          { id: 'admin-sec-cidr', label: '4. Reglas CIDR' },
-          { id: 'admin-sec-colors', label: '5. Colores y Armarios' },
-          { id: 'admin-sec-icons-std', label: '6. Iconos por Defecto' },
-          { id: 'admin-sec-icons-real', label: '7. Iconos Realistas' },
-          { id: 'admin-sec-tech-logos', label: '8. Logos Tecnólogos' },
-          { id: 'admin-sec-technologists', label: '9. Tecnólogos' },
-          { id: 'admin-sec-history', label: '10. Historial' },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              const el = document.getElementById(item.id);
-              if (el) {
-                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }
-            }}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-500/10 hover:text-emerald-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-300"
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
 
       {/* SECCIÓN 1 REORDENADA: SINCRONIZACIÓN CON JSON LOCAL, COPIAS Y CONTROL MULTI-DISPOSITIVO */}
       <section
@@ -1365,7 +1450,23 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
 
-              <div className="flex justify-end sm:col-span-1">
+              <div className="flex items-center justify-end gap-1 sm:col-span-1">
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  title="Restaurar color predeterminado de esta regla CIDR"
+                  onClick={() => {
+                    const baseMatch =
+                      DEFAULT_SUBNET_COLOR_RULES.find(
+                        (d) => d.id === rule.id || d.cidr === rule.cidr
+                      );
+                    const defHex = baseMatch ? baseMatch.colorHex : '#a855f7';
+                    handleRuleChange(rule.id, { colorHex: defHex });
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   disabled={readOnly}
@@ -1374,6 +1475,7 @@ export const AdminPage: React.FC = () => {
                       prev.filter((r) => r.id !== rule.id)
                     )
                   }
+                  title="Eliminar regla CIDR"
                   className="rounded-lg p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -1432,7 +1534,7 @@ export const AdminPage: React.FC = () => {
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
-          {/* Color y estilo predeterminado de los recuadros de Armarios en Esquemas Con Armario */}
+          {/* 1. Recuadros de Armarios con botón circular individual de restaurar */}
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -1440,25 +1542,42 @@ export const AdminPage: React.FC = () => {
                   Color y borde predeterminado de Recuadros de Armarios
                 </span>
                 <span className="block text-[11px] text-slate-500">
-                  Para los esquemas «Con armarios» (cada armario también puede editarse por separado en su esquema).
+                  Para los esquemas «Con armarios».
                 </span>
               </div>
-              <select
-                disabled={readOnly}
-                value={cabinetDefaultBorderStyle}
-                onChange={(e) =>
-                  void updateVisualPreferences({
-                    cabinetDefaultBorderStyle:
-                      e.target.value as CabinetBorderStyle,
-                  })
-                }
-                aria-label="Estilo de borde predeterminado de armarios"
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="dashed">Discontinuo</option>
-                <option value="solid">Continuo</option>
-                <option value="dotted">Punteado</option>
-              </select>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <select
+                  disabled={readOnly}
+                  value={cabinetDefaultBorderStyle}
+                  onChange={(e) =>
+                    void updateVisualPreferences({
+                      cabinetDefaultBorderStyle:
+                        e.target.value as CabinetBorderStyle,
+                    })
+                  }
+                  aria-label="Estilo de borde predeterminado de armarios"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="dashed">Discontinuo</option>
+                  <option value="solid">Continuo</option>
+                  <option value="dotted">Punteado</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  title="Restaurar color y borde predeterminado de armarios"
+                  onClick={async () => {
+                    await updateVisualPreferences({
+                      cabinetDefaultColorHex: '#a855f7',
+                      cabinetDefaultBorderStyle: 'dashed',
+                    });
+                    setFeedback('Color y borde de armarios restaurados.');
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
             <AppColorPalettePicker
@@ -1470,21 +1589,36 @@ export const AdminPage: React.FC = () => {
               compact
             />
           </div>
-          {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-            <div className="flex items-center gap-2.5">
-              <Layers
-                className="h-5 w-5 shrink-0"
-                style={{ color: clusterBoxColor }}
-              />
-              <div>
-                <span className="block font-bold text-slate-900 dark:text-white">
-                  Color global de recuadros de elementos combinados (ej. Trackers)
-                </span>
-                <span className="block text-[11px] text-slate-500">
-                  Borde, icono y etiquetas de todas las agrupaciones contraídas.
-                </span>
+
+          {/* 2. Elementos combinados con botón circular individual de restaurar */}
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Layers
+                  className="h-5 w-5 shrink-0"
+                  style={{ color: clusterBoxColor }}
+                />
+                <div>
+                  <span className="block font-bold text-slate-900 dark:text-white">
+                    Color global de recuadros de elementos combinados
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    Borde, icono y etiquetas de agrupaciones contraídas.
+                  </span>
+                </div>
               </div>
+              <button
+                type="button"
+                disabled={readOnly}
+                title="Restaurar color de elementos combinados"
+                onClick={async () => {
+                  await updateVisualPreferences({ clusterBoxColorHex: '#f59e0b' });
+                  setFeedback('Color de elementos combinados restaurado.');
+                }}
+                className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             <AppColorPalettePicker
@@ -1497,21 +1631,37 @@ export const AdminPage: React.FC = () => {
             />
           </div>
 
-          {/* Color predeterminado editable de las líneas de unión de los iconos libres (ej. Nube WAN) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
-            <div className="flex items-center gap-2.5">
-              <Network
-                className="h-5 w-5 shrink-0"
-                style={{ color: freeLinkDefaultColor }}
-              />
-              <div>
-                <span className="block font-bold text-slate-900 dark:text-white">
-                  Color predeterminado de líneas de unión de iconos libres
-                </span>
-                <span className="block text-[11px] text-slate-500">
-                  Se aplica por defecto a los enlaces de iconos sin dispositivo (ej. Nube WAN).
-                </span>
+          {/* 3. Líneas de iconos libres con botón circular individual de restaurar */}
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Network
+                  className="h-5 w-5 shrink-0"
+                  style={{ color: freeLinkDefaultColor }}
+                />
+                <div>
+                  <span className="block font-bold text-slate-900 dark:text-white">
+                    Color predeterminado de líneas de iconos libres
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    Enlaces de iconos sin dispositivo (ej. Nube WAN).
+                  </span>
+                </div>
               </div>
+              <button
+                type="button"
+                disabled={readOnly}
+                title="Restaurar color de líneas de iconos libres"
+                onClick={async () => {
+                  await updateVisualPreferences({
+                    freeLinkDefaultColorHex: '#0ea5e9',
+                  });
+                  setFeedback('Color de líneas de iconos libres restaurado.');
+                }}
+                className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             <AppColorPalettePicker
@@ -1535,39 +1685,60 @@ export const AdminPage: React.FC = () => {
               )
             )
             .map((instType: InstallationType) => {
-            const currentHex =
-              settings?.installationTypeColors?.[instType] ??
-              DEFAULT_INSTALLATION_TYPE_COLORS[instType];
-            return (
-              <div
-                key={instType}
-                className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/50"
-              >
-                <div className="flex items-center gap-2">
-                  <InstallationTypeBadge
-                    type={instType}
-                    typeColors={settings?.installationTypeColors}
+              const currentHex =
+                settings?.installationTypeColors?.[instType] ??
+                DEFAULT_INSTALLATION_TYPE_COLORS[instType];
+              return (
+                <div
+                  key={instType}
+                  className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <InstallationTypeBadge
+                        type={instType}
+                        typeColors={settings?.installationTypeColors}
+                      />
+                      <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                        {INSTALLATION_TYPE_LABELS[instType]}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      title={`Restaurar color de ${INSTALLATION_TYPE_LABELS[instType]}`}
+                      onClick={async () => {
+                        await updateVisualPreferences({
+                          installationTypeColors: {
+                            ...(settings?.installationTypeColors ?? {}),
+                            [instType]: DEFAULT_INSTALLATION_TYPE_COLORS[instType],
+                          },
+                        });
+                        setFeedback(
+                          `Color de «${INSTALLATION_TYPE_LABELS[instType]}» restaurado.`
+                        );
+                      }}
+                      className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <AppColorPalettePicker
+                    compact
+                    disabled={readOnly}
+                    value={currentHex}
+                    onChange={(hex) =>
+                      void updateVisualPreferences({
+                        installationTypeColors: {
+                          ...(settings?.installationTypeColors ?? {}),
+                          [instType]: hex,
+                        },
+                      })
+                    }
                   />
-                  <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
-                    {INSTALLATION_TYPE_LABELS[instType]}
-                  </span>
                 </div>
-                <AppColorPalettePicker
-                  compact
-                  disabled={readOnly}
-                  value={currentHex}
-                  onChange={(hex) =>
-                    void updateVisualPreferences({
-                      installationTypeColors: {
-                        ...(settings?.installationTypeColors ?? {}),
-                        [instType]: hex,
-                      },
-                    })
-                  }
-                />
-              </div>
-            );
-          })}
+              );
+            })}
         </div>
       </section>
 
@@ -1595,15 +1766,18 @@ export const AdminPage: React.FC = () => {
             <button
               type="button"
               disabled={readOnly}
-              onClick={async () => {
-                await settingsRepository.resetRoleDefaultIcons();
-                await refreshSettings();
-                setFeedback('Todos los iconos del sistema restaurados.');
-              }}
+              onClick={() => setRestoreStdIconsChoiceOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar todos</span>
+              <span>
+                Restaurar todos
+                {(settings?.removedDefaultDeviceRoles?.length ?? 0) +
+                  (settings?.deletedCustomDeviceTypes?.length ?? 0) >
+                0
+                  ? ` (${(settings?.removedDefaultDeviceRoles?.length ?? 0) + (settings?.deletedCustomDeviceTypes?.length ?? 0)} elim.)`
+                  : ''}
+              </span>
             </button>
           </div>
         </div>
@@ -1612,7 +1786,8 @@ export const AdminPage: React.FC = () => {
           {buildSortedRoleOptions(
             settings?.roleCustomLabels,
             customDeviceTypes,
-            settings?.roleTextColors
+            settings?.roleTextColors,
+            settings?.removedDefaultDeviceRoles
           ).map((opt) => (
             <div
               key={opt.key}
@@ -1667,17 +1842,21 @@ export const AdminPage: React.FC = () => {
                   />
                 </label>
 
-                {opt.isCustom && (
-                  <button
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => setPendingDeleteCustomTypeKey(opt.key)}
-                    title="Eliminar este tipo personalizado"
-                    className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() =>
+                    setPendingDeleteRoleTarget({
+                      key: opt.key,
+                      label: opt.label,
+                      isCustom: opt.isCustom,
+                    })
+                  }
+                  title={`Eliminar «${opt.label}»`}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-red-500/10 hover:text-red-500"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
           ))}
@@ -1720,18 +1899,18 @@ export const AdminPage: React.FC = () => {
             <button
               type="button"
               disabled={readOnly}
-              onClick={() => {
-                void updateVisualPreferences({
-                  realisticRoleIcons: { ...DEFAULT_REALISTIC_ROLE_ICONS },
-                  realisticCatalogCustomLabels: {},
-                  realisticCatalogCustomImages: {},
-                });
-                setFeedback('Catálogo y asignaciones de iconos realistas restaurados.');
-              }}
+              onClick={() => setRestoreRealIconsChoiceOpen(true)}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar realistas</span>
+              <span>
+                Restaurar realistas
+                {(settings?.removedDefaultRealisticIconKeys?.length ?? 0) +
+                  (settings?.deletedCustomRealisticIcons?.length ?? 0) >
+                0
+                  ? ` (${(settings?.removedDefaultRealisticIconKeys?.length ?? 0) + (settings?.deletedCustomRealisticIcons?.length ?? 0)} elim.)`
+                  : ''}
+              </span>
             </button>
           </div>
         </div>
@@ -1745,7 +1924,8 @@ export const AdminPage: React.FC = () => {
             {buildSortedRealisticCatalogEntries(
               settings?.realisticCatalogCustomLabels,
               settings?.realisticCatalogCustomImages,
-              settings?.customRealisticIcons
+              settings?.customRealisticIcons,
+              settings?.removedDefaultRealisticIconKeys
             ).map((item) => (
               <div
                 key={`cat-real-${item.key}`}
@@ -1823,18 +2003,21 @@ export const AdminPage: React.FC = () => {
                     </label>
                   )}
 
-                  {item.isCustom && (
-                    <button
-                      type="button"
-                      disabled={readOnly}
-                      onClick={() =>
-                        setPendingDeleteCustomRealisticKey(item.key)
-                      }
-                      className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() =>
+                      setPendingDeleteRealisticTarget({
+                        key: item.key,
+                        label: item.label,
+                        isCustom: item.isCustom,
+                      })
+                    }
+                    title={`Eliminar icono realista «${item.label}»`}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-red-500/10 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -1849,7 +2032,9 @@ export const AdminPage: React.FC = () => {
           <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {buildSortedRoleOptions(
               settings?.roleCustomLabels,
-              settings?.customDeviceTypes
+              settings?.customDeviceTypes,
+              settings?.roleTextColors,
+              settings?.removedDefaultDeviceRoles
             ).map((opt) => {
               const currentSpec = resolveRealisticIconSpec(
                 opt.key,
@@ -1896,19 +2081,55 @@ export const AdminPage: React.FC = () => {
           aria-modal="true"
         >
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {editingRealisticCatalogItem.isNew
                   ? 'Añadir Nuevo Icono Realista'
                   : 'Editar Icono Realista'}
               </h3>
-              <button
-                type="button"
-                onClick={() => setEditingRealisticCatalogItem(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-1.5">
+                {!editingRealisticCatalogItem.isNew &&
+                  !(settings?.customRealisticIcons ?? []).some(
+                    (c) => c.key === editingRealisticCatalogItem.iconKey
+                  ) && (
+                    <button
+                      type="button"
+                      title="Restaurar nombre e imagen originales de este icono realista"
+                      onClick={async () => {
+                        const k = editingRealisticCatalogItem.iconKey;
+                        const origLbl =
+                          REALISTIC_ICON_LABELS[k as RealisticIconKey] ?? k;
+                        const nextLabels = {
+                          ...(settings?.realisticCatalogCustomLabels ?? {}),
+                        };
+                        delete nextLabels[k];
+                        const nextImgs = {
+                          ...(settings?.realisticCatalogCustomImages ?? {}),
+                        };
+                        delete nextImgs[k];
+                        await updateVisualPreferences({
+                          realisticCatalogCustomLabels: nextLabels,
+                          realisticCatalogCustomImages: nextImgs,
+                        });
+                        setEditingRealisticCatalogItem(null);
+                        setFeedback(
+                          `Icono realista «${origLbl}» restaurado a su diseño original.`
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Restaurar este icono</span>
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => setEditingRealisticCatalogItem(null)}
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
@@ -2074,7 +2295,8 @@ export const AdminPage: React.FC = () => {
               {buildSortedRealisticCatalogEntries(
                 settings?.realisticCatalogCustomLabels,
                 settings?.realisticCatalogCustomImages,
-                settings?.customRealisticIcons
+                settings?.customRealisticIcons,
+                settings?.removedDefaultRealisticIconKeys
               ).map((item) => {
                 const active =
                   (settings?.realisticRoleIcons?.[editingRealisticRole] ??
@@ -2137,36 +2359,88 @@ export const AdminPage: React.FC = () => {
                 />
               </label>
 
-              <button
-                type="button"
-                onClick={() => setEditingRealisticRole(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
-              >
-                Cerrar
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!editingRealisticRole) return;
+                    const nextMap = { ...(settings?.realisticRoleIcons ?? {}) };
+                    delete nextMap[editingRealisticRole];
+                    await updateVisualPreferences({
+                      realisticRoleIcons: nextMap,
+                    });
+                    setEditingRealisticRole(null);
+                    setFeedback('Asignación realista restaurada al valor por defecto.');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Restaurar este tipo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEditingRealisticRole(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cerrar
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
       <ConfirmDialog
-        open={pendingDeleteCustomTypeKey !== null}
+        open={pendingDeleteRoleTarget !== null}
         danger
-        title="Eliminar tipo / icono manual"
-        description="¿Estás seguro de eliminar este tipo/icono creado manualmente? Se quitará del catálogo, de los desplegables de dispositivos y del apartado de Iconos Realistas (si algún dispositivo lo usaba pasará a «Otro dispositivo»)."
-        confirmLabel="Sí, eliminar tipo manual"
-        onConfirm={() => void executeConfirmedDeleteCustomType()}
-        onCancel={() => setPendingDeleteCustomTypeKey(null)}
+        title="Eliminar icono / tipo de dispositivo"
+        description={
+          pendingDeleteRoleTarget
+            ? `¿Estás seguro de eliminar «${pendingDeleteRoleTarget.label}»? Quedará archivado como eliminado para que al pulsar «Restaurar todos» puedas elegir si deseas recuperarlo o mantenerlo eliminado.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar icono"
+        onConfirm={() => void executeConfirmedDeleteRoleIcon()}
+        onCancel={() => setPendingDeleteRoleTarget(null)}
       />
 
       <ConfirmDialog
-        open={pendingDeleteCustomRealisticKey !== null}
+        open={pendingDeleteRealisticTarget !== null}
         danger
-        title="Eliminar icono realista manual"
-        description="¿Estás seguro de eliminar este icono realista creado manualmente? Cualquier rol que lo tuviese asignado volverá a su icono realista por defecto."
+        title="Eliminar icono realista"
+        description={
+          pendingDeleteRealisticTarget
+            ? `¿Estás seguro de eliminar el icono realista «${pendingDeleteRealisticTarget.label}»? Quedará archivado como eliminado para que al pulsar «Restaurar realistas» puedas elegir si recuperarlo o mantenerlo eliminado.`
+            : ''
+        }
         confirmLabel="Sí, eliminar icono realista"
-        onConfirm={() => void executeConfirmedDeleteCustomRealistic()}
-        onCancel={() => setPendingDeleteCustomRealisticKey(null)}
+        onConfirm={() => void executeConfirmedDeleteRealisticIcon()}
+        onCancel={() => setPendingDeleteRealisticTarget(null)}
+      />
+
+      <IconRestoreChoiceModal
+        open={restoreStdIconsChoiceOpen}
+        sectionTitle="Iconos por Defecto y Tipos Personalizados"
+        deletedCount={
+          (settings?.removedDefaultDeviceRoles?.length ?? 0) +
+          (settings?.deletedCustomDeviceTypes?.length ?? 0)
+        }
+        onRestoreKeepDeleted={() => void executeRestoreStdIcons(false)}
+        onRestoreIncludingDeleted={() => void executeRestoreStdIcons(true)}
+        onCancel={() => setRestoreStdIconsChoiceOpen(false)}
+      />
+
+      <IconRestoreChoiceModal
+        open={restoreRealIconsChoiceOpen}
+        sectionTitle="Iconos Realistas de Dispositivos"
+        deletedCount={
+          (settings?.removedDefaultRealisticIconKeys?.length ?? 0) +
+          (settings?.deletedCustomRealisticIcons?.length ?? 0)
+        }
+        onRestoreKeepDeleted={() => void executeRestoreRealIcons(false)}
+        onRestoreIncludingDeleted={() => void executeRestoreRealIcons(true)}
+        onCancel={() => setRestoreRealIconsChoiceOpen(false)}
       />
 
       <SyncDiscrepanciesInspectorModal

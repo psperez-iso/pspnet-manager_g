@@ -104,9 +104,13 @@ export interface SortedRealisticCatalogItem {
 export function buildSortedRealisticCatalogEntries(
   customLabels?: Record<string, string>,
   customImages?: Record<string, string>,
-  customRealisticIcons?: CustomRealisticIconDefinition[]
+  customRealisticIcons?: CustomRealisticIconDefinition[],
+  removedDefaultRealisticIconKeys?: string[]
 ): SortedRealisticCatalogItem[] {
-  const list: SortedRealisticCatalogItem[] = REALISTIC_ICON_KEYS.map((rKey) => ({
+  const removedSet = new Set(removedDefaultRealisticIconKeys ?? []);
+  const list: SortedRealisticCatalogItem[] = REALISTIC_ICON_KEYS.filter(
+    (rKey) => !removedSet.has(rKey)
+  ).map((rKey) => ({
     key: rKey,
     label: getRealisticCatalogDisplayLabel(rKey, customLabels, customRealisticIcons),
     previewSpec: customImages?.[rKey] ?? rKey,
@@ -175,7 +179,7 @@ export const RealisticDeviceIllustration: React.FC<{
   spec: string;
   className?: string;
 }> = ({ spec, className = 'h-14 w-16' }) => {
-  if (spec.startsWith('tlogo_') || spec.startsWith('custom_tlogo_') || spec.startsWith('plaque::') || spec.startsWith('logo3d::')) {
+  if (spec.startsWith('tlogo_') || spec.startsWith('custom_tlogo_') || spec.startsWith('plaque::') || spec.startsWith('logo3d::') || spec.startsWith('official::')) {
     return <TechnologistLogoIllustration spec={spec} className={className} />;
   }
   if (spec.startsWith('data:image/')) {

@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
+  BadgeCheck,
   ImagePlus,
   Layers,
   Pencil,
   Plus,
   RotateCcw,
+  Sliders,
   Sparkles,
   Trash2,
   Wind,
@@ -13,15 +15,19 @@ import {
 import {
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
   DEFAULT_CHIROPTERA_TECHNOLOGISTS,
+  TECH_LOGO_ICON_LABELS,
   WIND_TECHNOLOGISTS,
+  type TechLogoIconKey,
 } from '../../domain/models/catalogs';
 import type {
   AppSettings,
   CustomRealisticIconDefinition,
+  TechLogoIndividualVariant,
   TechLogoRenderVariant,
 } from '../../domain/models/entities';
 import { renameTechnologistGloballyInDb } from '../../storage/repositories/windFarmSyncHelper';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { IconRestoreChoiceModal } from '../../components/ui/IconRestoreChoiceModal';
 import {
   readAndResizeIconImageFile,
   renderIconBySpec,
@@ -43,8 +49,9 @@ export interface AdminTechPanelsSharedProps {
     customChiropteraTechnologists?: string[];
     removedDefaultChiropteraTechnologists?: string[];
     techLogoDisplayStyle?: TechLogoRenderVariant;
-    techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+    techLogoPerKeyStyle?: Record<string, TechLogoIndividualVariant>;
     removedDefaultTechLogoKeys?: string[];
+    deletedCustomTechLogoIcons?: CustomRealisticIconDefinition[];
     techLogoCustomLabels?: Record<string, string>;
     techLogoCustomImages?: Record<string, string>;
     customTechLogoIcons?: CustomRealisticIconDefinition[];
@@ -63,7 +70,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
   const [editingTechLogo, setEditingTechLogo] = useState<{
     key: string;
     labelInput: string;
-    chosenMode: '3d_logo' | '3d_plaque' | 'custom_image';
+    chosenMode: TechLogoIndividualVariant;
     imageOverride?: string;
     isCustomEntry?: boolean;
     isNew?: boolean;
@@ -74,6 +81,8 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
     label: string;
     isCustom: boolean;
   } | null>(null);
+
+  const [restoreChoiceOpen, setRestoreChoiceOpen] = useState(false);
 
   const globalVariant: TechLogoRenderVariant =
     settings?.techLogoDisplayStyle ?? '3d_logo';
@@ -98,28 +107,75 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
     ]
   );
 
-  const removedCount = (settings?.removedDefaultTechLogoKeys ?? []).length;
+  const totalDeletedLogosCount =
+    (settings?.removedDefaultTechLogoKeys ?? []).length +
+    (settings?.deletedCustomTechLogoIcons ?? []).length;
 
-  const handleSwitchAllPredefinedStyle = async (
-    nextVariant: TechLogoRenderVariant
-  ) => {
+  const hasSavedCustomChanges =
+    Object.keys(settings?.techLogoPerKeyStyle ?? {}).length > 0 ||
+    Object.keys(settings?.techLogoCustomImages ?? {}).length > 0 ||
+    (settings?.customTechLogoIcons ?? []).length > 0;
+
+  const handleSwitchGlobalMode = async (nextMode: TechLogoRenderVariant) => {
+    // Cambiar entre los 4 modos NUNCA borra `techLogoPerKeyStyle` ni `techLogoCustomImages`,
+    // garantizando que el modo «Personalizado» conserva siempre todos los cambios manuales!
     await updateVisualPreferences({
-      techLogoDisplayStyle: nextVariant,
-      techLogoPerKeyStyle: {},
+      techLogoDisplayStyle: nextMode,
     });
-    onFeedback(
-      nextVariant === '3d_logo'
-        ? 'Todos los iconos de tecnólogos cambiados al formato «Logo 3D oficial (sin recuadro)».'
-        : 'Todos los iconos de tecnólogos cambiados al formato «Placa 3D rectangular».'
-    );
+    const modeNames: Record<TechLogoRenderVariant, string> = {
+      '3d_logo': 'Logo 3D (sin recuadro)',
+      '3d_plaque': 'Placa 3D',
+      official_flat: 'Logo Oficial de cada compañía',
+      custom: 'Personalizado (con tus ajustes individuales guardados)',
+    };
+    onFeedback(`Modo activo de logos de tecnólogos: «${modeNames[nextMode]}».`);
+  };
+
+  const handleExecuteRestore = async (includeDeleted: boolean) => {
+    setRestoreChoiceOpen(false);
+    if (includeDeleted) {
+      const recoveredCustom = [
+        ...(settings?.customTechLogoIcons ?? []),
+        ...(settings?.deletedCustomTechLogoIcons ?? []),
+      ];
+      // Evitar claves repetidas si ya existía
+      const seen = new Set<string>();
+      const uniqueCustom = recoveredCustom.filter((c) => {
+        if (seen.has(c.key)) return false;
+        seen.add(c.key);
+        return true;
+      });
+      await updateVisualPreferences({
+        techLogoDisplayStyle: '3d_logo',
+        techLogoPerKeyStyle: {},
+        techLogoCustomLabels: {},
+        techLogoCustomImages: {},
+        removedDefaultTechLogoKeys: [],
+        customTechLogoIcons: uniqueCustom,
+        deletedCustomTechLogoIcons: [],
+      });
+      onFeedback(
+        'Logos de tecnólogos restaurados incluyendo todos los iconos eliminados.'
+      );
+    } else {
+      await updateVisualPreferences({
+        techLogoDisplayStyle: '3d_logo',
+        techLogoPerKeyStyle: {},
+        techLogoCustomLabels: {},
+        techLogoCustomImages: {},
+      });
+      onFeedback(
+        'Configuración de logos restaurada manteniendo ocultos los iconos eliminados.'
+      );
+    }
   };
 
   return (
     <section
       id="admin-sec-tech-logos"
-      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
+      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
     >
-      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+      <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
         <div className="flex items-center gap-2.5">
           <Award className="h-5 w-5 shrink-0 text-amber-500" />
           <div>
@@ -127,40 +183,71 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
               Iconos de Logos de Tecnólogos (Iconos Libres en Esquemas)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {sortedLogoEntries.length} iconos activos (incluido Omterra). Elige individualmente o para todos entre el <strong>Logo 3D sin recuadro</strong>, la <strong>Placa 3D</strong> o una imagen subida, o elimina los que no necesites.
+              {sortedLogoEntries.length} iconos activos. Alterna entre los 4 modos (<strong>Logo 3D</strong>, <strong>Placa 3D</strong>, <strong>Logo Oficial</strong> y <strong>Personalizado</strong>): tus ajustes individuales quedan siempre guardados en <em>Personalizado</em>.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+          {/* Selector de los 4 modos de visualización */}
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
             <button
               type="button"
               disabled={readOnly}
-              onClick={() => void handleSwitchAllPredefinedStyle('3d_logo')}
+              onClick={() => void handleSwitchGlobalMode('3d_logo')}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
-                globalVariant === '3d_logo' &&
-                Object.keys(settings?.techLogoPerKeyStyle ?? {}).length === 0
+                globalVariant === '3d_logo'
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
                   : 'text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Todos: Logo 3D</span>
+              <span>Logo 3D</span>
             </button>
+
             <button
               type="button"
               disabled={readOnly}
-              onClick={() => void handleSwitchAllPredefinedStyle('3d_plaque')}
+              onClick={() => void handleSwitchGlobalMode('3d_plaque')}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
-                globalVariant === '3d_plaque' &&
-                Object.keys(settings?.techLogoPerKeyStyle ?? {}).length === 0
+                globalVariant === '3d_plaque'
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
                   : 'text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
-              <span>Todos: Placa 3D</span>
+              <span>Placa 3D</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => void handleSwitchGlobalMode('official_flat')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                globalVariant === 'official_flat'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <BadgeCheck className="h-3.5 w-3.5" />
+              <span>Logo Oficial</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => void handleSwitchGlobalMode('custom')}
+              title="Activa la combinación personalizada con todos los cambios individuales o imágenes que hayas configurado"
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                globalVariant === 'custom'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                  : 'text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              <span>
+                Personalizado{hasSavedCustomChanges ? ' •' : ''}
+              </span>
             </button>
           </div>
 
@@ -186,25 +273,13 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
           <button
             type="button"
             disabled={readOnly}
-            onClick={() => {
-              void updateVisualPreferences({
-                techLogoDisplayStyle: '3d_logo',
-                techLogoPerKeyStyle: {},
-                removedDefaultTechLogoKeys: [],
-                techLogoCustomLabels: {},
-                techLogoCustomImages: {},
-              });
-              onFeedback(
-                removedCount > 0
-                  ? `Catálogo de logos restaurado en formato Logo 3D (${removedCount} eliminado(s) recuperados).`
-                  : 'Catálogo de logos de tecnólogos restaurado al formato Logo 3D.'
-              );
-            }}
+            onClick={() => setRestoreChoiceOpen(true)}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>
-              Restaurar{removedCount > 0 ? ` (+${removedCount})` : ''}
+              Restaurar
+              {totalDeletedLogosCount > 0 ? ` (${totalDeletedLogosCount} elim.)` : ''}
             </span>
           </button>
         </div>
@@ -227,7 +302,10 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                 setEditingTechLogo({
                   key: item.key,
                   labelInput: item.label,
-                  chosenMode: item.effectiveVariant,
+                  chosenMode:
+                    globalVariant === 'custom'
+                      ? item.savedCustomVariant
+                      : item.effectiveVariant,
                   imageOverride: item.isCustom
                     ? item.previewSpec
                     : settings?.techLogoCustomImages?.[item.key],
@@ -254,7 +332,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
 
             <div className="flex shrink-0 items-center gap-1">
               <label
-                title="Subir imagen propia desde el PC"
+                title="Subir imagen propia desde el PC (se guardará en modo Personalizado)"
                 className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
                 <ImagePlus className="h-3.5 w-3.5 text-amber-500" />
@@ -273,6 +351,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       );
                       if (item.isCustom) {
                         await updateVisualPreferences({
+                          techLogoDisplayStyle: 'custom',
                           customTechLogoIcons: (
                             settings?.customTechLogoIcons ?? []
                           ).map((c) =>
@@ -283,14 +362,19 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                         });
                       } else {
                         await updateVisualPreferences({
+                          techLogoDisplayStyle: 'custom',
                           techLogoCustomImages: {
                             ...(settings?.techLogoCustomImages ?? {}),
                             [item.key]: dataUrl,
                           },
+                          techLogoPerKeyStyle: {
+                            ...(settings?.techLogoPerKeyStyle ?? {}),
+                            [item.key]: 'custom_image',
+                          },
                         });
                       }
                       onFeedback(
-                        `Imagen personalizada aplicada a «${item.label}».`
+                        `Imagen personalizada aplicada a «${item.label}» (guardado en modo Personalizado).`
                       );
                     } catch (err) {
                       onError(
@@ -325,35 +409,74 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
         ))}
       </div>
 
+      {/* Modal individual para editar cualquiera de los 4 estilos o restaurar ese icono individualmente */}
       {editingTechLogo !== null && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {editingTechLogo.isNew
                   ? 'Añadir Nuevo Logo de Tecnólogo'
                   : 'Personalizar Icono de Logo de Tecnólogo'}
               </h3>
-              <button
-                type="button"
-                onClick={() => setEditingTechLogo(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                ✕
-              </button>
+
+              <div className="flex items-center gap-1.5">
+                {!editingTechLogo.isNew && !editingTechLogo.isCustomEntry && (
+                  <button
+                    type="button"
+                    title="Restaurar nombre y estilo original de este icono"
+                    onClick={async () => {
+                      const k = editingTechLogo.key;
+                      const origLabel =
+                        TECH_LOGO_ICON_LABELS[k as TechLogoIconKey] ?? k;
+                      const nextLabels = {
+                        ...(settings?.techLogoCustomLabels ?? {}),
+                      };
+                      delete nextLabels[k];
+                      const nextImgs = {
+                        ...(settings?.techLogoCustomImages ?? {}),
+                      };
+                      delete nextImgs[k];
+                      const nextPerKey = {
+                        ...(settings?.techLogoPerKeyStyle ?? {}),
+                      };
+                      delete nextPerKey[k];
+                      await updateVisualPreferences({
+                        techLogoCustomLabels: nextLabels,
+                        techLogoCustomImages: nextImgs,
+                        techLogoPerKeyStyle: nextPerKey,
+                      });
+                      setEditingTechLogo(null);
+                      onFeedback(`Icono «${origLabel}» restaurado a sus valores originales.`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Restaurar este icono</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setEditingTechLogo(null)}
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
               {!editingTechLogo.isNew && !editingTechLogo.isCustomEntry && (
                 <div>
                   <span className="block font-bold text-slate-700 dark:text-slate-300">
-                    Elige el formato visual para este tecnólogo:
+                    Elige el formato visual para este tecnólogo (se guardará en «Personalizado»):
                   </span>
-                  <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     <button
                       type="button"
                       onClick={() =>
@@ -369,10 +492,10 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                     >
                       <TechnologistLogoIllustration
                         spec={`logo3d::${editingTechLogo.key}`}
-                        className="h-12 w-20"
+                        className="h-11 w-20"
                       />
                       <span className="font-bold text-slate-900 dark:text-white">
-                        1. Logo 3D (sin caja)
+                        1. Logo 3D
                       </span>
                     </button>
 
@@ -391,10 +514,32 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                     >
                       <TechnologistLogoIllustration
                         spec={`plaque::${editingTechLogo.key}`}
-                        className="h-12 w-20"
+                        className="h-11 w-20"
                       />
                       <span className="font-bold text-slate-900 dark:text-white">
                         2. Placa 3D
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingTechLogo((prev) =>
+                          prev ? { ...prev, chosenMode: 'official_flat' } : null
+                        )
+                      }
+                      className={`flex flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
+                        editingTechLogo.chosenMode === 'official_flat'
+                          ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                      }`}
+                    >
+                      <TechnologistLogoIllustration
+                        spec={`official::${editingTechLogo.key}`}
+                        className="h-11 w-20"
+                      />
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        3. Logo Oficial
                       </span>
                     </button>
 
@@ -408,15 +553,15 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       {editingTechLogo.imageOverride ? (
                         <TechnologistLogoIllustration
                           spec={editingTechLogo.imageOverride}
-                          className="h-12 w-20"
+                          className="h-11 w-20"
                         />
                       ) : (
-                        <div className="flex h-12 w-20 items-center justify-center rounded-lg border border-dashed border-slate-400 text-amber-500">
+                        <div className="flex h-11 w-20 items-center justify-center rounded-lg border border-dashed border-slate-400 text-amber-500">
                           <ImagePlus className="h-5 w-5" />
                         </div>
                       )}
                       <span className="font-bold text-slate-900 dark:text-white">
-                        3. Subir imagen…
+                        4. Subir imagen…
                       </span>
                       <input
                         type="file"
@@ -545,6 +690,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       return;
                     }
                     await updateVisualPreferences({
+                      techLogoDisplayStyle: 'custom',
                       customTechLogoIcons: [
                         ...(settings?.customTechLogoIcons ?? []),
                         {
@@ -556,6 +702,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                     });
                   } else if (item.isCustomEntry) {
                     await updateVisualPreferences({
+                      techLogoDisplayStyle: 'custom',
                       customTechLogoIcons: (
                         settings?.customTechLogoIcons ?? []
                       ).map((c) =>
@@ -586,16 +733,16 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       item.imageOverride
                     ) {
                       nextImgs[item.key] = item.imageOverride;
+                      nextPerKey[item.key] = 'custom_image';
                     } else {
-                      delete nextImgs[item.key];
-                      const chosenV: TechLogoRenderVariant =
-                        item.chosenMode === '3d_plaque'
-                          ? '3d_plaque'
-                          : '3d_logo';
-                      nextPerKey[item.key] = chosenV;
+                      nextPerKey[item.key] =
+                        item.chosenMode === 'custom_image'
+                          ? '3d_logo'
+                          : item.chosenMode;
                     }
 
                     await updateVisualPreferences({
+                      techLogoDisplayStyle: 'custom',
                       techLogoCustomLabels: nextLabels,
                       techLogoCustomImages: nextImgs,
                       techLogoPerKeyStyle: nextPerKey,
@@ -603,11 +750,13 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                   }
 
                   setEditingTechLogo(null);
-                  onFeedback(`Logo de tecnólogo «${cleanLabel}» actualizado.`);
+                  onFeedback(
+                    `Logo «${cleanLabel}» actualizado y guardado en modo Personalizado.`
+                  );
                 }}
                 className="rounded-xl bg-amber-500 px-4 py-2 font-bold text-slate-950 hover:bg-amber-400"
               >
-                Guardar cambios
+                Guardar en Personalizado
               </button>
             </div>
           </div>
@@ -620,7 +769,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
         title="Eliminar icono de tecnólogo"
         description={
           pendingDeleteLogo
-            ? `¿Estás seguro de eliminar el icono de tecnólogo «${pendingDeleteLogo.label}»? Dejará de mostrarse en este catálogo y en el selector de iconos libres de esquemas.`
+            ? `¿Estás seguro de eliminar el icono de tecnólogo «${pendingDeleteLogo.label}»? Quedará archivado como eliminado para que al restaurar puedas decidir si recuperarlo o no.`
             : ''
         }
         confirmLabel="Sí, eliminar icono"
@@ -629,10 +778,19 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
           const target = pendingDeleteLogo;
           setPendingDeleteLogo(null);
           if (target.isCustom) {
+            const foundCustom = (settings?.customTechLogoIcons ?? []).find(
+              (c) => c.key === target.key
+            );
             await updateVisualPreferences({
               customTechLogoIcons: (
                 settings?.customTechLogoIcons ?? []
               ).filter((c) => c.key !== target.key),
+              deletedCustomTechLogoIcons: foundCustom
+                ? [
+                    ...(settings?.deletedCustomTechLogoIcons ?? []),
+                    foundCustom,
+                  ]
+                : settings?.deletedCustomTechLogoIcons ?? [],
             });
           } else {
             const curRemoved = settings?.removedDefaultTechLogoKeys ?? [];
@@ -645,6 +803,16 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
           onFeedback(`Icono de tecnólogo «${target.label}» eliminado.`);
         }}
         onCancel={() => setPendingDeleteLogo(null)}
+      />
+
+      {/* Pregunta obligatoria al pulsar Restaurar: incluir o no los iconos eliminados */}
+      <IconRestoreChoiceModal
+        open={restoreChoiceOpen}
+        sectionTitle="Iconos de Logos de Tecnólogos"
+        deletedCount={totalDeletedLogosCount}
+        onRestoreKeepDeleted={() => void handleExecuteRestore(false)}
+        onRestoreIncludingDeleted={() => void handleExecuteRestore(true)}
+        onCancel={() => setRestoreChoiceOpen(false)}
       />
     </section>
   );
@@ -935,7 +1103,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
   return (
     <section
       id="admin-sec-technologists"
-      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
+      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -945,7 +1113,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
               Gestión de Tecnólogos (Aerogeneradores, Avifauna y Quirópteros)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Añade tecnólogos o pulsa el lápiz (✎) sobre cualquiera existente para cambiar su nombre corporativo y aplicarlo automáticamente en todos los parques y aerogeneradores donde se use.
+              Añade tecnólogos, edita su nombre corporativo con el lápiz (✎) para propagarlo a todos los parques/aeros o restaura cada categoría individualmente con su botón circular.
             </p>
           </div>
         </div>
@@ -960,21 +1128,38 @@ export const AdminTechnologistsCatalogSection: React.FC<
               removedDefaultChiropteraTechnologists: [],
             });
             onFeedback(
-              'Tecnólogos base restaurados conservando los que hayas añadido.'
+              'Tecnólogos base de las 3 categorías restaurados.'
             );
           }}
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>Restaurar tecnólogos base</span>
+          <span>Restaurar todos</span>
         </button>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* 1. Tecnólogos de Aerogeneradores (con botón circular de restauración individual) */}
         <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] p-3.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-            <Wind className="h-4 w-4 text-emerald-500" />
-            <span>Tecnólogos de Aerogeneradores ({windTechList.length})</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+              <Wind className="h-4 w-4 text-emerald-500" />
+              <span>Tecnólogos de Aerogeneradores ({windTechList.length})</span>
+            </div>
+            <button
+              type="button"
+              disabled={readOnly}
+              title="Restaurar individualmente los tecnólogos base de Aerogeneradores"
+              onClick={async () => {
+                await updateVisualPreferences({
+                  removedDefaultWindTechnologists: [],
+                });
+                onFeedback('Tecnólogos base de Aerogeneradores restaurados.');
+              }}
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           <form onSubmit={handleAddWindTech} className="flex gap-1.5">
@@ -1034,12 +1219,29 @@ export const AdminTechnologistsCatalogSection: React.FC<
           </div>
         </div>
 
+        {/* 2. Tecnólogos de Avifauna (con botón circular de restauración individual) */}
         <div className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-            <span className="text-sky-500">
-              {renderIconBySpec('bird_avifauna', 'h-4 w-4')}
-            </span>
-            <span>Tecnólogos de Avifauna ({aviTechList.length})</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+              <span className="text-sky-500">
+                {renderIconBySpec('bird_avifauna', 'h-4 w-4')}
+              </span>
+              <span>Tecnólogos de Avifauna ({aviTechList.length})</span>
+            </div>
+            <button
+              type="button"
+              disabled={readOnly}
+              title="Restaurar individualmente los tecnólogos base de Avifauna"
+              onClick={async () => {
+                await updateVisualPreferences({
+                  removedDefaultFaunaTechnologists: [],
+                });
+                onFeedback('Tecnólogos base de Avifauna restaurados.');
+              }}
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-sky-500 hover:text-sky-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           <form onSubmit={handleAddAviTech} className="flex gap-1.5">
@@ -1099,12 +1301,29 @@ export const AdminTechnologistsCatalogSection: React.FC<
           </div>
         </div>
 
+        {/* 3. Tecnólogos de Quirópteros (con botón circular de restauración individual) */}
         <div className="space-y-3 rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-            <span className="text-purple-500">
-              {renderIconBySpec('bat_chiroptera', 'h-4 w-4')}
-            </span>
-            <span>Tecnólogos de Quirópteros ({chiroTechList.length})</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+              <span className="text-purple-500">
+                {renderIconBySpec('bat_chiroptera', 'h-4 w-4')}
+              </span>
+              <span>Tecnólogos de Quirópteros ({chiroTechList.length})</span>
+            </div>
+            <button
+              type="button"
+              disabled={readOnly}
+              title="Restaurar individualmente los tecnólogos base de Quirópteros"
+              onClick={async () => {
+                await updateVisualPreferences({
+                  removedDefaultChiropteraTechnologists: [],
+                });
+                onFeedback('Tecnólogos base de Quirópteros restaurados.');
+              }}
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-purple-500 hover:text-purple-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           <form onSubmit={handleAddChiroTech} className="flex gap-1.5">

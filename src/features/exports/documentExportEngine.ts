@@ -30,6 +30,7 @@ import {
   formatDateTimeEs,
   getSpainFileTimestamp,
 } from '../../utils/sanitize';
+import { buildConsolidatedMasterExcelWorkbook } from './consolidatedMasterWorkbookBuilder';
 import {
   buildLocalZipArchiveBytes,
   triggerBinaryDownload,
@@ -2015,6 +2016,35 @@ export async function buildMasterDocumentationPackageZip(params: {
       data: dossier.bytes,
     });
   }
+
+  // 00_Libro_Maestro_Consolidado_PSPnet.xlsx (en la raíz del ZIP con Portada, Dashboard con gráficos y TODAS las pestañas del resto de Excels!)
+  const allUnifiedSheets: TabularSheetPayload[] = [
+    ...buildInstallationsBaseSheets(bundle),
+    ...buildInventoryAndIpBaseSheets(bundle),
+    ...buildTurbinesBaseSheets(bundle),
+    ...buildTopologyAndDiagramsBaseSheets(bundle),
+    buildPatchingScheduleSheet(bundle),
+    buildNatFirewallTelecontrolSheet(bundle),
+    buildEnvironmentalFaunaSheet(bundle),
+    healthSheet,
+  ];
+
+  const masterConsolidatedWb = buildConsolidatedMasterExcelWorkbook({
+    scopeLabel: bundle.scopeLabel,
+    installations: bundle.installations,
+    devices: bundle.devices,
+    ipAddresses: bundle.ipAddresses,
+    networks: bundle.networks,
+    connections: bundle.connections,
+    windTurbines: bundle.windTurbines,
+    roleLabelResolver: getRoleLabel,
+    allDataSheets: allUnifiedSheets,
+  });
+
+  entries.unshift({
+    path: `00_Libro_Maestro_Consolidado_PSPnet_${bundle.fileScopeSlug}_${stamp}.xlsx`,
+    data: await workbookToUint8Array(masterConsolidatedWb),
+  });
 
   return {
     fileName: `Paquete_Documental_PSPnet_${bundle.fileScopeSlug}_${modeTag}_${stamp}.zip`,

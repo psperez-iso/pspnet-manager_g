@@ -486,6 +486,11 @@ const TopologyCanvasInner: React.FC<{
       nextLocked
     );
     setDiagram(upd);
+    if (nextLocked && editMode) {
+      setEditMode(false);
+      setBoxSelectMode(false);
+      setShowBusAdder(false);
+    }
     setDismissedLockedBannerModes((prev) => ({
       ...prev,
       [activeViewMode]: false,
@@ -1216,7 +1221,8 @@ const TopologyCanvasInner: React.FC<{
         fn.iconSpec.startsWith('tlogo_') ||
         fn.iconSpec.startsWith('custom_tlogo_') ||
         fn.iconSpec.startsWith('plaque::') ||
-        fn.iconSpec.startsWith('logo3d::')
+        fn.iconSpec.startsWith('logo3d::') ||
+        fn.iconSpec.startsWith('official::')
           ? resolveTechLogoPreviewSpec(
               fn.iconSpec,
               appSettings?.techLogoCustomImages,

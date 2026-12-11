@@ -218,8 +218,8 @@ describe('Fase 6 Completa (v0.6.1) — Control Multi-dispositivo, Exportación D
       excelStyleMode: 'executive',
       database: testDb,
     });
-    // 4 base xlsx + 6 (3x2) sec2 + 2 auditoría salud + 2 dossiers As-Built (SET + PE) = 14 ficheros
-    expect(masterZip.filesCount).toBe(14);
+    // 1 Libro Maestro Consolidado (Cover + Dashboard + pestañas) + 4 base xlsx + 6 (3x2) sec2 + 2 auditoría salud + 2 dossiers As-Built (SET + PE) = 15 ficheros
+    expect(masterZip.filesCount).toBe(15);
     expect(masterZip.bytes[0]).toBe(0x50);
     expect(masterZip.bytes[1]).toBe(0x4b);
 

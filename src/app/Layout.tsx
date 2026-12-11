@@ -1,18 +1,32 @@
-import React from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard,
-  Wind,
-  Server,
-  Network,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
+import {
   Archive,
+  Award,
+  ChevronDown,
+  ChevronRight,
+  Database,
   FileSpreadsheet,
-  Settings,
-  Sun,
+  FolderSync,
+  HardDrive,
+  History,
+  LayoutDashboard,
   Moon,
+  Network,
+  Palette,
+  Server,
+  Settings,
+  Shapes,
   ShieldAlert,
   ShieldCheck,
-  Database,
+  Sun,
+  Undo2,
+  Wind,
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../storage/version';
@@ -23,7 +37,7 @@ import { ScrollToTopButton } from '../components/ui/ScrollToTopButton';
 import { WindSyncDiscrepancyModal } from '../components/ui/WindSyncDiscrepancyModal';
 import { WelcomeOnboardingModal } from '../components/ui/WelcomeOnboardingModal';
 
-const NAV_ITEMS = [
+const PRIMARY_NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
   { to: '/instalaciones', label: 'Instalaciones', icon: Wind },
   { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
@@ -32,17 +46,57 @@ const NAV_ITEMS = [
   { to: '/validacion', label: 'Validación y Versiones', icon: ShieldCheck },
   { to: '/exportaciones', label: 'Exportación Documental', icon: Archive },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
-  { to: '/administracion', label: 'Administración', icon: Settings },
 ];
+
+export const ADMIN_SUBSECTIONS = [
+  { id: 'admin-sec-sync', label: 'Sincronización JSON', icon: FolderSync },
+  { id: 'admin-sec-undo', label: 'Cola Deshacer', icon: Undo2 },
+  { id: 'admin-sec-storage', label: 'Espacio y PDF', icon: HardDrive },
+  { id: 'admin-sec-cidr', label: 'Reglas CIDR', icon: Network },
+  { id: 'admin-sec-colors', label: 'Colores y Armarios', icon: Palette },
+  { id: 'admin-sec-icons-std', label: 'Iconos por Defecto', icon: Shapes },
+  { id: 'admin-sec-icons-real', label: 'Iconos Realistas', icon: Server },
+  { id: 'admin-sec-tech-logos', label: 'Logos Tecnólogos', icon: Award },
+  { id: 'admin-sec-technologists', label: 'Tecnólogos', icon: Wind },
+  { id: 'admin-sec-history', label: 'Historial', icon: History },
+] as const;
 
 export const Layout: React.FC = () => {
   const { settings, setTheme, readOnly, readOnlyReason, initError } =
     useAppContext();
   const isDark = (settings?.theme ?? 'dark') === 'dark';
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const isOnAdmin = location.pathname === '/administracion';
+  const [adminSubmenuOpen, setAdminSubmenuOpen] = useState<boolean>(false);
+  const activeSectionParam = new URLSearchParams(location.search).get('sec');
+
+  useEffect(() => {
+    if (!isOnAdmin || !activeSectionParam) return;
+    const t = window.setTimeout(() => {
+      const el = document.getElementById(activeSectionParam);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 70);
+    return () => window.clearTimeout(t);
+  }, [activeSectionParam, isOnAdmin]);
+
+  const handleJumpToAdminSubsection = (sectionId: string) => {
+    if (isOnAdmin) {
+      navigate(`/administracion?sec=${sectionId}`, { replace: true });
+      const el = document.getElementById(sectionId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } else {
+      navigate(`/administracion?sec=${sectionId}`);
+    }
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row dark:bg-[#0b1219] dark:text-slate-100">
-      {/* Barra lateral fija arriba (sin necesidad de bajar el scroll para ver Tema o IndexedDB) */}
       <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white md:sticky md:top-0 md:h-screen md:w-64 md:overflow-y-auto md:border-r md:border-b-0 dark:border-slate-800/90 dark:bg-[#101820]">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800/80">
           <div className="flex items-center gap-3">
@@ -60,7 +114,6 @@ export const Layout: React.FC = () => {
           </div>
         </div>
 
-        {/* Estado IndexedDB y botón de Tema subidos a la parte superior visible sin hacer scroll */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5 text-[11px] dark:border-slate-800/80 dark:bg-slate-900/50">
           <div className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
             <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
@@ -91,7 +144,7 @@ export const Layout: React.FC = () => {
           aria-label="Navegación principal"
           className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-x-visible"
         >
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          {PRIMARY_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -108,10 +161,73 @@ export const Layout: React.FC = () => {
               <span>{label}</span>
             </NavLink>
           ))}
+
+          {/* Botón de Administración con flechita desplegable a su derecha y subsecciones tabuladas con iconos sin numeración */}
+          <div className="flex flex-col">
+            <div
+              className={`flex items-center justify-between rounded-xl transition-colors ${
+                isOnAdmin
+                  ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/30 dark:text-emerald-400'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
+              }`}
+            >
+              <NavLink
+                to="/administracion"
+                className="flex flex-1 items-center gap-3 py-2.5 pr-1 pl-3.5 text-sm font-medium whitespace-nowrap"
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Administración</span>
+              </NavLink>
+
+              <button
+                type="button"
+                aria-label={
+                  adminSubmenuOpen
+                    ? 'Contraer apartados de Administración'
+                    : 'Expandir apartados de Administración'
+                }
+                aria-expanded={adminSubmenuOpen}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setAdminSubmenuOpen((prev) => !prev);
+                }}
+                className="mr-1.5 rounded-lg p-1.5 transition hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+              >
+                {adminSubmenuOpen ? (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+            </div>
+
+            {adminSubmenuOpen && (
+              <div className="mt-1 ml-5 hidden flex-col gap-0.5 border-l border-slate-200 pl-2.5 md:flex dark:border-slate-800">
+                {ADMIN_SUBSECTIONS.map(({ id, label, icon: SubIcon }) => {
+                  const isCurrentSub = isOnAdmin && activeSectionParam === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleJumpToAdminSubsection(id)}
+                      className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                        isCurrentSub
+                          ? 'bg-emerald-500/15 font-bold text-emerald-700 dark:text-emerald-300'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <SubIcon className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
       </aside>
 
-      {/* Área principal */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-8 dark:border-slate-800/80 dark:bg-[#101820]/90">
           <GlobalSyncHeaderBar />
