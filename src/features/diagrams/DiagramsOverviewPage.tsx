@@ -56,6 +56,7 @@ import {
 import { isNonNetworkElementRole } from '../../domain/models/catalogs';
 import type {
   BusSegmentVisual,
+  CabinetVisualStyleOverride,
   Connection,
   Device,
   Diagram,
@@ -64,6 +65,7 @@ import type {
   EdgeLayoutEntry,
   FreeRealisticLinkVisual,
   FreeRealisticNodeVisual,
+  Group,
   NodeLayoutEntry,
   ThemeMode,
 } from '../../domain/models/entities';
@@ -101,6 +103,7 @@ import {
 } from '../../storage/repositories/diagramRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
+import { resolveTechLogoPreviewSpec } from '../../components/ui/TechnologistLogoIcons';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import {
   getDeviceEffectiveTextColor,
@@ -127,6 +130,7 @@ import {
   type ParkClusterRealisticItem,
 } from './DiagramRealisticIconsModal';
 import { FreeLinkStyleModal } from './FreeLinkStyleModal';
+import { CabinetStyleModal } from './CabinetStyleModal';
 import {
   PortLabeledEdge,
   type DraggableEdgeLabelSlot,
@@ -162,6 +166,7 @@ interface DiagramVisualSnapshot {
   freeRealisticNodes?: FreeRealisticNodeVisual[];
   freeRealisticLinks?: FreeRealisticLinkVisual[];
   clusterRealisticIcons?: Record<string, string>;
+  cabinetStyles?: Record<string, CabinetVisualStyleOverride>;
 }
 
 function extractChildDeviceIdFromHandle(
@@ -184,6 +189,7 @@ function extractSnapshot(d: Diagram): DiagramVisualSnapshot {
     freeRealisticNodes: d.freeRealisticNodes ?? [],
     freeRealisticLinks: d.freeRealisticLinks ?? [],
     clusterRealisticIcons: d.clusterRealisticIcons ?? {},
+    cabinetStyles: d.cabinetStyles ?? {},
   };
 }
 
@@ -265,6 +271,8 @@ const TopologyCanvasInner: React.FC<{
   const [realisticManagerOpen, setRealisticManagerOpen] = useState(false);
   const [editingFreeLink, setEditingFreeLink] =
     useState<FreeRealisticLinkVisual | null>(null);
+  const [editingCabinetGroup, setEditingCabinetGroup] =
+    useState<Group | null>(null);
 
   const hoverTimerRef = useRef<number | null>(null);
   const [hoveredDevice, setHoveredDevice] = useState<Device | null>(null);
@@ -630,6 +638,15 @@ const TopologyCanvasInner: React.FC<{
       );
     },
     [canMoveTopology, diagram]
+  );
+
+  const handleOpenCabinetStyle = useCallback(
+    (grpId: string) => {
+      if (readOnly || isCurrentModeLocked) return;
+      const found = groups.find((g) => g.id === grpId);
+      if (found) setEditingCabinetGroup(found);
+    },
+    [groups, isCurrentModeLocked, readOnly]
   );
 
   const handleDeleteBus = useCallback(
@@ -1125,10 +1142,16 @@ const TopologyCanvasInner: React.FC<{
         groupType: grp.type,
         collapsed: grp.collapsed,
         editMode: canMoveTopology,
+        canStyleCabinet: !readOnly && !isCurrentModeLocked,
         memberCount: memberCountByGroup.get(grp.id) ?? 0,
+        defaultColorHex: appSettings?.cabinetDefaultColorHex ?? '#a855f7',
+        defaultBorderStyle:
+          appSettings?.cabinetDefaultBorderStyle ?? 'dashed',
+        styleOverride: diagram.cabinetStyles?.[grp.id],
         onToggleCollapse: handleToggleCollapseGroup,
         onHideGroup: handleHideGroup,
         onCompactCabinet: handleCompactSingleCabinet,
+        onEditCabinetStyle: handleOpenCabinetStyle,
         onResizeEnd: handleNodeResizeEnd,
       };
 
@@ -1190,15 +1213,24 @@ const TopologyCanvasInner: React.FC<{
       activeFreeNodeIds.add(fn.id);
       const fPos = fn.positionsByMode?.[activeViewMode] ?? { x: 180, y: 100 };
       const resolvedIcon =
-        fn.iconSpec.startsWith('data:image/')
-          ? fn.iconSpec
-          : appSettings?.techLogoCustomImages?.[fn.iconSpec] ??
-            appSettings?.customTechLogoIcons?.find((c) => c.key === fn.iconSpec)
-              ?.imageDataUrl ??
-            appSettings?.realisticCatalogCustomImages?.[fn.iconSpec] ??
-            appSettings?.customRealisticIcons?.find((c) => c.key === fn.iconSpec)
-              ?.imageDataUrl ??
-            fn.iconSpec;
+        fn.iconSpec.startsWith('tlogo_') ||
+        fn.iconSpec.startsWith('custom_tlogo_') ||
+        fn.iconSpec.startsWith('plaque::') ||
+        fn.iconSpec.startsWith('logo3d::')
+          ? resolveTechLogoPreviewSpec(
+              fn.iconSpec,
+              appSettings?.techLogoCustomImages,
+              appSettings?.customTechLogoIcons,
+              appSettings?.techLogoDisplayStyle ?? '3d_logo',
+              appSettings?.techLogoPerKeyStyle
+            )
+          : fn.iconSpec.startsWith('data:image/')
+            ? fn.iconSpec
+            : appSettings?.realisticCatalogCustomImages?.[fn.iconSpec] ??
+              appSettings?.customRealisticIcons?.find(
+                (c) => c.key === fn.iconSpec
+              )?.imageDataUrl ??
+              fn.iconSpec;
 
       const freeData: FreeRealisticNodeData = {
         freeNodeId: fn.id,
@@ -1893,6 +1925,9 @@ const TopologyCanvasInner: React.FC<{
     handleToggleCollapseGroup,
     handleHideGroup,
     handleCompactSingleCabinet,
+    handleOpenCabinetStyle,
+    isCurrentModeLocked,
+    readOnly,
     handleDeleteBus,
     handleDeleteFreeNode,
     handleNodeResizeEnd,
@@ -3658,6 +3693,24 @@ const TopologyCanvasInner: React.FC<{
         }}
         onFeedback={(msg) => setFeedback(msg)}
         onClose={() => setEditingFreeLink(null)}
+      />
+
+      <CabinetStyleModal
+        open={editingCabinetGroup !== null}
+        diagram={diagram}
+        targetGroup={editingCabinetGroup}
+        allGroupsInDiagram={groups.filter((g) => !g.hidden)}
+        defaultColorHex={appSettings?.cabinetDefaultColorHex ?? '#a855f7'}
+        defaultBorderStyle={appSettings?.cabinetDefaultBorderStyle ?? 'dashed'}
+        readOnly={readOnly}
+        onDiagramUpdated={(upd) => {
+          setDiagram(upd);
+          setUndoState((prev) =>
+            prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+          );
+        }}
+        onFeedback={(msg) => setFeedback(msg)}
+        onClose={() => setEditingCabinetGroup(null)}
       />
 
       <ConfirmDialog

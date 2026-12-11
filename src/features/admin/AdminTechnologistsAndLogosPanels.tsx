@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Award, ImagePlus, Plus, RotateCcw, Trash2, Wind } from 'lucide-react';
+import {
+  Award,
+  ImagePlus,
+  Layers,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Wind,
+} from 'lucide-react';
 import {
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
   DEFAULT_CHIROPTERA_TECHNOLOGISTS,
@@ -8,7 +18,9 @@ import {
 import type {
   AppSettings,
   CustomRealisticIconDefinition,
+  TechLogoRenderVariant,
 } from '../../domain/models/entities';
+import { renameTechnologistGloballyInDb } from '../../storage/repositories/windFarmSyncHelper';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import {
   readAndResizeIconImageFile,
@@ -20,7 +32,7 @@ import {
 } from '../../components/ui/TechnologistLogoIcons';
 import { generateId } from '../../utils/id';
 
-interface AdminTechnologistsAndLogosPanelsProps {
+export interface AdminTechPanelsSharedProps {
   settings: AppSettings | null;
   readOnly: boolean;
   updateVisualPreferences: (patch: {
@@ -30,6 +42,9 @@ interface AdminTechnologistsAndLogosPanelsProps {
     removedDefaultFaunaTechnologists?: string[];
     customChiropteraTechnologists?: string[];
     removedDefaultChiropteraTechnologists?: string[];
+    techLogoDisplayStyle?: TechLogoRenderVariant;
+    techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+    removedDefaultTechLogoKeys?: string[];
     techLogoCustomLabels?: Record<string, string>;
     techLogoCustomImages?: Record<string, string>;
     customTechLogoIcons?: CustomRealisticIconDefinition[];
@@ -38,23 +53,616 @@ interface AdminTechnologistsAndLogosPanelsProps {
   onError: (msg: string) => void;
 }
 
-export const AdminTechnologistsAndLogosPanels: React.FC<
-  AdminTechnologistsAndLogosPanelsProps
+export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
+  settings,
+  readOnly,
+  updateVisualPreferences,
+  onFeedback,
+  onError,
+}) => {
+  const [editingTechLogo, setEditingTechLogo] = useState<{
+    key: string;
+    labelInput: string;
+    chosenMode: '3d_logo' | '3d_plaque' | 'custom_image';
+    imageOverride?: string;
+    isCustomEntry?: boolean;
+    isNew?: boolean;
+  } | null>(null);
+
+  const [pendingDeleteLogo, setPendingDeleteLogo] = useState<{
+    key: string;
+    label: string;
+    isCustom: boolean;
+  } | null>(null);
+
+  const globalVariant: TechLogoRenderVariant =
+    settings?.techLogoDisplayStyle ?? '3d_logo';
+
+  const sortedLogoEntries = useMemo(
+    () =>
+      buildSortedTechLogoEntries(
+        settings?.techLogoCustomLabels,
+        settings?.techLogoCustomImages,
+        settings?.customTechLogoIcons,
+        globalVariant,
+        settings?.techLogoPerKeyStyle,
+        settings?.removedDefaultTechLogoKeys
+      ),
+    [
+      globalVariant,
+      settings?.customTechLogoIcons,
+      settings?.removedDefaultTechLogoKeys,
+      settings?.techLogoCustomImages,
+      settings?.techLogoCustomLabels,
+      settings?.techLogoPerKeyStyle,
+    ]
+  );
+
+  const removedCount = (settings?.removedDefaultTechLogoKeys ?? []).length;
+
+  const handleSwitchAllPredefinedStyle = async (
+    nextVariant: TechLogoRenderVariant
+  ) => {
+    await updateVisualPreferences({
+      techLogoDisplayStyle: nextVariant,
+      techLogoPerKeyStyle: {},
+    });
+    onFeedback(
+      nextVariant === '3d_logo'
+        ? 'Todos los iconos de tecnólogos cambiados al formato «Logo 3D oficial (sin recuadro)».'
+        : 'Todos los iconos de tecnólogos cambiados al formato «Placa 3D rectangular».'
+    );
+  };
+
+  return (
+    <section
+      id="admin-sec-tech-logos"
+      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
+    >
+      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+        <div className="flex items-center gap-2.5">
+          <Award className="h-5 w-5 shrink-0 text-amber-500" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Iconos de Logos de Tecnólogos (Iconos Libres en Esquemas)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {sortedLogoEntries.length} iconos activos (incluido Omterra). Elige individualmente o para todos entre el <strong>Logo 3D sin recuadro</strong>, la <strong>Placa 3D</strong> o una imagen subida, o elimina los que no necesites.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => void handleSwitchAllPredefinedStyle('3d_logo')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                globalVariant === '3d_logo' &&
+                Object.keys(settings?.techLogoPerKeyStyle ?? {}).length === 0
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Todos: Logo 3D</span>
+            </button>
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => void handleSwitchAllPredefinedStyle('3d_plaque')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                globalVariant === '3d_plaque' &&
+                Object.keys(settings?.techLogoPerKeyStyle ?? {}).length === 0
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Todos: Placa 3D</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() =>
+              setEditingTechLogo({
+                key: `custom_tlogo_${generateId().slice(0, 8)}`,
+                labelInput: '',
+                chosenMode: 'custom_image',
+                imageOverride: undefined,
+                isCustomEntry: true,
+                isNew: true,
+              })
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Añadir logo</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => {
+              void updateVisualPreferences({
+                techLogoDisplayStyle: '3d_logo',
+                techLogoPerKeyStyle: {},
+                removedDefaultTechLogoKeys: [],
+                techLogoCustomLabels: {},
+                techLogoCustomImages: {},
+              });
+              onFeedback(
+                removedCount > 0
+                  ? `Catálogo de logos restaurado en formato Logo 3D (${removedCount} eliminado(s) recuperados).`
+                  : 'Catálogo de logos de tecnólogos restaurado al formato Logo 3D.'
+              );
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>
+              Restaurar{removedCount > 0 ? ` (+${removedCount})` : ''}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+        {sortedLogoEntries.map((item) => (
+          <div
+            key={`tlogo-${item.key}`}
+            className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition ${
+              item.isCustom
+                ? 'border-amber-500/45 bg-amber-500/[0.06]'
+                : 'border-slate-200 bg-slate-50/70 hover:border-amber-500/50 dark:border-slate-800 dark:bg-slate-900/50'
+            }`}
+          >
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() =>
+                setEditingTechLogo({
+                  key: item.key,
+                  labelInput: item.label,
+                  chosenMode: item.effectiveVariant,
+                  imageOverride: item.isCustom
+                    ? item.previewSpec
+                    : settings?.techLogoCustomImages?.[item.key],
+                  isCustomEntry: item.isCustom,
+                  isNew: false,
+                })
+              }
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            >
+              <TechnologistLogoIllustration
+                spec={item.previewSpec}
+                className="h-10 w-16 shrink-0"
+              />
+              <span
+                className={`truncate ${
+                  item.isCustom
+                    ? 'font-bold text-slate-900 dark:text-white'
+                    : 'font-semibold text-slate-900 dark:text-slate-100'
+                }`}
+              >
+                {item.label}
+              </span>
+            </button>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <label
+                title="Subir imagen propia desde el PC"
+                className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-amber-500" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={readOnly}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const dataUrl = await readAndResizeIconImageFile(
+                        file,
+                        180
+                      );
+                      if (item.isCustom) {
+                        await updateVisualPreferences({
+                          customTechLogoIcons: (
+                            settings?.customTechLogoIcons ?? []
+                          ).map((c) =>
+                            c.key === item.key
+                              ? { ...c, imageDataUrl: dataUrl }
+                              : c
+                          ),
+                        });
+                      } else {
+                        await updateVisualPreferences({
+                          techLogoCustomImages: {
+                            ...(settings?.techLogoCustomImages ?? {}),
+                            [item.key]: dataUrl,
+                          },
+                        });
+                      }
+                      onFeedback(
+                        `Imagen personalizada aplicada a «${item.label}».`
+                      );
+                    } catch (err) {
+                      onError(
+                        err instanceof Error
+                          ? err.message
+                          : 'No se pudo procesar la imagen.'
+                      );
+                    } finally {
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() =>
+                  setPendingDeleteLogo({
+                    key: item.key,
+                    label: item.label,
+                    isCustom: item.isCustom,
+                  })
+                }
+                title={`Eliminar icono «${item.label}»`}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-red-500/10 hover:text-red-500"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {editingTechLogo !== null && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingTechLogo.isNew
+                  ? 'Añadir Nuevo Logo de Tecnólogo'
+                  : 'Personalizar Icono de Logo de Tecnólogo'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingTechLogo(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs">
+              {!editingTechLogo.isNew && !editingTechLogo.isCustomEntry && (
+                <div>
+                  <span className="block font-bold text-slate-700 dark:text-slate-300">
+                    Elige el formato visual para este tecnólogo:
+                  </span>
+                  <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingTechLogo((prev) =>
+                          prev ? { ...prev, chosenMode: '3d_logo' } : null
+                        )
+                      }
+                      className={`flex flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
+                        editingTechLogo.chosenMode === '3d_logo'
+                          ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                      }`}
+                    >
+                      <TechnologistLogoIllustration
+                        spec={`logo3d::${editingTechLogo.key}`}
+                        className="h-12 w-20"
+                      />
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        1. Logo 3D (sin caja)
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingTechLogo((prev) =>
+                          prev ? { ...prev, chosenMode: '3d_plaque' } : null
+                        )
+                      }
+                      className={`flex flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
+                        editingTechLogo.chosenMode === '3d_plaque'
+                          ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                      }`}
+                    >
+                      <TechnologistLogoIllustration
+                        spec={`plaque::${editingTechLogo.key}`}
+                        className="h-12 w-20"
+                      />
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        2. Placa 3D
+                      </span>
+                    </button>
+
+                    <label
+                      className={`flex cursor-pointer flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
+                        editingTechLogo.chosenMode === 'custom_image'
+                          ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                      }`}
+                    >
+                      {editingTechLogo.imageOverride ? (
+                        <TechnologistLogoIllustration
+                          spec={editingTechLogo.imageOverride}
+                          className="h-12 w-20"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-20 items-center justify-center rounded-lg border border-dashed border-slate-400 text-amber-500">
+                          <ImagePlus className="h-5 w-5" />
+                        </div>
+                      )}
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        3. Subir imagen…
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            const dataUrl = await readAndResizeIconImageFile(
+                              file,
+                              180
+                            );
+                            setEditingTechLogo((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    chosenMode: 'custom_image',
+                                    imageOverride: dataUrl,
+                                  }
+                                : null
+                            );
+                          } catch (err) {
+                            onError(
+                              err instanceof Error
+                                ? err.message
+                                : 'No se pudo procesar la imagen.'
+                            );
+                          } finally {
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {(editingTechLogo.isNew || editingTechLogo.isCustomEntry) && (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <TechnologistLogoIllustration
+                    spec={
+                      editingTechLogo.imageOverride ??
+                      'logo3d::tlogo_omterra_official'
+                    }
+                    className="h-16 w-28"
+                  />
+                  <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-amber-400">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>Subir imagen (PNG / SVG / WebP)…</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await readAndResizeIconImageFile(
+                            file,
+                            180
+                          );
+                          setEditingTechLogo((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  chosenMode: 'custom_image',
+                                  imageOverride: dataUrl,
+                                }
+                              : null
+                          );
+                        } catch (err) {
+                          onError(
+                            err instanceof Error
+                              ? err.message
+                              : 'No se pudo procesar la imagen.'
+                          );
+                        } finally {
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  Nombre visible del logo de tecnólogo
+                </label>
+                <input
+                  type="text"
+                  value={editingTechLogo.labelInput}
+                  onChange={(e) =>
+                    setEditingTechLogo((prev) =>
+                      prev ? { ...prev, labelInput: e.target.value } : null
+                    )
+                  }
+                  placeholder="Ej. Omterra / Vestas / ABB…"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditingTechLogo(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const item = editingTechLogo;
+                  if (!item) return;
+                  const cleanLabel =
+                    item.labelInput.trim() || 'Logo de Tecnólogo';
+
+                  if (item.isNew) {
+                    if (!item.imageOverride) {
+                      onError(
+                        'Sube una imagen PNG/SVG/WebP para añadir un nuevo logo manual.'
+                      );
+                      return;
+                    }
+                    await updateVisualPreferences({
+                      customTechLogoIcons: [
+                        ...(settings?.customTechLogoIcons ?? []),
+                        {
+                          key: item.key,
+                          label: cleanLabel,
+                          imageDataUrl: item.imageOverride,
+                        },
+                      ],
+                    });
+                  } else if (item.isCustomEntry) {
+                    await updateVisualPreferences({
+                      customTechLogoIcons: (
+                        settings?.customTechLogoIcons ?? []
+                      ).map((c) =>
+                        c.key === item.key
+                          ? {
+                              ...c,
+                              label: cleanLabel,
+                              imageDataUrl:
+                                item.imageOverride ?? c.imageDataUrl,
+                            }
+                          : c
+                      ),
+                    });
+                  } else {
+                    const nextLabels = {
+                      ...(settings?.techLogoCustomLabels ?? {}),
+                      [item.key]: cleanLabel,
+                    };
+                    const nextImgs = {
+                      ...(settings?.techLogoCustomImages ?? {}),
+                    };
+                    const nextPerKey = {
+                      ...(settings?.techLogoPerKeyStyle ?? {}),
+                    };
+
+                    if (
+                      item.chosenMode === 'custom_image' &&
+                      item.imageOverride
+                    ) {
+                      nextImgs[item.key] = item.imageOverride;
+                    } else {
+                      delete nextImgs[item.key];
+                      const chosenV: TechLogoRenderVariant =
+                        item.chosenMode === '3d_plaque'
+                          ? '3d_plaque'
+                          : '3d_logo';
+                      nextPerKey[item.key] = chosenV;
+                    }
+
+                    await updateVisualPreferences({
+                      techLogoCustomLabels: nextLabels,
+                      techLogoCustomImages: nextImgs,
+                      techLogoPerKeyStyle: nextPerKey,
+                    });
+                  }
+
+                  setEditingTechLogo(null);
+                  onFeedback(`Logo de tecnólogo «${cleanLabel}» actualizado.`);
+                }}
+                className="rounded-xl bg-amber-500 px-4 py-2 font-bold text-slate-950 hover:bg-amber-400"
+              >
+                Guardar cambios
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={pendingDeleteLogo !== null}
+        danger
+        title="Eliminar icono de tecnólogo"
+        description={
+          pendingDeleteLogo
+            ? `¿Estás seguro de eliminar el icono de tecnólogo «${pendingDeleteLogo.label}»? Dejará de mostrarse en este catálogo y en el selector de iconos libres de esquemas.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar icono"
+        onConfirm={async () => {
+          if (!pendingDeleteLogo) return;
+          const target = pendingDeleteLogo;
+          setPendingDeleteLogo(null);
+          if (target.isCustom) {
+            await updateVisualPreferences({
+              customTechLogoIcons: (
+                settings?.customTechLogoIcons ?? []
+              ).filter((c) => c.key !== target.key),
+            });
+          } else {
+            const curRemoved = settings?.removedDefaultTechLogoKeys ?? [];
+            if (!curRemoved.includes(target.key)) {
+              await updateVisualPreferences({
+                removedDefaultTechLogoKeys: [...curRemoved, target.key],
+              });
+            }
+          }
+          onFeedback(`Icono de tecnólogo «${target.label}» eliminado.`);
+        }}
+        onCancel={() => setPendingDeleteLogo(null)}
+      />
+    </section>
+  );
+};
+
+export const AdminTechnologistsCatalogSection: React.FC<
+  AdminTechPanelsSharedProps
 > = ({ settings, readOnly, updateVisualPreferences, onFeedback, onError }) => {
   const [newWindTech, setNewWindTech] = useState('');
   const [newAviTech, setNewAviTech] = useState('');
   const [newChiroTech, setNewChiroTech] = useState('');
 
-  const [editingTechLogo, setEditingTechLogo] = useState<{
-    key: string;
-    labelInput: string;
-    imageOverride?: string;
-    isNew?: boolean;
+  const [renamingTechModal, setRenamingTechModal] = useState<{
+    category: 'wind' | 'avifauna' | 'chiroptera';
+    oldName: string;
+    newNameInput: string;
   } | null>(null);
-
-  const [pendingDeleteCustomLogoKey, setPendingDeleteCustomLogoKey] = useState<
-    string | null
-  >(null);
+  const [renamingBusy, setRenamingBusy] = useState(false);
 
   const windTechList = useMemo(() => {
     const removed = new Set(settings?.removedDefaultWindTechnologists ?? []);
@@ -98,21 +706,6 @@ export const AdminTechnologistsAndLogosPanels: React.FC<
     settings?.removedDefaultChiropteraTechnologists,
   ]);
 
-  const sortedLogoEntries = useMemo(
-    () =>
-      buildSortedTechLogoEntries(
-        settings?.techLogoCustomLabels,
-        settings?.techLogoCustomImages,
-        settings?.customTechLogoIcons
-      ),
-    [
-      settings?.customTechLogoIcons,
-      settings?.techLogoCustomImages,
-      settings?.techLogoCustomLabels,
-    ]
-  );
-
-  // Handlers de alta y baja de tecnólogos (Aeros, Avifauna y Quirópteros)
   const handleAddWindTech = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newWindTech.trim();
@@ -225,423 +818,402 @@ export const AdminTechnologistsAndLogosPanels: React.FC<
     onFeedback(`Tecnólogo de Quirópteros «${name}» quitado de la lista.`);
   };
 
-  return (
-    <>
-      {/* SECCIÓN A: CATÁLOGO DE TECNÓLOGOS (AEROGENERADORES, AVIFAUNA Y QUIRÓPTEROS) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <Wind className="h-5 w-5 text-emerald-500" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Gestión de Tecnólogos (Aerogeneradores, Avifauna y Quirópteros)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Añade o administra los tecnólogos que aparecerán ordenados alfabéticamente en las fichas de Instalaciones, Aerogeneradores y plantillas.
-              </p>
-            </div>
-          </div>
+  const handleConfirmGlobalRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingTechModal) return;
+    const { category, oldName, newNameInput } = renamingTechModal;
+    const cleanNew = newNameInput.trim();
+    if (!cleanNew || cleanNew === oldName) {
+      setRenamingTechModal(null);
+      return;
+    }
 
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={async () => {
-              await updateVisualPreferences({
-                removedDefaultWindTechnologists: [],
-                removedDefaultFaunaTechnologists: [],
-                removedDefaultChiropteraTechnologists: [],
-              });
-              onFeedback('Tecnólogos base restaurados conservando los que hayas añadido.');
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Restaurar tecnólogos base</span>
-          </button>
+    setRenamingBusy(true);
+    try {
+      const stats = await renameTechnologistGloballyInDb({
+        category,
+        oldName,
+        newName: cleanNew,
+      });
+
+      if (category === 'wind') {
+        const isOldDefault = (WIND_TECHNOLOGISTS as readonly string[]).includes(
+          oldName
+        );
+        const isNewDefault = (WIND_TECHNOLOGISTS as readonly string[]).includes(
+          cleanNew
+        );
+        const nextCustom = (settings?.customWindTechnologists ?? []).filter(
+          (x) =>
+            x.toLowerCase() !== oldName.toLowerCase() &&
+            x.toLowerCase() !== cleanNew.toLowerCase()
+        );
+        if (!isNewDefault) nextCustom.push(cleanNew);
+
+        let nextRemoved = (
+          settings?.removedDefaultWindTechnologists ?? []
+        ).filter((r) => r.toLowerCase() !== cleanNew.toLowerCase());
+        if (isOldDefault && !nextRemoved.includes(oldName)) {
+          nextRemoved = [...nextRemoved, oldName];
+        }
+
+        await updateVisualPreferences({
+          customWindTechnologists: nextCustom,
+          removedDefaultWindTechnologists: nextRemoved,
+        });
+      } else if (category === 'avifauna') {
+        const isOldDefault = (
+          DEFAULT_AVIFAUNA_TECHNOLOGISTS as readonly string[]
+        ).includes(oldName);
+        const isNewDefault = (
+          DEFAULT_AVIFAUNA_TECHNOLOGISTS as readonly string[]
+        ).includes(cleanNew);
+        const nextCustom = (settings?.customFaunaTechnologists ?? []).filter(
+          (x) =>
+            x.toLowerCase() !== oldName.toLowerCase() &&
+            x.toLowerCase() !== cleanNew.toLowerCase()
+        );
+        if (!isNewDefault) nextCustom.push(cleanNew);
+
+        let nextRemoved = (
+          settings?.removedDefaultFaunaTechnologists ?? []
+        ).filter((r) => r.toLowerCase() !== cleanNew.toLowerCase());
+        if (isOldDefault && !nextRemoved.includes(oldName)) {
+          nextRemoved = [...nextRemoved, oldName];
+        }
+
+        await updateVisualPreferences({
+          customFaunaTechnologists: nextCustom,
+          removedDefaultFaunaTechnologists: nextRemoved,
+        });
+      } else {
+        const isOldDefault = (
+          DEFAULT_CHIROPTERA_TECHNOLOGISTS as readonly string[]
+        ).includes(oldName);
+        const isNewDefault = (
+          DEFAULT_CHIROPTERA_TECHNOLOGISTS as readonly string[]
+        ).includes(cleanNew);
+        const baseCustom =
+          settings?.customChiropteraTechnologists ??
+          settings?.customFaunaTechnologists ??
+          [];
+        const nextCustom = baseCustom.filter(
+          (x) =>
+            x.toLowerCase() !== oldName.toLowerCase() &&
+            x.toLowerCase() !== cleanNew.toLowerCase()
+        );
+        if (!isNewDefault) nextCustom.push(cleanNew);
+
+        let nextRemoved = (
+          settings?.removedDefaultChiropteraTechnologists ?? []
+        ).filter((r) => r.toLowerCase() !== cleanNew.toLowerCase());
+        if (isOldDefault && !nextRemoved.includes(oldName)) {
+          nextRemoved = [...nextRemoved, oldName];
+        }
+
+        await updateVisualPreferences({
+          customChiropteraTechnologists: nextCustom,
+          removedDefaultChiropteraTechnologists: nextRemoved,
+        });
+      }
+
+      setRenamingTechModal(null);
+      onFeedback(
+        `Tecnólogo renombrado de «${oldName}» a «${cleanNew}» (${stats.updatedInstallations} instalación(es) y ${stats.updatedTurbines} aerogenerador(es) actualizados en toda la app).`
+      );
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo renombrar el tecnólogo.'
+      );
+    } finally {
+      setRenamingBusy(false);
+    }
+  };
+
+  return (
+    <section
+      id="admin-sec-technologists"
+      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <Wind className="h-5 w-5 text-emerald-500" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Gestión de Tecnólogos (Aerogeneradores, Avifauna y Quirópteros)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Añade tecnólogos o pulsa el lápiz (✎) sobre cualquiera existente para cambiar su nombre corporativo y aplicarlo automáticamente en todos los parques y aerogeneradores donde se use.
+            </p>
+          </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* 1. Tecnólogos de Aerogeneradores */}
-          <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] p-3.5 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-              <Wind className="h-4 w-4 text-emerald-500" />
-              <span>Tecnólogos de Aerogeneradores ({windTechList.length})</span>
-            </div>
+        <button
+          type="button"
+          disabled={readOnly}
+          onClick={async () => {
+            await updateVisualPreferences({
+              removedDefaultWindTechnologists: [],
+              removedDefaultFaunaTechnologists: [],
+              removedDefaultChiropteraTechnologists: [],
+            });
+            onFeedback(
+              'Tecnólogos base restaurados conservando los que hayas añadido.'
+            );
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Restaurar tecnólogos base</span>
+        </button>
+      </div>
 
-            <form onSubmit={handleAddWindTech} className="flex gap-1.5">
-              <input
-                type="text"
-                disabled={readOnly}
-                value={newWindTech}
-                onChange={(e) => setNewWindTech(e.target.value)}
-                placeholder="Nuevo tecnólogo aero…"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={readOnly || !newWindTech.trim()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-45"
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] p-3.5 text-xs">
+          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+            <Wind className="h-4 w-4 text-emerald-500" />
+            <span>Tecnólogos de Aerogeneradores ({windTechList.length})</span>
+          </div>
+
+          <form onSubmit={handleAddWindTech} className="flex gap-1.5">
+            <input
+              type="text"
+              disabled={readOnly}
+              value={newWindTech}
+              onChange={(e) => setNewWindTech(e.target.value)}
+              placeholder="Nuevo tecnólogo aero…"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={readOnly || !newWindTech.trim()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-45"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir</span>
+            </button>
+          </form>
+
+          <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pt-1">
+            {windTechList.map((t) => (
+              <span
+                key={`wt-${t}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Añadir</span>
-              </button>
-            </form>
-
-            <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pt-1">
-              {windTechList.map((t) => (
-                <span
-                  key={`wt-${t}`}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <span>{t}</span>
-                  {!readOnly && (
+                <span>{t}</span>
+                {!readOnly && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRenamingTechModal({
+                          category: 'wind',
+                          oldName: t,
+                          newNameInput: t,
+                        })
+                      }
+                      title={`Editar nombre de «${t}» en toda la app`}
+                      className="rounded p-0.5 text-slate-400 hover:text-emerald-500"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleRemoveWindTech(t)}
-                      title={`Quitar ${t}`}
+                      title={`Quitar ${t} del selector`}
                       className="rounded p-0.5 text-slate-400 hover:text-red-500"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
-                  )}
-                </span>
-              ))}
-            </div>
+                  </>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3.5 text-xs">
+          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+            <span className="text-sky-500">
+              {renderIconBySpec('bird_avifauna', 'h-4 w-4')}
+            </span>
+            <span>Tecnólogos de Avifauna ({aviTechList.length})</span>
           </div>
 
-          {/* 2. Tecnólogos de Avifauna */}
-          <div className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3.5 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-              <span className="text-sky-500">
-                {renderIconBySpec('bird_avifauna', 'h-4 w-4')}
-              </span>
-              <span>Tecnólogos de Avifauna ({aviTechList.length})</span>
-            </div>
+          <form onSubmit={handleAddAviTech} className="flex gap-1.5">
+            <input
+              type="text"
+              disabled={readOnly}
+              value={newAviTech}
+              onChange={(e) => setNewAviTech(e.target.value)}
+              placeholder="Nuevo tecnólogo avifauna…"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={readOnly || !newAviTech.trim()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 font-bold text-white hover:bg-sky-500 disabled:opacity-45"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir</span>
+            </button>
+          </form>
 
-            <form onSubmit={handleAddAviTech} className="flex gap-1.5">
-              <input
-                type="text"
-                disabled={readOnly}
-                value={newAviTech}
-                onChange={(e) => setNewAviTech(e.target.value)}
-                placeholder="Nuevo tecnólogo avifauna…"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={readOnly || !newAviTech.trim()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 font-bold text-white hover:bg-sky-500 disabled:opacity-45"
+          <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pt-1">
+            {aviTechList.map((t) => (
+              <span
+                key={`at-${t}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Añadir</span>
-              </button>
-            </form>
-
-            <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pt-1">
-              {aviTechList.map((t) => (
-                <span
-                  key={`at-${t}`}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <span>{t}</span>
-                  {!readOnly && (
+                <span>{t}</span>
+                {!readOnly && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRenamingTechModal({
+                          category: 'avifauna',
+                          oldName: t,
+                          newNameInput: t,
+                        })
+                      }
+                      title={`Editar nombre de «${t}» en toda la app`}
+                      className="rounded p-0.5 text-slate-400 hover:text-sky-500"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleRemoveAviTech(t)}
-                      title={`Quitar ${t}`}
+                      title={`Quitar ${t} del selector`}
                       className="rounded p-0.5 text-slate-400 hover:text-red-500"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
-                  )}
-                </span>
-              ))}
-            </div>
+                  </>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5 text-xs">
+          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+            <span className="text-purple-500">
+              {renderIconBySpec('bat_chiroptera', 'h-4 w-4')}
+            </span>
+            <span>Tecnólogos de Quirópteros ({chiroTechList.length})</span>
           </div>
 
-          {/* 3. Tecnólogos de Quirópteros */}
-          <div className="space-y-3 rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-              <span className="text-purple-500">
-                {renderIconBySpec('bat_chiroptera', 'h-4 w-4')}
-              </span>
-              <span>Tecnólogos de Quirópteros ({chiroTechList.length})</span>
-            </div>
+          <form onSubmit={handleAddChiroTech} className="flex gap-1.5">
+            <input
+              type="text"
+              disabled={readOnly}
+              value={newChiroTech}
+              onChange={(e) => setNewChiroTech(e.target.value)}
+              placeholder="Nuevo tecnólogo quirópteros…"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={readOnly || !newChiroTech.trim()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 font-bold text-white hover:bg-purple-500 disabled:opacity-45"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir</span>
+            </button>
+          </form>
 
-            <form onSubmit={handleAddChiroTech} className="flex gap-1.5">
-              <input
-                type="text"
-                disabled={readOnly}
-                value={newChiroTech}
-                onChange={(e) => setNewChiroTech(e.target.value)}
-                placeholder="Nuevo tecnólogo quirópteros…"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={readOnly || !newChiroTech.trim()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 font-bold text-white hover:bg-purple-500 disabled:opacity-45"
+          <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pt-1">
+            {chiroTechList.map((t) => (
+              <span
+                key={`ct-${t}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Añadir</span>
-              </button>
-            </form>
-
-            <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pt-1">
-              {chiroTechList.map((t) => (
-                <span
-                  key={`ct-${t}`}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <span>{t}</span>
-                  {!readOnly && (
+                <span>{t}</span>
+                {!readOnly && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRenamingTechModal({
+                          category: 'chiroptera',
+                          oldName: t,
+                          newNameInput: t,
+                        })
+                      }
+                      title={`Editar nombre de «${t}» en toda la app`}
+                      className="rounded p-0.5 text-slate-400 hover:text-purple-500"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleRemoveChiroTech(t)}
-                      title={`Quitar ${t}`}
+                      title={`Quitar ${t} del selector`}
                       className="rounded p-0.5 text-slate-400 hover:text-red-500"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
-                  )}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECCIÓN B: ICONOS CON LOGOS OFICIALES DE TECNÓLOGOS (PARA USAR COMO ICONOS LIBRES EN ESQUEMAS) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <Award className="h-5 w-5 text-amber-500" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Iconos de Logos de Tecnólogos (Iconos Libres en Esquemas)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Colección homogénea de {sortedLogoEntries.length} emblemas oficiales de tecnólogos reales de energías renovables (incluye variantes oficiales). Pincha en cualquiera para editar su nombre o subir su imagen, y utilízalos como iconos libres en los 3 modos de esquema.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() =>
-                setEditingTechLogo({
-                  key: `custom_tlogo_${generateId().slice(0, 8)}`,
-                  labelInput: '',
-                  imageOverride: undefined,
-                  isNew: true,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Añadir logo de tecnólogo</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() => {
-                void updateVisualPreferences({
-                  techLogoCustomLabels: {},
-                  techLogoCustomImages: {},
-                });
-                onFeedback('Logos oficiales de tecnólogos restaurados.');
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar logos</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-          {sortedLogoEntries.map((item) => (
-            <div
-              key={`tlogo-${item.key}`}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition ${
-                item.isCustom
-                  ? 'border-amber-500/45 bg-amber-500/[0.06]'
-                  : 'border-slate-200 bg-slate-50/70 hover:border-amber-500/50 dark:border-slate-800 dark:bg-slate-900/50'
-              }`}
-            >
-              <button
-                type="button"
-                disabled={readOnly}
-                onClick={() =>
-                  setEditingTechLogo({
-                    key: item.key,
-                    labelInput: item.label,
-                    imageOverride: item.isCustom
-                      ? item.previewSpec
-                      : settings?.techLogoCustomImages?.[item.key],
-                    isNew: false,
-                  })
-                }
-                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-              >
-                <TechnologistLogoIllustration
-                  spec={item.previewSpec}
-                  className="h-9 w-14 shrink-0"
-                />
-                <span
-                  className={`truncate ${
-                    item.isCustom
-                      ? 'font-bold text-slate-900 dark:text-white'
-                      : 'font-semibold text-slate-900 dark:text-slate-100'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-1">
-                {!item.isCustom && (
-                  <label
-                    title="Subir imagen/logo personalizado desde tu PC"
-                    className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                  >
-                    <ImagePlus className="h-3.5 w-3.5 text-amber-500" />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={readOnly}
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        try {
-                          const dataUrl = await readAndResizeIconImageFile(
-                            file,
-                            180
-                          );
-                          await updateVisualPreferences({
-                            techLogoCustomImages: {
-                              ...(settings?.techLogoCustomImages ?? {}),
-                              [item.key]: dataUrl,
-                            },
-                          });
-                          onFeedback(
-                            `Imagen actualizada para el logo «${item.label}».`
-                          );
-                        } catch (err) {
-                          onError(
-                            err instanceof Error
-                              ? err.message
-                              : 'No se pudo procesar la imagen.'
-                          );
-                        } finally {
-                          e.target.value = '';
-                        }
-                      }}
-                    />
-                  </label>
+                  </>
                 )}
-
-                {item.isCustom && (
-                  <button
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => setPendingDeleteCustomLogoKey(item.key)}
-                    title="Eliminar este logo añadido manualmente"
-                    className="rounded-lg p-1 text-red-500 hover:bg-red-500/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+              </span>
+            ))}
+          </div>
         </div>
-      </section>
+      </div>
 
-      {/* Modal para editar Nombre o Imagen de un Logo de Tecnólogo (o añadir uno nuevo) */}
-      {editingTechLogo !== null && (
+      {renamingTechModal !== null && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+          <form
+            onSubmit={handleConfirmGlobalRename}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {editingTechLogo.isNew
-                  ? 'Añadir Nuevo Logo de Tecnólogo'
-                  : 'Editar Logo de Tecnólogo'}
+                Renombrar Tecnólogo en toda la App
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingTechLogo(null)}
+                onClick={() => setRenamingTechModal(null)}
                 className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 ✕
               </button>
             </div>
 
-            <div className="mt-4 space-y-4 text-xs">
-              <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
-                <TechnologistLogoIllustration
-                  spec={
-                    editingTechLogo.imageOverride ??
-                    (editingTechLogo.isNew
-                      ? 'tlogo_siemens_gamesa_teal'
-                      : editingTechLogo.key)
-                  }
-                  className="h-16 w-28"
-                />
-                <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-amber-400">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>Cambiar / Subir imagen (PNG / SVG / WebP)…</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        const dataUrl = await readAndResizeIconImageFile(
-                          file,
-                          180
-                        );
-                        setEditingTechLogo((prev) =>
-                          prev ? { ...prev, imageOverride: dataUrl } : null
-                        );
-                      } catch (err) {
-                        onError(
-                          err instanceof Error
-                            ? err.message
-                            : 'No se pudo procesar la imagen.'
-                        );
-                      } finally {
-                        e.target.value = '';
-                      }
-                    }}
-                  />
-                </label>
-              </div>
+            <div className="mt-4 space-y-3 text-xs">
+              <p className="text-slate-600 dark:text-slate-300">
+                Vas a renombrar el tecnólogo{' '}
+                <strong className="text-slate-900 dark:text-white">
+                  «{renamingTechModal.oldName}»
+                </strong>
+                . Todos los parques eólicos y aerogeneradores que ya tengas creados con este tecnólogo conservarán sus datos y pasarán automáticamente al nuevo nombre:
+              </p>
 
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300">
-                  Nombre visible del logo de tecnólogo
+                  Nuevo nombre del tecnólogo *
                 </label>
                 <input
                   type="text"
-                  value={editingTechLogo.labelInput}
+                  required
+                  autoFocus
+                  disabled={renamingBusy}
+                  value={renamingTechModal.newNameInput}
                   onChange={(e) =>
-                    setEditingTechLogo((prev) =>
-                      prev ? { ...prev, labelInput: e.target.value } : null
+                    setRenamingTechModal((prev) =>
+                      prev ? { ...prev, newNameInput: e.target.value } : null
                     )
                   }
-                  placeholder="Ej. Siemens Gamesa / Vestas / ABB…"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  placeholder="Ej. Omterra"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
             </div>
@@ -649,103 +1221,26 @@ export const AdminTechnologistsAndLogosPanels: React.FC<
             <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setEditingTechLogo(null)}
+                onClick={() => setRenamingTechModal(null)}
                 className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
               >
                 Cancelar
               </button>
               <button
-                type="button"
-                onClick={async () => {
-                  const item = editingTechLogo;
-                  if (!item) return;
-                  const cleanLabel =
-                    item.labelInput.trim() || 'Logo de Tecnólogo';
-
-                  if (item.isNew) {
-                    if (!item.imageOverride) {
-                      onError(
-                        'Sube una imagen PNG/SVG/WebP para añadir un nuevo logo manual.'
-                      );
-                      return;
-                    }
-                    await updateVisualPreferences({
-                      customTechLogoIcons: [
-                        ...(settings?.customTechLogoIcons ?? []),
-                        {
-                          key: item.key,
-                          label: cleanLabel,
-                          imageDataUrl: item.imageOverride,
-                        },
-                      ],
-                    });
-                  } else {
-                    const isCustom = (
-                      settings?.customTechLogoIcons ?? []
-                    ).some((c) => c.key === item.key);
-                    if (isCustom) {
-                      await updateVisualPreferences({
-                        customTechLogoIcons: (
-                          settings?.customTechLogoIcons ?? []
-                        ).map((c) =>
-                          c.key === item.key
-                            ? {
-                                ...c,
-                                label: cleanLabel,
-                                imageDataUrl:
-                                  item.imageOverride ?? c.imageDataUrl,
-                              }
-                            : c
-                        ),
-                      });
-                    } else {
-                      const nextLabels = {
-                        ...(settings?.techLogoCustomLabels ?? {}),
-                        [item.key]: cleanLabel,
-                      };
-                      const nextImgs = {
-                        ...(settings?.techLogoCustomImages ?? {}),
-                      };
-                      if (item.imageOverride) {
-                        nextImgs[item.key] = item.imageOverride;
-                      }
-                      await updateVisualPreferences({
-                        techLogoCustomLabels: nextLabels,
-                        techLogoCustomImages: nextImgs,
-                      });
-                    }
-                  }
-                  setEditingTechLogo(null);
-                  onFeedback(`Logo de tecnólogo «${cleanLabel}» guardado.`);
-                }}
-                className="rounded-xl bg-amber-500 px-4 py-2 font-bold text-slate-950 hover:bg-amber-400"
+                type="submit"
+                disabled={
+                  renamingBusy || !renamingTechModal.newNameInput.trim()
+                }
+                className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-45"
               >
-                Guardar cambios
+                {renamingBusy
+                  ? 'Actualizando en toda la app…'
+                  : 'Aplicar cambio global'}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
-
-      <ConfirmDialog
-        open={pendingDeleteCustomLogoKey !== null}
-        danger
-        title="Eliminar logo de tecnólogo manual"
-        description="¿Estás seguro de eliminar este logo de tecnólogo creado manualmente?"
-        confirmLabel="Sí, eliminar logo"
-        onConfirm={async () => {
-          if (!pendingDeleteCustomLogoKey) return;
-          const k = pendingDeleteCustomLogoKey;
-          setPendingDeleteCustomLogoKey(null);
-          await updateVisualPreferences({
-            customTechLogoIcons: (settings?.customTechLogoIcons ?? []).filter(
-              (c) => c.key !== k
-            ),
-          });
-          onFeedback('Logo de tecnólogo manual eliminado.');
-        }}
-        onCancel={() => setPendingDeleteCustomLogoKey(null)}
-      />
-    </>
+    </section>
   );
 };

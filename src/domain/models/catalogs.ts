@@ -45,6 +45,7 @@ export const DEFAULT_INSTALLATION_TYPE_COLORS: Record<InstallationType, string> 
 };
 
 export const WIND_TECHNOLOGISTS = [
+  'Omterra',
   'Gamesa',
   'Vestas',
   'GE',
@@ -67,6 +68,7 @@ export const DEFAULT_AVIFAUNA_TECHNOLOGISTS = [
   'Bioseco',
   'Artificial Vision',
   'Isotrol',
+  'Omterra',
   'Gamesa',
   'Vestas',
 ] as const;
@@ -245,6 +247,9 @@ export const REALISTIC_ICON_LABELS: Record<RealisticIconKey, string> = {
  * Se gestionan en su propia sección de Administración y se utilizan como iconos libres en los 3 modos de esquema.
  */
 export const TECH_LOGO_ICON_KEYS = [
+  // Omterra (nueva identidad oficial unificada de Siemens Energy y Siemens Gamesa)
+  'tlogo_omterra_official',
+  'tlogo_omterra_dark',
   // Gamesa / Siemens Gamesa (3 variantes oficiales)
   'tlogo_siemens_gamesa_teal',
   'tlogo_gamesa_classic_green',
@@ -291,6 +296,8 @@ export const TECH_LOGO_ICON_KEYS = [
 export type TechLogoIconKey = (typeof TECH_LOGO_ICON_KEYS)[number];
 
 export const TECH_LOGO_ICON_LABELS: Record<TechLogoIconKey, string> = {
+  tlogo_omterra_official: 'Omterra (Oficial Corporativo)',
+  tlogo_omterra_dark: 'Omterra (Versión Oscura Violeta)',
   tlogo_siemens_gamesa_teal: 'Siemens Gamesa (Oficial Turquesa)',
   tlogo_gamesa_classic_green: 'Gamesa Corporativo (Clásico Verde)',
   tlogo_sgre_dark: 'Siemens Gamesa SGRE (Placa Oscura)',

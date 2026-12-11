@@ -32,6 +32,7 @@ import {
   type InstallationType,
 } from '../../domain/models/catalogs';
 import type {
+  CabinetBorderStyle,
   CustomDeviceTypeDefinition,
   SubnetColorRule,
 } from '../../domain/models/entities';
@@ -70,7 +71,10 @@ import {
   resolveEffectiveDeviceIconSpec,
 } from '../../components/ui/DeviceIconBadge';
 import { RoleIconPickerModal } from '../../components/ui/RoleIconPickerModal';
-import { AdminTechnologistsAndLogosPanels } from './AdminTechnologistsAndLogosPanels';
+import {
+  AdminTechLogosSection,
+  AdminTechnologistsCatalogSection,
+} from './AdminTechnologistsAndLogosPanels';
 import {
   buildSortedRealisticCatalogEntries,
   mapStandardIconToDefaultRealisticKey,
@@ -549,6 +553,9 @@ export const AdminPage: React.FC = () => {
   const customDeviceTypes = settings?.customDeviceTypes ?? [];
   const clusterBoxColor = settings?.clusterBoxColorHex ?? '#f59e0b';
   const freeLinkDefaultColor = settings?.freeLinkDefaultColorHex ?? '#0ea5e9';
+  const cabinetDefaultColor = settings?.cabinetDefaultColorHex ?? '#a855f7';
+  const cabinetDefaultBorderStyle =
+    settings?.cabinetDefaultBorderStyle ?? 'dashed';
   const pdfDefaultTheme = settings?.pdfDefaultTheme ?? 'light';
 
   return (
@@ -572,8 +579,44 @@ export const AdminPage: React.FC = () => {
         }}
       />
 
+      {/* BARRA FIJA DE NAVEGACIÓN POR SUBSECCIONES DE ADMINISTRACIÓN */}
+      <nav
+        aria-label="Subsecciones de Administración"
+        className="sticky top-2 z-30 flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 text-[11.5px] shadow-md backdrop-blur-md dark:border-slate-800 dark:bg-[#111921]/95"
+      >
+        <span className="px-2 font-extrabold tracking-wider text-slate-400 uppercase">
+          Ir a:
+        </span>
+        {[
+          { id: 'admin-sec-sync', label: '1. Sincronización JSON' },
+          { id: 'admin-sec-undo', label: '2. Cola Deshacer' },
+          { id: 'admin-sec-storage', label: '3. Espacio y PDF' },
+          { id: 'admin-sec-cidr', label: '4. Reglas CIDR' },
+          { id: 'admin-sec-colors', label: '5. Colores y Armarios' },
+          { id: 'admin-sec-icons-std', label: '6. Iconos por Defecto' },
+          { id: 'admin-sec-icons-real', label: '7. Iconos Realistas' },
+          { id: 'admin-sec-tech-logos', label: '8. Logos Tecnólogos' },
+          { id: 'admin-sec-technologists', label: '9. Tecnólogos' },
+          { id: 'admin-sec-history', label: '10. Historial' },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              const el = document.getElementById(item.id);
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-500/10 hover:text-emerald-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-300"
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
       {/* SECCIÓN 1: SINCRONIZACIÓN Y COPIAS JSON */}
-      <section className="rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
+      <section id="admin-sec-sync" className="scroll-mt-28 rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -760,7 +803,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* SECCIÓN 2: ELEMENTOS ELIMINADOS PENDIENTES DE DESHACER (CON ICONO) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-undo" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <div className="flex items-start gap-2.5">
             <Undo2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
@@ -1042,7 +1085,7 @@ export const AdminPage: React.FC = () => {
       </div>
 
       {/* SECCIÓN 4: REGLAS GLOBALES DE COLOR POR RANGO CIDR */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-cidr" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
             <Network className="h-5 w-5 text-emerald-500" />
@@ -1198,17 +1241,17 @@ export const AdminPage: React.FC = () => {
         </form>
       </section>
 
-      {/* SECCIÓN INDEPENDIENTE: COLORES DE ICONO SEGÚN TIPOLOGÍA DE INSTALACIÓN Y ELEMENTOS COMBINADOS */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      {/* SECCIÓN INDEPENDIENTE: COLORES DE ICONO SEGÚN TIPOLOGÍA DE INSTALACIÓN, ARMARIOS Y ELEMENTOS COMBINADOS */}
+      <section id="admin-sec-colors" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Palette className="h-5 w-5 text-emerald-500" />
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Colores de icono según Tipología de Instalación y elementos combinados
+                Colores según Tipología, Recuadros de Armarios y Elementos Combinados
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Elige entre los colores utilizados por el sistema o cualquier color libre para cada tecnología y para las agrupaciones contraídas.
+                Configura los colores globales de tipologías, recuadros predeterminados de armarios (Esquema Con Armarios), agrupaciones combinadas y líneas libres.
               </p>
             </div>
           </div>
@@ -1221,9 +1264,11 @@ export const AdminPage: React.FC = () => {
                 installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
                 clusterBoxColorHex: '#f59e0b',
                 freeLinkDefaultColorHex: '#0ea5e9',
+                cabinetDefaultColorHex: '#a855f7',
+                cabinetDefaultBorderStyle: 'dashed',
               });
               setFeedback(
-                'Colores de tipologías, elementos combinados y líneas de iconos libres restaurados.'
+                'Colores de tipologías, recuadros de armarios, elementos combinados y líneas libres restaurados.'
               );
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
@@ -1233,7 +1278,45 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+          {/* Color y estilo predeterminado de los recuadros de Armarios en Esquemas Con Armario */}
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="block font-bold text-slate-900 dark:text-white">
+                  Color y borde predeterminado de Recuadros de Armarios
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  Para los esquemas «Con armarios» (cada armario también puede editarse por separado en su esquema).
+                </span>
+              </div>
+              <select
+                disabled={readOnly}
+                value={cabinetDefaultBorderStyle}
+                onChange={(e) =>
+                  void updateVisualPreferences({
+                    cabinetDefaultBorderStyle:
+                      e.target.value as CabinetBorderStyle,
+                  })
+                }
+                aria-label="Estilo de borde predeterminado de armarios"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="dashed">Discontinuo</option>
+                <option value="solid">Continuo</option>
+                <option value="dotted">Punteado</option>
+              </select>
+            </div>
+
+            <AppColorPalettePicker
+              value={cabinetDefaultColor}
+              onChange={(hex) =>
+                void updateVisualPreferences({ cabinetDefaultColorHex: hex })
+              }
+              disabled={readOnly}
+              compact
+            />
+          </div>
           {/* Color editable global para los cuadros de elementos combinados (ej. Trackers) */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
             <div className="flex items-center gap-2.5">
@@ -1336,7 +1419,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* SECCIÓN 3: GESTIÓN DE ICONOS Y CREACIÓN MANUAL DE NUEVOS TIPOS (CON ICONO, SIN PALABRA "FOTO") */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-icons-std" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
             <Shapes className="h-5 w-5 text-emerald-500" />
@@ -1449,7 +1532,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* CATÁLOGO COMPLETO Y EDITABLE DE ICONOS REALISTAS (MODO ESQUEMA SIMPLE) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-icons-real" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Shapes className="h-5 w-5 text-sky-500" />
@@ -1642,6 +1725,15 @@ export const AdminPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* SECCIÓN DE ICONOS DE LOGOS DE TECNÓLOGOS UBICADA JUSTO DEBAJO DE ICONOS REALISTAS */}
+      <AdminTechLogosSection
+        settings={settings}
+        readOnly={readOnly}
+        updateVisualPreferences={updateVisualPreferences}
+        onFeedback={(msg) => setFeedback(msg)}
+        onError={(msg) => setRuleError(msg)}
+      />
 
       {/* Modal para editar el Nombre y/o Imagen de cualquier icono del catálogo realista (o crear uno nuevo) */}
       {editingRealisticCatalogItem !== null && (
@@ -1970,8 +2062,8 @@ export const AdminPage: React.FC = () => {
         onCancel={() => setPendingAdminJsonImport(null)}
       />
 
-      {/* GESTIÓN DE TECNÓLOGOS (AEROS, AVIFAUNA, QUIRÓPTEROS) E ICONOS DE LOGOS OFICIALES DE TECNÓLOGOS */}
-      <AdminTechnologistsAndLogosPanels
+      {/* GESTIÓN DE TECNÓLOGOS (AEROS, AVIFAUNA Y QUIRÓPTEROS CON RENOMBRADO EN CASCADA) */}
+      <AdminTechnologistsCatalogSection
         settings={settings}
         readOnly={readOnly}
         updateVisualPreferences={updateVisualPreferences}
@@ -1980,7 +2072,7 @@ export const AdminPage: React.FC = () => {
       />
 
       {/* Historial */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-history" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-amber-500" />
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">

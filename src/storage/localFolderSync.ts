@@ -217,11 +217,15 @@ const HUMAN_FIELD_LABELS: Record<string, string> = {
   freeRealisticNodes: 'Iconos Realistas Libres (WAN)',
   freeRealisticLinks: 'Líneas de Iconos Libres',
   clusterRealisticIcons: 'Iconos 3D de Conjuntos',
+  cabinetStyles: 'Estilos de Recuadros de Armarios',
   lockedModes: 'Modos Validados/Bloqueados',
   theme: 'Tema Visual (Claro/Oscuro)',
   pdfDefaultTheme: 'Tema PDF por Defecto',
   clusterBoxColorHex: 'Color Recuadros Combinados',
   freeLinkDefaultColorHex: 'Color Líneas Iconos Libres',
+  cabinetDefaultColorHex: 'Color Predeterminado Armarios',
+  cabinetDefaultBorderStyle: 'Borde Predeterminado Armarios',
+  techLogoDisplayStyle: 'Formato Global Logos Tecnólogos',
   installationTypeColors: 'Colores por Tipología',
   subnetColorRules: 'Reglas Globales de Color CIDR',
   roleDefaultIcons: 'Iconos Estándar por Tipo',
@@ -876,6 +880,28 @@ function explainDiagramFieldDifference(
         names
           .map((n, i) => `«${n}»: ${jObj[keys[i]] || 'icono por defecto'}`)
           .join(' · ') || 'Por defecto',
+    };
+  }
+
+  // 6B. Estilos personalizados de recuadros de armarios (cabinetStyles)
+  if (fieldKey === 'cabinetStyles') {
+    const aObj = (appVal && typeof appVal === 'object' ? appVal : {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const jObj = (jsonVal && typeof jsonVal === 'object' ? jsonVal : {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const keys = Array.from(new Set([...Object.keys(aObj), ...Object.keys(jObj)]));
+    const changed = keys.filter(
+      (k) => JSON.stringify(aObj[k] ?? null) !== JSON.stringify(jObj[k] ?? null)
+    );
+    const names = changed.map((k) => `«${ctx.grpNameMap.get(k) ?? k.slice(0, 6)}»`);
+    return {
+      shortSummary: `Con Armarios: cambiado color/estilo de recuadro en ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` (+${names.length - 3})` : ''}`,
+      appText: `${changed.length} armario(s) con estilo actualizado (${names.join(', ')})`,
+      jsonText: 'Estilo anterior de armarios en el archivo JSON',
     };
   }
 

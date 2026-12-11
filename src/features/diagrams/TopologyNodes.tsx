@@ -13,6 +13,7 @@ import {
   EyeOff,
   FolderTree,
   Layers,
+  Palette,
   Pencil,
   Shield,
   Trash2,
@@ -24,6 +25,8 @@ import {
   type GroupType,
 } from '../../domain/models/catalogs';
 import type {
+  CabinetBorderStyle,
+  CabinetVisualStyleOverride,
   CustomDeviceTypeDefinition,
   CustomRealisticIconDefinition,
   RoleIconMapping,
@@ -136,10 +139,15 @@ export interface GroupNodeData extends Record<string, unknown> {
   groupType: GroupType;
   collapsed: boolean;
   editMode: boolean;
+  canStyleCabinet?: boolean;
   memberCount: number;
+  defaultColorHex?: string;
+  defaultBorderStyle?: CabinetBorderStyle;
+  styleOverride?: CabinetVisualStyleOverride;
   onToggleCollapse?: (groupId: string) => void;
   onHideGroup?: (groupId: string) => void;
   onCompactCabinet?: (groupId: string) => void;
+  onEditCabinetStyle?: (groupId: string) => void;
   onResizeEnd?: (
     entityId: string,
     kind: 'device' | 'group' | 'bus',
@@ -1221,24 +1229,50 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
 
 DeviceTopologyNode.displayName = 'DeviceTopologyNode';
 
+function hexToRgbaSafe(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return `rgba(168, 85, 247, ${alpha})`;
+  }
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected }) => {
   const g = data as GroupNodeData;
+  const effColor =
+    g.styleOverride?.colorHex || g.defaultColorHex || '#a855f7';
+  const effBorderStyle =
+    g.styleOverride?.borderStyle || g.defaultBorderStyle || 'dashed';
+  const effBorderWidth = g.styleOverride?.borderWidth ?? 2;
+  const effFillAlpha =
+    g.styleOverride?.fillOpacityPercent !== undefined
+      ? Math.max(0, Math.min(0.45, g.styleOverride.fillOpacityPercent / 100))
+      : selected && g.editMode
+        ? 0.12
+        : 0.055;
 
   return (
     <div
-      className={`relative h-full w-full rounded-2xl border-2 border-dashed p-3 transition ${
-        selected && g.editMode
-          ? 'border-purple-500 bg-purple-500/10'
-          : 'border-purple-500/40 bg-purple-500/[0.04] dark:border-purple-400/35 dark:bg-purple-500/[0.06]'
-      }`}
+      style={{
+        borderColor:
+          selected && g.editMode ? effColor : hexToRgbaSafe(effColor, 0.55),
+        borderStyle: effBorderStyle,
+        borderWidth: `${effBorderWidth}px`,
+        backgroundColor: hexToRgbaSafe(effColor, effFillAlpha),
+      }}
+      className="relative h-full w-full rounded-2xl p-3 transition"
     >
       {!g.collapsed && g.editMode && (
         <NodeResizer
           isVisible={Boolean(selected)}
           minWidth={260}
           minHeight={160}
-          lineClassName="!border-purple-500"
-          handleClassName="!h-3 !w-3 !rounded !border-2 !border-white !bg-purple-500"
+          lineStyle={{ borderColor: effColor }}
+          handleStyle={{ backgroundColor: effColor, borderColor: '#ffffff' }}
+          handleClassName="!h-3 !w-3 !rounded !border-2"
           onResizeEnd={(_evt, params) => {
             g.onResizeEnd?.(g.groupId, 'group', params.width, params.height);
           }}
@@ -1253,7 +1287,8 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
               e.stopPropagation();
               g.onToggleCollapse?.(g.groupId);
             }}
-            className="nodrag rounded p-0.5 text-purple-600 hover:bg-purple-500/15 dark:text-purple-300"
+            style={{ color: effColor }}
+            className="nodrag rounded p-0.5 hover:bg-slate-200/60 dark:hover:bg-slate-800"
             title={g.collapsed ? 'Desplegar agrupación' : 'Plegar agrupación'}
           >
             {g.collapsed ? (
@@ -1262,7 +1297,10 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
               <ChevronDown className="h-4 w-4" />
             )}
           </button>
-          <FolderTree className="h-3.5 w-3.5 shrink-0 text-purple-500" />
+          <FolderTree
+            className="h-3.5 w-3.5 shrink-0"
+            style={{ color: effColor }}
+          />
           <div className="min-w-0">
             <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
               {g.name}
@@ -1273,35 +1311,62 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
           </div>
         </div>
 
-        {g.editMode && (
-          <div className="nodrag flex items-center gap-1">
-            {!g.collapsed && g.onCompactCabinet && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  g.onCompactCabinet?.(g.groupId);
-                }}
-                title="Acercar, centrar proporcionalmente los dispositivos de este armario y ceñir su recuadro"
-                className="inline-flex items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-800 hover:bg-purple-500/25 dark:text-purple-200"
-              >
-                <AlignCenterHorizontal className="h-3 w-3" />
-                <span>Ceñir y centrar</span>
-              </button>
-            )}
+        <div className="nodrag flex items-center gap-1">
+          {g.canStyleCabinet && g.onEditCabinetStyle && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                g.onHideGroup?.(g.groupId);
+                g.onEditCabinetStyle?.(g.groupId);
               }}
-              title="Ocultar grupo y sus nodos sin eliminarlos"
-              className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              title="Cambiar color y estilo de este recuadro de armario (o replicarlo a todos los armarios de este esquema)"
+              style={{
+                borderColor: hexToRgbaSafe(effColor, 0.45),
+                backgroundColor: hexToRgbaSafe(effColor, 0.14),
+                color: effColor,
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold transition hover:opacity-85"
             >
-              <EyeOff className="h-3.5 w-3.5" />
+              <Palette className="h-3 w-3" />
+              <span>Estilo</span>
             </button>
-          </div>
-        )}
+          )}
+
+          {g.editMode && (
+            <>
+              {!g.collapsed && g.onCompactCabinet && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    g.onCompactCabinet?.(g.groupId);
+                  }}
+                  title="Acercar, centrar proporcionalmente los dispositivos de este armario y ceñir su recuadro"
+                  style={{
+                    borderColor: hexToRgbaSafe(effColor, 0.45),
+                    backgroundColor: hexToRgbaSafe(effColor, 0.14),
+                    color: effColor,
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold hover:opacity-85"
+                >
+                  <AlignCenterHorizontal className="h-3 w-3" />
+                  <span>Ceñir</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  g.onHideGroup?.(g.groupId);
+                }}
+                title="Ocultar grupo y sus nodos sin eliminarlos"
+                className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

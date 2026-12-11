@@ -175,7 +175,7 @@ export const RealisticDeviceIllustration: React.FC<{
   spec: string;
   className?: string;
 }> = ({ spec, className = 'h-14 w-16' }) => {
-  if (spec.startsWith('tlogo_') || spec.startsWith('custom_tlogo_')) {
+  if (spec.startsWith('tlogo_') || spec.startsWith('custom_tlogo_') || spec.startsWith('plaque::') || spec.startsWith('logo3d::')) {
     return <TechnologistLogoIllustration spec={spec} className={className} />;
   }
   if (spec.startsWith('data:image/')) {

@@ -1,6 +1,7 @@
 import { DEFAULT_AUX_TABLE_COLUMNS, type ConnectionMediumType } from '../../domain/models/catalogs';
 import type {
   BusSegmentVisual,
+  CabinetVisualStyleOverride,
   Device,
   Diagram,
   DiagramCabinetViewMode,
@@ -132,6 +133,7 @@ export class DiagramRepository {
       freeRealisticNodes: d.freeRealisticNodes ?? [],
       freeRealisticLinks: d.freeRealisticLinks ?? [],
       clusterRealisticIcons: d.clusterRealisticIcons ?? {},
+      cabinetStyles: d.cabinetStyles ?? {},
       lockedModes: d.lockedModes ?? {},
       unconfiguredInLockedModes: d.unconfiguredInLockedModes ?? {},
     };
@@ -672,6 +674,62 @@ export class DiagramRepository {
    * Guarda o restaura el icono realista 3D de un conjunto agrupado (ej. Conjunto Trackers, Conjunto Inversores)
    * afectando EXCLUSIVAMENTE a este parque en el modo Esquema Simple.
    */
+  /**
+   * Actualiza el estilo visual (color, borde, grosor y relleno) de un recuadro de armario de forma independiente,
+   * o lo replica opcionalmente a todos los recuadros de armarios de este mismo esquema/instalación.
+   */
+  async updateCabinetVisualStyle(
+    diagramId: string,
+    params: {
+      groupId: string;
+      style: CabinetVisualStyleOverride | null;
+      applyToAllGroupIds?: string[];
+    }
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        params.applyToAllGroupIds
+          ? 'Aplicar estilo a todos los armarios del esquema'
+          : 'Editar estilo de recuadro de armario'
+      );
+    }
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+
+    const nextStyles = { ...(existing.cabinetStyles ?? {}) };
+    const targetIds =
+      params.applyToAllGroupIds && params.applyToAllGroupIds.length > 0
+        ? params.applyToAllGroupIds
+        : [params.groupId];
+
+    for (const gid of targetIds) {
+      if (!params.style) {
+        delete nextStyles[gid];
+      } else {
+        const hasAny =
+          Boolean(params.style.colorHex) ||
+          Boolean(params.style.borderStyle) ||
+          params.style.borderWidth !== undefined ||
+          params.style.fillOpacityPercent !== undefined;
+        if (hasAny) {
+          nextStyles[gid] = { ...params.style };
+        } else {
+          delete nextStyles[gid];
+        }
+      }
+    }
+
+    const updated: Diagram = {
+      ...existing,
+      cabinetStyles: nextStyles,
+      updatedAt: nowIso(),
+    };
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
   async updateClusterRealisticIcon(
     diagramId: string,
     clusterKey: string,
@@ -1409,6 +1467,7 @@ export class DiagramRepository {
       freeRealisticNodes?: FreeRealisticNodeVisual[];
       freeRealisticLinks?: FreeRealisticLinkVisual[];
       clusterRealisticIcons?: Record<string, string>;
+      cabinetStyles?: Record<string, CabinetVisualStyleOverride>;
     }
   ): Promise<Diagram> {
     this.database.assertWritable();
@@ -1435,6 +1494,8 @@ export class DiagramRepository {
         state.freeRealisticLinks ?? existing.freeRealisticLinks ?? [],
       clusterRealisticIcons:
         state.clusterRealisticIcons ?? existing.clusterRealisticIcons ?? {},
+      cabinetStyles:
+        state.cabinetStyles ?? existing.cabinetStyles ?? {},
       updatedAt: nowIso(),
     };
     await this.database.diagrams.put(updated);

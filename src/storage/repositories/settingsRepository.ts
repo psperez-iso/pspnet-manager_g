@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import type {
   AppSettings,
+  CabinetBorderStyle,
   CustomDeviceTypeDefinition,
   CustomRealisticIconDefinition,
   MigrationHistoryEntry,
+  TechLogoRenderVariant,
   RoleIconMapping,
   SubnetColorRule,
   ThemeMode,
@@ -82,9 +84,15 @@ export class SettingsRepository {
           [],
         removedDefaultChiropteraTechnologists:
           existing.removedDefaultChiropteraTechnologists ?? [],
+        techLogoDisplayStyle: existing.techLogoDisplayStyle ?? '3d_logo',
+        techLogoPerKeyStyle: existing.techLogoPerKeyStyle ?? {},
+        removedDefaultTechLogoKeys: existing.removedDefaultTechLogoKeys ?? [],
         techLogoCustomLabels: existing.techLogoCustomLabels ?? {},
         techLogoCustomImages: existing.techLogoCustomImages ?? {},
         customTechLogoIcons: existing.customTechLogoIcons ?? [],
+        cabinetDefaultColorHex: existing.cabinetDefaultColorHex ?? '#a855f7',
+        cabinetDefaultBorderStyle:
+          existing.cabinetDefaultBorderStyle ?? 'dashed',
         installationColumns:
           existing.installationColumns && existing.installationColumns.length > 0
             ? existing.installationColumns
@@ -129,9 +137,14 @@ export class SettingsRepository {
     removedDefaultFaunaTechnologists?: string[];
     customChiropteraTechnologists?: string[];
     removedDefaultChiropteraTechnologists?: string[];
+    techLogoDisplayStyle?: TechLogoRenderVariant;
+    techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+    removedDefaultTechLogoKeys?: string[];
     techLogoCustomLabels?: Record<string, string>;
     techLogoCustomImages?: Record<string, string>;
     customTechLogoIcons?: CustomRealisticIconDefinition[];
+    cabinetDefaultColorHex?: string;
+    cabinetDefaultBorderStyle?: CabinetBorderStyle;
     installationColumns?: InstallationColumnKey[];
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
@@ -236,8 +249,23 @@ export class SettingsRepository {
                   parsed.removedDefaultChiropteraTechnologists,
               }
             : {}),
+          ...(parsed.techLogoDisplayStyle !== undefined
+            ? { techLogoDisplayStyle: parsed.techLogoDisplayStyle }
+            : {}),
+          ...(parsed.techLogoPerKeyStyle !== undefined
+            ? { techLogoPerKeyStyle: parsed.techLogoPerKeyStyle }
+            : {}),
+          ...(parsed.removedDefaultTechLogoKeys !== undefined
+            ? { removedDefaultTechLogoKeys: parsed.removedDefaultTechLogoKeys }
+            : {}),
           ...(parsed.techLogoCustomLabels !== undefined
             ? { techLogoCustomLabels: parsed.techLogoCustomLabels }
+            : {}),
+          ...(parsed.cabinetDefaultColorHex !== undefined
+            ? { cabinetDefaultColorHex: parsed.cabinetDefaultColorHex }
+            : {}),
+          ...(parsed.cabinetDefaultBorderStyle !== undefined
+            ? { cabinetDefaultBorderStyle: parsed.cabinetDefaultBorderStyle }
             : {}),
           ...(parsed.techLogoCustomImages !== undefined
             ? { techLogoCustomImages: parsed.techLogoCustomImages }

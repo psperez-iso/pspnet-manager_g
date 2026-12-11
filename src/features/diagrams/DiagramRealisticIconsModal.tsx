@@ -155,7 +155,10 @@ export const DiagramRealisticIconsModal: React.FC<
   const sortedTechLogoEntries = buildSortedTechLogoEntries(
     settings?.techLogoCustomLabels,
     settings?.techLogoCustomImages,
-    settings?.customTechLogoIcons
+    settings?.customTechLogoIcons,
+    settings?.techLogoDisplayStyle ?? '3d_logo',
+    settings?.techLogoPerKeyStyle,
+    settings?.removedDefaultTechLogoKeys
   );
 
   const resolveAnyFreeNodePreview = (rawSpec: string) => {
@@ -164,7 +167,9 @@ export const DiagramRealisticIconsModal: React.FC<
       return resolveTechLogoPreviewSpec(
         rawSpec,
         settings?.techLogoCustomImages,
-        settings?.customTechLogoIcons
+        settings?.customTechLogoIcons,
+        settings?.techLogoDisplayStyle ?? '3d_logo',
+        settings?.techLogoPerKeyStyle
       );
     }
     if (settings?.realisticCatalogCustomImages?.[rawSpec]) {

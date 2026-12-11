@@ -1,6 +1,7 @@
 import type { Installation, WindTurbine } from '../../domain/models/entities';
 import { db, type PSPnetDatabase } from '../db';
 import { generateId, nowIso } from '../../utils/id';
+import { appActionUndoService } from '../appActionUndoService';
 
 export interface WindFarmSyncDiscrepancy {
   installationId: string;
@@ -517,3 +518,178 @@ export async function resolveWindFarmDiscrepancy(
     }
   );
 }
+
+export async function renameTechnologistGloballyInDb(params: {
+  category: 'wind' | 'avifauna' | 'chiroptera';
+  oldName: string;
+  newName: string;
+  database?: PSPnetDatabase;
+}): Promise<{ updatedInstallations: number; updatedTurbines: number }> {
+  const { category, oldName, newName, database = db } = params;
+  const cleanOld = oldName.trim();
+  const cleanNew = newName.trim();
+  if (!cleanOld || !cleanNew || cleanOld === cleanNew) {
+    return { updatedInstallations: 0, updatedTurbines: 0 };
+  }
+
+  database.assertWritable();
+  if (database === db) {
+    await appActionUndoService.captureBeforeAction(
+      `Renombrado global de tecnólogo «${cleanOld}» a «${cleanNew}»`
+    );
+  }
+
+  let updatedInstallations = 0;
+  let updatedTurbines = 0;
+  const oldLower = cleanOld.toLowerCase();
+  const now = nowIso();
+
+  await database.transaction(
+    'rw',
+    [database.installations, database.windTurbines, database.changeLogs],
+    async () => {
+      const [allInsts, allTurbines] = await Promise.all([
+        database.installations.toArray(),
+        database.windTurbines.toArray(),
+      ]);
+
+      const tbUpdates: WindTurbine[] = [];
+      for (const tb of allTurbines) {
+        let changed = false;
+        const copy: WindTurbine = { ...tb };
+
+        if (
+          category === 'wind' &&
+          copy.technologist &&
+          copy.technologist.trim().toLowerCase() === oldLower
+        ) {
+          copy.technologist = cleanNew;
+          changed = true;
+        }
+        if (
+          category === 'avifauna' &&
+          copy.avifaunaTechnologist &&
+          copy.avifaunaTechnologist.trim().toLowerCase() === oldLower
+        ) {
+          copy.avifaunaTechnologist = cleanNew;
+          changed = true;
+        }
+        if (
+          category === 'chiroptera' &&
+          copy.chiropteraTechnologist &&
+          copy.chiropteraTechnologist.trim().toLowerCase() === oldLower
+        ) {
+          copy.chiropteraTechnologist = cleanNew;
+          changed = true;
+        }
+        if (
+          (category === 'avifauna' || category === 'chiroptera') &&
+          copy.faunaTechnologist &&
+          copy.faunaTechnologist.trim().toLowerCase() === oldLower
+        ) {
+          copy.faunaTechnologist = cleanNew;
+          changed = true;
+        }
+
+        if (changed) {
+          copy.updatedAt = now;
+          tbUpdates.push(copy);
+        }
+      }
+
+      if (tbUpdates.length > 0) {
+        await database.windTurbines.bulkPut(tbUpdates);
+        updatedTurbines = tbUpdates.length;
+      }
+
+      const instUpdates: Installation[] = [];
+      for (const inst of allInsts) {
+        let changed = false;
+        const copy: Installation = { ...inst };
+
+        if (category === 'wind') {
+          if (
+            copy.turbineTechnologists?.some(
+              (t) => t.trim().toLowerCase() === oldLower
+            )
+          ) {
+            const replaced = copy.turbineTechnologists.map((t) =>
+              t.trim().toLowerCase() === oldLower ? cleanNew : t
+            );
+            copy.turbineTechnologists = Array.from(new Set(replaced));
+            changed = true;
+          }
+
+          if (copy.turbineTechAssignments) {
+            const nextAssign: Record<string, string> = {};
+            let assignTouched = false;
+            for (const [k, listVal] of Object.entries(
+              copy.turbineTechAssignments
+            )) {
+              if (k.trim().toLowerCase() === oldLower) {
+                assignTouched = true;
+                nextAssign[cleanNew] = nextAssign[cleanNew]
+                  ? `${nextAssign[cleanNew]}, ${listVal}`
+                  : listVal;
+              } else {
+                nextAssign[k] = nextAssign[k]
+                  ? `${nextAssign[k]}, ${listVal}`
+                  : listVal;
+              }
+            }
+            if (assignTouched) {
+              copy.turbineTechAssignments = nextAssign;
+              changed = true;
+            }
+          }
+        }
+
+        if (
+          category === 'avifauna' &&
+          copy.avifaunaConfig?.autoTechnologist &&
+          copy.avifaunaConfig.autoTechnologist.trim().toLowerCase() === oldLower
+        ) {
+          copy.avifaunaConfig = {
+            ...copy.avifaunaConfig,
+            autoTechnologist: cleanNew,
+          };
+          changed = true;
+        }
+
+        if (
+          category === 'chiroptera' &&
+          copy.chiropteraConfig?.technologist &&
+          copy.chiropteraConfig.technologist.trim().toLowerCase() === oldLower
+        ) {
+          copy.chiropteraConfig = {
+            ...copy.chiropteraConfig,
+            technologist: cleanNew,
+          };
+          changed = true;
+        }
+
+        if (changed) {
+          copy.updatedAt = now;
+          instUpdates.push(copy);
+        }
+      }
+
+      if (instUpdates.length > 0) {
+        await database.installations.bulkPut(instUpdates);
+        updatedInstallations = instUpdates.length;
+      }
+
+      await database.changeLogs.add({
+        id: generateId(),
+        timestamp: now,
+        operation: 'update',
+        entityType: 'system',
+        entityId: 'technologist-rename',
+        summary: `Tecnólogo renombrado de «${cleanOld}» a «${cleanNew}» (${updatedInstallations} parque(s) y ${updatedTurbines} aerogenerador(es) actualizados).`,
+      });
+    }
+  );
+
+  return { updatedInstallations, updatedTurbines };
+}
+

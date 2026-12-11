@@ -355,6 +355,11 @@ export const updatePreferencesSchema = z.object({
   removedDefaultFaunaTechnologists: z.array(z.string()).optional(),
   customChiropteraTechnologists: z.array(z.string()).optional(),
   removedDefaultChiropteraTechnologists: z.array(z.string()).optional(),
+  techLogoDisplayStyle: z.enum(['3d_logo', '3d_plaque']).optional(),
+  techLogoPerKeyStyle: z
+    .record(z.string(), z.enum(['3d_logo', '3d_plaque']))
+    .optional(),
+  removedDefaultTechLogoKeys: z.array(z.string()).optional(),
   techLogoCustomLabels: z.record(z.string(), z.string()).optional(),
   techLogoCustomImages: z.record(z.string(), z.string()).optional(),
   customTechLogoIcons: z
@@ -366,6 +371,11 @@ export const updatePreferencesSchema = z.object({
       })
     )
     .optional(),
+  cabinetDefaultColorHex: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  cabinetDefaultBorderStyle: z.enum(['dashed', 'solid', 'dotted']).optional(),
   installationColumns: z.array(z.enum(INSTALLATION_COLUMN_KEYS)).min(1).optional(),
   dashboardWidgets: z.array(z.enum(DASHBOARD_WIDGET_IDS)).optional(),
   pdfDefaultTheme: z.enum(['dark', 'light']).optional(),

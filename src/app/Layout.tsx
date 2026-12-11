@@ -10,6 +10,7 @@ import {
   Sun,
   Moon,
   ShieldAlert,
+  ShieldCheck,
   Database,
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
   { to: '/inventario', label: 'Inventario', icon: Server },
   { to: '/esquemas', label: 'Esquemas', icon: Network },
+  { to: '/validacion', label: 'Validación y Dossier', icon: ShieldCheck },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
   { to: '/administracion', label: 'Administración', icon: Settings },
 ];

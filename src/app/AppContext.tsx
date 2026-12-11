@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppSettings, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, ThemeMode } from '../domain/models/entities';
+import type { AppSettings, CabinetBorderStyle, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, TechLogoRenderVariant, ThemeMode } from '../domain/models/entities';
 import type {
   DashboardWidgetId,
   InstallationColumnKey,
@@ -40,9 +40,14 @@ interface AppContextValue {
     removedDefaultFaunaTechnologists?: string[];
     customChiropteraTechnologists?: string[];
     removedDefaultChiropteraTechnologists?: string[];
+    techLogoDisplayStyle?: TechLogoRenderVariant;
+    techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+    removedDefaultTechLogoKeys?: string[];
     techLogoCustomLabels?: Record<string, string>;
     techLogoCustomImages?: Record<string, string>;
     customTechLogoIcons?: CustomRealisticIconDefinition[];
+    cabinetDefaultColorHex?: string;
+    cabinetDefaultBorderStyle?: CabinetBorderStyle;
     installationColumns?: InstallationColumnKey[];
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
@@ -147,9 +152,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removedDefaultFaunaTechnologists?: string[];
       customChiropteraTechnologists?: string[];
       removedDefaultChiropteraTechnologists?: string[];
+      techLogoDisplayStyle?: TechLogoRenderVariant;
+      techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+      removedDefaultTechLogoKeys?: string[];
       techLogoCustomLabels?: Record<string, string>;
       techLogoCustomImages?: Record<string, string>;
       customTechLogoIcons?: CustomRealisticIconDefinition[];
+      cabinetDefaultColorHex?: string;
+      cabinetDefaultBorderStyle?: CabinetBorderStyle;
       installationColumns?: InstallationColumnKey[];
       dashboardWidgets?: DashboardWidgetId[];
       clusterBoxColorHex?: string;

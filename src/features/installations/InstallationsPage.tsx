@@ -18,6 +18,7 @@ import {
   Plus,
   Search,
   Server,
+  ShieldCheck,
   Settings2,
   Trash2,
   Wind,
@@ -1228,7 +1229,7 @@ export const InstallationsPage: React.FC = () => {
                       </span>
                     </th>
                   ))}
-                  <th className="w-[225px] py-2.5 pl-3 text-right font-semibold">
+                  <th className="w-[260px] py-2.5 pl-3 text-right font-semibold">
                     Accesos y Acciones
                   </th>
                 </tr>
@@ -1248,7 +1249,7 @@ export const InstallationsPage: React.FC = () => {
                       ))}
 
                       {/* Columna derecha compacta y alineada SIN huecos en blanco cuando no es parque eólico */}
-                      <td className="w-[225px] py-3.5 pl-3 text-right">
+                      <td className="w-[260px] py-3.5 pl-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           {inst.type === 'wind' && (
                             <Link
@@ -1274,6 +1275,14 @@ export const InstallationsPage: React.FC = () => {
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
                           >
                             <Server className="h-4 w-4" />
+                          </Link>
+
+                          <Link
+                            to={`/validacion?installationId=${inst.id}`}
+                            title="Validación oficial, versiones y Dossier Técnico"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-purple-500/40 bg-purple-500/10 text-purple-700 hover:bg-purple-500/20 dark:text-purple-300"
+                          >
+                            <ShieldCheck className="h-4 w-4" />
                           </Link>
 
                           <button

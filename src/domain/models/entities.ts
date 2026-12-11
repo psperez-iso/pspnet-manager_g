@@ -228,6 +228,15 @@ export interface BusSegmentVisual {
 }
 
 export type EdgeLineDashStyle = 'solid' | 'dashed' | 'dotted';
+export type CabinetBorderStyle = 'dashed' | 'solid' | 'dotted';
+export type TechLogoRenderVariant = '3d_logo' | '3d_plaque';
+
+export interface CabinetVisualStyleOverride {
+  colorHex?: string;
+  borderStyle?: CabinetBorderStyle;
+  borderWidth?: number;
+  fillOpacityPercent?: number;
+}
 
 export interface EdgeVisualStyleOverride {
   strokeColor?: string;
@@ -317,6 +326,7 @@ export interface Diagram {
   freeRealisticLinks?: FreeRealisticLinkVisual[];
   /** Iconos realistas 3D personalizados por cada conjunto agrupado (clusterId o autoClusterRoleKey) exclusivos de esta instalación */
   clusterRealisticIcons?: Record<string, string>;
+  cabinetStyles?: Record<string, CabinetVisualStyleOverride>;
   lockedModes?: Partial<Record<DiagramCabinetViewMode, boolean>>;
   unconfiguredInLockedModes?: Partial<Record<DiagramCabinetViewMode, string[]>>;
   createdAt: string;
@@ -449,9 +459,14 @@ export interface AppSettings {
   removedDefaultFaunaTechnologists?: string[];
   customChiropteraTechnologists?: string[];
   removedDefaultChiropteraTechnologists?: string[];
+  techLogoDisplayStyle?: TechLogoRenderVariant;
+  techLogoPerKeyStyle?: Record<string, TechLogoRenderVariant>;
+  removedDefaultTechLogoKeys?: string[];
   techLogoCustomLabels?: Record<string, string>;
   techLogoCustomImages?: Record<string, string>;
   customTechLogoIcons?: CustomRealisticIconDefinition[];
+  cabinetDefaultColorHex?: string;
+  cabinetDefaultBorderStyle?: CabinetBorderStyle;
   installationColumns?: InstallationColumnKey[];
   dashboardWidgets?: DashboardWidgetId[];
   clusterBoxColorHex?: string;
