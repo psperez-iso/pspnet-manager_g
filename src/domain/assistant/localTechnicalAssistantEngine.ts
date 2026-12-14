@@ -205,15 +205,13 @@ async function loadAssistantContext(
  * Calcula mediante BFS el camino topológico EXPLÍCITO entre dos dispositivos
  * usando ÚNICAMENTE enlaces registrados en `connections` (PROHIBIDO inventar enlaces por coincidencia de subred).
  */
-export function findExplicitTopologicalPath(
+function runBfsOverConnections(
   sourceDeviceId: string,
   targetDeviceId: string,
-  connections: Connection[]
+  subset: Connection[]
 ): Connection[] | null {
-  if (sourceDeviceId === targetDeviceId) return [];
-
   const adj = new Map<string, Array<{ peerId: string; conn: Connection }>>();
-  for (const c of connections) {
+  for (const c of subset) {
     const l1 = adj.get(c.sourceDeviceId) ?? [];
     l1.push({ peerId: c.targetDeviceId, conn: c });
     adj.set(c.sourceDeviceId, l1);
@@ -242,6 +240,27 @@ export function findExplicitTopologicalPath(
   }
 
   return null;
+}
+
+export function findExplicitTopologicalPath(
+  sourceDeviceId: string,
+  targetDeviceId: string,
+  connections: Connection[]
+): Connection[] | null {
+  if (sourceDeviceId === targetDeviceId) return [];
+
+  // Priorizar siempre enlaces físicos reales (Ethernet / Fibra / Serie / Radio) frente a enlaces lógicos de referencia NAT
+  const physicalConnections = connections.filter(
+    (c) => !c.isNatLink && c.mediumType !== 'logical'
+  );
+  const physicalPath = runBfsOverConnections(
+    sourceDeviceId,
+    targetDeviceId,
+    physicalConnections
+  );
+  if (physicalPath) return physicalPath;
+
+  return runBfsOverConnections(sourceDeviceId, targetDeviceId, connections);
 }
 
 /**
