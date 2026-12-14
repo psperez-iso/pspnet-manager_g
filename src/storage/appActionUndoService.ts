@@ -170,58 +170,58 @@ class AppActionUndoService {
           timestamp: nowIso(),
           operation: 'restore',
           entityType: 'system',
-          entityId: 'action-revert',
+          entityId: target.id,
           summary: logMessage,
         });
       }
     );
   }
 
-  async undoLastAction(): Promise<AppRevertCheckpoint | null> {
-    const latest = this.undoStack[0];
-    if (!latest || this.isRestoring || db.isReadOnly()) return null;
+  /** Deshace el último cambio guardando el estado posterior en `redoStack` para poder revertir el deshacer. */
+  async undoLatest(): Promise<AppRevertCheckpoint | null> {
+    const target = this.undoStack[0];
+    if (!target) return null;
+    db.assertWritable();
 
     this.isRestoring = true;
     try {
-      const currentAsRedo = await this.buildCurrentSnapshot(
-        `Antes de revertir: ${latest.label}`
-      );
+      const stateBeforeUndo = await this.buildCurrentSnapshot(target.label);
       await this.applyCheckpointTables(
-        latest,
-        `Deshecha acción: «${latest.label}».`
+        target,
+        `Deshecho cambio: «${target.label}».`
       );
       this.undoStack = this.undoStack.slice(1);
-      this.redoStack = [currentAsRedo, ...this.redoStack].slice(
+      this.redoStack = [stateBeforeUndo, ...this.redoStack].slice(
         0,
         MAX_ACTION_REVERT_STEPS
       );
       this.notify();
-      return latest;
+      return target;
     } finally {
       this.isRestoring = false;
     }
   }
 
-  async redoLastAction(): Promise<AppRevertCheckpoint | null> {
-    const latestRedo = this.redoStack[0];
-    if (!latestRedo || this.isRestoring || db.isReadOnly()) return null;
+  /** Revierte (rehace) el último cambio que se había deshecho. */
+  async redoLatest(): Promise<AppRevertCheckpoint | null> {
+    const target = this.redoStack[0];
+    if (!target) return null;
+    db.assertWritable();
 
     this.isRestoring = true;
     try {
-      const currentAsUndo = await this.buildCurrentSnapshot(
-        `Antes de rehacer: ${latestRedo.label}`
-      );
+      const stateBeforeRedo = await this.buildCurrentSnapshot(target.label);
       await this.applyCheckpointTables(
-        latestRedo,
-        `Rehecha acción: «${latestRedo.label}».`
+        target,
+        `Revertido cambio deshecho: «${target.label}».`
       );
       this.redoStack = this.redoStack.slice(1);
-      this.undoStack = [currentAsUndo, ...this.undoStack].slice(
+      this.undoStack = [stateBeforeRedo, ...this.undoStack].slice(
         0,
         MAX_ACTION_REVERT_STEPS
       );
       this.notify();
-      return latestRedo;
+      return target;
     } finally {
       this.isRestoring = false;
     }

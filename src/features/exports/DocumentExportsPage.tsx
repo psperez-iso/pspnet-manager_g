@@ -28,9 +28,8 @@ import {
 import { installationRepository } from '../../storage/repositories/installationRepository';
 import {
   downloadMasterDocumentationPackageZip,
-  type BatchExportProgressInfo,
-  type BatchExportProgressInfo,
   downloadSingleExportDocument,
+  type BatchExportProgressInfo,
   type ExcelExportStyleMode,
   type ExportDocumentCardId,
 } from './documentExportEngine';
@@ -80,8 +79,8 @@ export const DocumentExportsPage: React.FC = () => {
     useState<ExcelExportStyleMode>('executive');
 
   const [busyTaskKey, setBusyTaskKey] = useState<string | null>(null);
-  const [exportProgress, setExportProgress] = useState<BatchExportProgressInfo | null>(null);
-  const [exportProgress, setExportProgress] = useState<BatchExportProgressInfo | null>(null);
+  const [exportProgress, setExportProgress] =
+    useState<BatchExportProgressInfo | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -176,7 +175,6 @@ export const DocumentExportsPage: React.FC = () => {
       );
     } finally {
       setBusyTaskKey(null);
-      setExportProgress(null);
     }
   };
 
@@ -191,7 +189,7 @@ export const DocumentExportsPage: React.FC = () => {
       setExportProgress({
         currentStep: 0,
         totalSteps: Math.max(1, effectiveSelectedCount),
-        label: 'Preparando libros Excel y consolidado…',
+        label: 'Preparando libros Excel y Libro Maestro Consolidado…',
       });
       const res = await downloadMasterDocumentationPackageZip({
         targetInstallationIds: resolvedTargetIds,
@@ -553,12 +551,40 @@ export const DocumentExportsPage: React.FC = () => {
                   <Archive className="h-4 w-4" />
                   <span>
                     {busyTaskKey === 'master-zip'
-                      ? 'Empaquetando archivos (.zip)…'
+                      ? exportProgress
+                        ? `Empaquetando (${exportProgress.currentStep}/${exportProgress.totalSteps})…`
+                        : 'Empaquetando archivos (.zip)…'
                       : 'Descargar Paquete Completo (.zip)'}
                   </span>
                 </button>
               </div>
             </div>
+
+            {exportProgress && (
+              <div className="space-y-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center justify-between font-bold text-emerald-900 dark:text-emerald-200">
+                  <span>{exportProgress.label}</span>
+                  <span className="font-mono">
+                    {exportProgress.currentStep} / {exportProgress.totalSteps}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#182230]">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-150"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (exportProgress.currentStep /
+                            Math.max(1, exportProgress.totalSteps)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Panel desplegable de selección múltiple a la carta con filtros rápidos por Tipología y SET de evacuación */}
             {scopeMode === 'custom' && (
