@@ -634,12 +634,7 @@ export const WindTurbinesPage: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                {sortedItems
-                  .slice(
-                    (Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) - 1) * tbPageSize,
-                    Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) * tbPageSize
-                  )
-                  .map((item) => {
+                setSelectedIds(new Set(sortedItems.map((i) => i.turbine.id)))
               }
               className="font-semibold text-emerald-700 underline dark:text-emerald-300"
             >
@@ -1036,7 +1031,12 @@ export const WindTurbinesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
-                  {sortedItems.map(({ turbine: t, installationName }) => (
+                  {sortedItems
+                    .slice(
+                      (Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) - 1) * tbPageSize,
+                      Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) * tbPageSize
+                    )
+                    .map(({ turbine: t, installationName }) => (
                     <tr
                       key={t.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-900/40"
@@ -1153,7 +1153,6 @@ export const WindTurbinesPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          )}
 
           <TablePaginationBar
             totalItems={sortedItems.length}
@@ -1163,6 +1162,7 @@ export const WindTurbinesPage: React.FC = () => {
             onPageChange={setTbPage}
             onPageSizeChange={setTbPageSize}
           />
+          )}
         </section>
       )}
 
