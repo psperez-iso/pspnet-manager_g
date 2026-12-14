@@ -11,16 +11,13 @@ import {
   Bot,
   ChevronDown,
   ChevronUp,
-  Database,
-  Download,
   FileSpreadsheet,
   FolderSync,
   HardDrive,
   History,
+  Laptop,
   LayoutDashboard,
   LifeBuoy,
-  Laptop,
-  Moon,
   Network,
   Palette,
   Search,
@@ -29,13 +26,11 @@ import {
   Shapes,
   ShieldAlert,
   ShieldCheck,
-  Sun,
   Undo2,
-  WifiOff,
   Wind,
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
-import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../storage/version';
+import { APP_VERSION } from '../storage/version';
 import { getLocalDeviceAlias } from '../storage/multiDeviceControl';
 import { DeletionUndoBanner } from '../components/ui/DeletionUndoBanner';
 import { GlobalSyncHeaderBar } from '../components/ui/GlobalSyncHeaderBar';
@@ -44,7 +39,6 @@ import { ScrollToTopButton } from '../components/ui/ScrollToTopButton';
 import { WindSyncDiscrepancyModal } from '../components/ui/WindSyncDiscrepancyModal';
 import { WelcomeOnboardingModal } from '../components/ui/WelcomeOnboardingModal';
 import { GlobalCommandPaletteModal } from '../components/ui/GlobalCommandPaletteModal';
-import { usePwaOfflineState } from '../pwa/pwaManager';
 
 const INSTALLATIONS_CHILD_ITEMS = [
   { to: '/validacion', label: 'Validación y Versiones', icon: ShieldCheck },
@@ -75,10 +69,125 @@ export const ADMIN_SUBSECTIONS = [
   { id: 'admin-sec-history', label: 'Historial', icon: History },
 ] as const;
 
+export const PspnetMeshBrandIcon: React.FC<{ className?: string }> = ({
+  className = 'h-9 w-9',
+}) => (
+  <svg
+    viewBox="0 0 44 44"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <defs>
+      <linearGradient
+        id="pspBrandMeshGrad"
+        x1="6"
+        y1="8"
+        x2="38"
+        y2="36"
+        gradientUnits="userSpaceOnUse"
+      >
+        <stop offset="0%" stopColor="#2dd4bf" />
+        <stop offset="50%" stopColor="#0ea5e9" />
+        <stop offset="100%" stopColor="#3b82f6" />
+      </linearGradient>
+    </defs>
+    {/* Malla cuadrilátera inclinada con sus dos diagonales internas */}
+    <line
+      x1="11"
+      y1="14"
+      x2="33"
+      y2="9"
+      stroke="url(#pspBrandMeshGrad)"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+    />
+    <line
+      x1="33"
+      y1="9"
+      x2="32"
+      y2="32"
+      stroke="url(#pspBrandMeshGrad)"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+    />
+    <line
+      x1="32"
+      y1="32"
+      x2="10"
+      y2="35"
+      stroke="url(#pspBrandMeshGrad)"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+    />
+    <line
+      x1="10"
+      y1="35"
+      x2="11"
+      y2="14"
+      stroke="url(#pspBrandMeshGrad)"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+    />
+    <line
+      x1="11"
+      y1="14"
+      x2="32"
+      y2="32"
+      stroke="url(#pspBrandMeshGrad)"
+      strokeWidth="2"
+      strokeLinecap="round"
+      opacity="0.85"
+    />
+    <line
+      x1="10"
+      y1="35"
+      x2="33"
+      y2="9"
+      stroke="url(#pspBrandMeshGrad)"
+      strokeWidth="2"
+      strokeLinecap="round"
+      opacity="0.85"
+    />
+    {/* 4 nodos anulares (esmeralda arriba-izquierda y abajo-derecha; azul arriba-derecha y abajo-izquierda) */}
+    <circle
+      cx="11"
+      cy="14"
+      r="4.1"
+      className="fill-white dark:fill-[#121a24]"
+      stroke="#2dd4bf"
+      strokeWidth="2.5"
+    />
+    <circle
+      cx="33"
+      cy="9"
+      r="4.1"
+      className="fill-white dark:fill-[#121a24]"
+      stroke="#3b82f6"
+      strokeWidth="2.5"
+    />
+    <circle
+      cx="10"
+      cy="35"
+      r="4.1"
+      className="fill-white dark:fill-[#121a24]"
+      stroke="#3b82f6"
+      strokeWidth="2.5"
+    />
+    <circle
+      cx="32"
+      cy="32"
+      r="4.1"
+      className="fill-white dark:fill-[#121a24]"
+      stroke="#2dd4bf"
+      strokeWidth="2.5"
+    />
+  </svg>
+);
+
 export const Layout: React.FC = () => {
-  const { settings, setTheme, readOnly, readOnlyReason, initError } =
-    useAppContext();
-  const isDark = (settings?.theme ?? 'dark') === 'dark';
+  const { readOnly, readOnlyReason, initError } = useAppContext();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -95,9 +204,10 @@ export const Layout: React.FC = () => {
   const isOnAdmin = location.pathname === '/administracion';
 
   const [installationsSubmenuOpen, setInstallationsSubmenuOpen] =
-    useState<boolean>(() =>
-      location.pathname === '/validacion' ||
-      location.pathname === '/exportaciones'
+    useState<boolean>(
+      () =>
+        location.pathname === '/validacion' ||
+        location.pathname === '/exportaciones'
     );
   const [supportSubmenuOpen, setSupportSubmenuOpen] = useState<boolean>(
     () => location.pathname === '/asistente'
@@ -109,12 +219,8 @@ export const Layout: React.FC = () => {
     getLocalDeviceAlias()
   );
 
-  const { canInstall, isStandalone, swReady, isOnline, promptInstall } =
-    usePwaOfflineState();
-
   const activeSectionParam = new URLSearchParams(location.search).get('sec');
 
-  // Auto-contraer cada desplegable al navegar a cualquier ruta fuera de su familia; auto-abrir si se entra en una subruta hija
   useEffect(() => {
     if (!isOnInstallationsFamily) {
       setInstallationsSubmenuOpen(false);
@@ -141,7 +247,6 @@ export const Layout: React.FC = () => {
     location.pathname,
   ]);
 
-  // Mantener reactivo "Usuario: nombre_del_dispositivo" cuando se renombre el equipo
   useEffect(() => {
     const syncAlias = () => setDeviceAlias(getLocalDeviceAlias());
     window.addEventListener('pspnet-multidevice-updated', syncAlias);
@@ -189,74 +294,16 @@ export const Layout: React.FC = () => {
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row dark:bg-[#0b1118] dark:text-slate-100">
       <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white md:sticky md:top-0 md:h-screen md:w-64 md:overflow-y-auto md:border-r md:border-b-0 dark:border-[#223042] dark:bg-[#121a24]">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-[#223042]">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500 ring-1 ring-emerald-500/30">
-              <Network className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-                PSPnet Manager
-              </span>
-              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Red Renovable · v{APP_VERSION}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-2 border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5 text-[11px] dark:border-[#223042] dark:bg-[#182230]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
-              <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-              <span>IndexedDB · v{CURRENT_SCHEMA_VERSION}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void setTheme(isDark ? 'light' : 'dark')}
-              title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#212e40] dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              {isDark ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Claro</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-slate-600" />
-                  <span>Oscuro</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            {!isOnline ? (
-              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                <WifiOff className="h-3 w-3" />
-                <span>Sin red · Modo Offline</span>
-              </span>
-            ) : isStandalone || swReady ? (
-              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                <span>✓ App Offline lista</span>
-              </span>
-            ) : (
-              <span className="text-[10px] text-slate-400">PWA Local</span>
-            )}
-
-            {canInstall && !isStandalone && (
-              <button
-                type="button"
-                onClick={() => void promptInstall()}
-                title="Instalar PSPnet Manager en escritorio o tablet para abrirla en campo sin internet"
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2 py-0.5 text-[10.5px] font-bold text-slate-950 shadow-sm hover:bg-emerald-400"
-              >
-                <Download className="h-3 w-3" />
-                <span>Instalar App</span>
-              </button>
-            )}
+        {/* Cabecera limpia de marca: Icono de malla de 4 nodos + PSPnet Manager + versión */}
+        <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4 dark:border-[#223042]">
+          <PspnetMeshBrandIcon className="h-9 w-9 shrink-0" />
+          <div>
+            <span className="block text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
+              PSPnet Manager
+            </span>
+            <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+              v{APP_VERSION}
+            </span>
           </div>
         </div>
 
@@ -490,7 +537,7 @@ export const Layout: React.FC = () => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Cabecera superior en 3 zonas: Izquierda ("Usuario: nombre_del_dispositivo"), Centro (Buscador general centrado), Derecha (Sincronización / Deshacer) */}
+        {/* Cabecera superior en 3 zonas: Izquierda ("Usuario: nombre_del_dispositivo"), Centro (Buscador general centrado), Derecha (Sincronización + Campana de avisos + Interruptor Claro/Oscuro) */}
         <header className="grid grid-cols-1 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-6 xl:grid-cols-[1fr_minmax(320px,460px)_1fr] dark:border-[#223042] dark:bg-[#121a24]">
           {/* Izquierda: Usuario: nombre_del_dispositivo */}
           <div className="flex items-center justify-start">
@@ -530,7 +577,7 @@ export const Layout: React.FC = () => {
             </button>
           </div>
 
-          {/* Derecha: Deshacer / Revertir / Sincronización */}
+          {/* Derecha: Deshacer / Revertir / Sincronización / Campana de avisos / Conmutador Claro-Oscuro */}
           <div className="flex items-center justify-end">
             <GlobalSyncHeaderBar />
           </div>

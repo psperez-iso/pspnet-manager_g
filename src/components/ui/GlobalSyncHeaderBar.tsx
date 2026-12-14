@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertCircle,
+  Bell,
   AlertTriangle,
   CheckCircle2,
   Download,
@@ -10,6 +11,7 @@ import {
   FolderOpen,
   GitMerge,
   Laptop,
+  Moon,
   PenLine,
   Redo2,
   RefreshCw,
@@ -43,7 +45,8 @@ import { SelectiveInstallationMergeModal } from './SelectiveInstallationMergeMod
 import { useAppContext } from '../../app/AppContext';
 
 export const GlobalSyncHeaderBar: React.FC = () => {
-  const { settings, refreshSettings, readOnly } = useAppContext();
+  const { settings, setTheme, refreshSettings, readOnly } = useAppContext();
+  const isDark = (settings?.theme ?? 'dark') === 'dark';
   const location = useLocation();
   const isHomePage = location.pathname === '/';
 
@@ -459,6 +462,86 @@ export const GlobalSyncHeaderBar: React.FC = () => {
           <AlertCircle className="h-3.5 w-3.5" />
         )}
         <span>Sincronización</span>
+      </button>
+
+      {/* Campana de avisos de discrepancias ("Ver más" de Sincronización) con punto rojo activo si existen avisos */}
+      {(() => {
+        const discrepancyItemsCount =
+          health.newestFileComparison?.discrepancyReport.items.length ?? 0;
+        const hasRedDot = discrepancyItemsCount > 0;
+        return (
+          <button
+            type="button"
+            aria-label={
+              hasRedDot
+                ? `Avisos de sincronización (${discrepancyItemsCount} diferencias detectadas)`
+                : 'Avisos de sincronización (sin discrepancias pendientes)'
+            }
+            title={
+              hasRedDot
+                ? `${discrepancyItemsCount} aviso(s) de discrepancias con el JSON de la carpeta — Pulsa para abrir la auditoría detallada («Ver más»)`
+                : health.newestFileComparison
+                  ? '0 discrepancias pendientes — Pulsa para abrir el inspector de sincronización'
+                  : 'Sin avisos detallados de comparación JSON — Pulsa para revisar Sincronización'
+            }
+            onClick={() => {
+              setShowDetailsPopover(false);
+              if (health.newestFileComparison) {
+                setShowDetailedModal(true);
+              } else {
+                void runCheck(true);
+              }
+            }}
+            className="relative inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#182230]"
+          >
+            <Bell className="h-[18px] w-[18px] stroke-[2.1]" />
+            {hasRedDot && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#121a24]"
+              />
+            )}
+          </button>
+        );
+      })()}
+
+      {/* Interruptor deslizante (pill toggle) de Modo Claro / Modo Oscuro adaptado a ambos temas */}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isDark}
+        aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+        title={isDark ? 'Modo oscuro activo — Pulsa para cambiar a modo claro' : 'Modo claro activo — Pulsa para cambiar a modo oscuro'}
+        onClick={() => void setTheme(isDark ? 'light' : 'dark')}
+        className="relative inline-flex h-7 w-[54px] shrink-0 cursor-pointer items-center rounded-full border border-slate-300/90 bg-slate-200/90 p-0.5 shadow-inner transition-colors duration-200 hover:border-slate-400 dark:border-[#2a3a4e] dark:bg-[#182230] dark:hover:border-slate-500"
+      >
+        {/* Icono de Luna visible en el hueco izquierdo cuando está en Modo Oscuro */}
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-2 flex items-center justify-center transition-opacity duration-200 ${
+            isDark ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <Moon className="h-3.5 w-3.5 text-sky-300" />
+        </span>
+
+        {/* Icono de Sol visible en el hueco derecho cuando está en Modo Claro */}
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute right-2 flex items-center justify-center transition-opacity duration-200 ${
+            isDark ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <Sun className="h-3.5 w-3.5 text-slate-600" />
+        </span>
+
+        {/* Círculo deslizante */}
+        <span
+          aria-hidden="true"
+          className={`h-5 w-5 rounded-full bg-white shadow-sm ring-1 ring-slate-900/5 transition-transform duration-200 dark:bg-[#2a3a4e] dark:ring-white/15 ${
+            isDark ? 'translate-x-[26px]' : 'translate-x-0.5'
+          }`}
+        />
       </button>
 
       {showDetailsPopover && (

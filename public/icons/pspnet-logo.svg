@@ -1,6 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#10B981"/>
-  <path d="M20 42C20 31 29 22 40 22H44V26C44 37 35 46 24 46H20V42Z" stroke="#06281E" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M20 46L36 30" stroke="#06281E" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="42" cy="24" r="3" fill="#06281E"/>
+  <defs>
+    <linearGradient id="pspMeshGrad" x1="10" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="50%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0f172a"/>
+  <!-- Enlaces de malla entre los 4 nodos -->
+  <line x1="18" y1="22" x2="47" y2="15" stroke="url(#pspMeshGrad)" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="47" y1="15" x2="46" y2="46" stroke="url(#pspMeshGrad)" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="46" y1="46" x2="17" y2="49" stroke="url(#pspMeshGrad)" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="17" y1="49" x2="18" y2="22" stroke="url(#pspMeshGrad)" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="18" y1="22" x2="46" y2="46" stroke="url(#pspMeshGrad)" stroke-width="2.8" stroke-linecap="round" opacity="0.88"/>
+  <line x1="17" y1="49" x2="47" y2="15" stroke="url(#pspMeshGrad)" stroke-width="2.8" stroke-linecap="round" opacity="0.88"/>
+  <!-- 4 nodos circulares con centro oscuro (esmeralda arriba-izq y abajo-der, azul arriba-der y abajo-izq) -->
+  <circle cx="18" cy="22" r="5.6" fill="#0f172a" stroke="#2dd4bf" stroke-width="3.4"/>
+  <circle cx="47" cy="15" r="5.6" fill="#0f172a" stroke="#3b82f6" stroke-width="3.4"/>
+  <circle cx="17" cy="49" r="5.6" fill="#0f172a" stroke="#3b82f6" stroke-width="3.4"/>
+  <circle cx="46" cy="46" r="5.6" fill="#0f172a" stroke="#2dd4bf" stroke-width="3.4"/>
 </svg>

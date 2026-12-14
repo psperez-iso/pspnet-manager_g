@@ -21,8 +21,11 @@ import {
   Trash2,
   Undo2,
   Upload,
+  WifiOff,
 } from 'lucide-react';
 import { useAppContext } from '../../app/AppContext';
+import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../../storage/version';
+import { usePwaOfflineState } from '../../pwa/pwaManager';
 import {
   DEFAULT_INSTALLATION_TYPE_COLORS,
   DEFAULT_REALISTIC_ROLE_ICONS,
@@ -105,6 +108,9 @@ import {
 } from '../../utils/sanitize';
 
 export const AdminPage: React.FC = () => {
+  const { canInstall, isStandalone, swReady, isOnline, promptInstall } =
+    usePwaOfflineState();
+
   const {
     settings,
     setTheme,
@@ -774,13 +780,57 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Administración y Sincronización
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Sincronización automática con carpeta JSON, copias/reset, cola de deshacer, catálogo ampliable de iconos y reglas globales.
-        </p>
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Administración y Sincronización
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Sincronización automática con carpeta JSON, copias/reset, cola de deshacer, catálogo ampliable de iconos y reglas globales.
+          </p>
+        </div>
+
+        {/* Estado técnico local (IndexedDB + Estado Offline PWA + Instalar App) trasladado a la cabecera de Administración */}
+        <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
+          <div className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+            <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            <span>
+              IndexedDB · v{CURRENT_SCHEMA_VERSION} (App v{APP_VERSION})
+            </span>
+          </div>
+
+          <span className="text-slate-300 dark:text-slate-700">|</span>
+
+          {!isOnline ? (
+            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+              <WifiOff className="h-3.5 w-3.5" />
+              <span>Sin red · Modo Offline activo</span>
+            </span>
+          ) : isStandalone || swReady ? (
+            <span
+              title="Todos los archivos de la aplicación están guardados en la caché local del navegador (Service Worker) para poder abrirla sin internet."
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+            >
+              <span>✓ App Offline lista</span>
+            </span>
+          ) : (
+            <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-400">
+              PWA Local
+            </span>
+          )}
+
+          {canInstall && !isStandalone && (
+            <button
+              type="button"
+              onClick={() => void promptInstall()}
+              title="Instalar PSPnet Manager en escritorio o tablet para abrirla en campo sin internet"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1 text-[11px] font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Instalar App</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <FloatingTopNotice

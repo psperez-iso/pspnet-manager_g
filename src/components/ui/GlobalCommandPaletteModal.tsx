@@ -4,7 +4,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowRight,
   Cable,
-  Crosshair,
   FolderTree,
   Network,
   Search,
@@ -662,14 +661,14 @@ export const GlobalCommandPaletteModal: React.FC<
                         {item.diagramCenterRoute && (
                           <button
                             type="button"
+                            aria-label="Abrir en Esquemas"
                             onClick={() =>
                               triggerNavigation(item.diagramCenterRoute!)
                             }
                             title="Abrir el esquema de la planta y centrar este elemento"
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-800 transition hover:bg-emerald-500/25 dark:text-emerald-300"
                           >
-                            <Crosshair className="h-3 w-3" />
-                            <span>Esquema</span>
+                            <Network className="h-3.5 w-3.5" />
                           </button>
                         )}
 
