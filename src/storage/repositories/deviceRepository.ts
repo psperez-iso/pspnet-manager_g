@@ -101,6 +101,14 @@ export class DeviceRepository {
     return this.database.devices.get(id);
   }
 
+  async listAll(includeHidden = true): Promise<Device[]> {
+    const items = await this.database.devices.toArray();
+    const filtered = includeHidden ? items : items.filter((d) => !d.isHidden);
+    return filtered.sort((a, b) =>
+      a.name.localeCompare(b.name, 'es', { numeric: true })
+    );
+  }
+
   async listByInstallation(
     installationId: string,
     includeHidden = true
