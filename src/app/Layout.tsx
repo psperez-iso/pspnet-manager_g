@@ -15,7 +15,6 @@ import {
   FolderSync,
   HardDrive,
   History,
-  Laptop,
   LayoutDashboard,
   LifeBuoy,
   Network,
@@ -93,7 +92,6 @@ export const PspnetMeshBrandIcon: React.FC<{ className?: string }> = ({
         <stop offset="100%" stopColor="#3b82f6" />
       </linearGradient>
     </defs>
-    {/* Malla cuadrilátera inclinada con sus dos diagonales internas */}
     <line
       x1="11"
       y1="14"
@@ -150,7 +148,6 @@ export const PspnetMeshBrandIcon: React.FC<{ className?: string }> = ({
       strokeLinecap="round"
       opacity="0.85"
     />
-    {/* 4 nodos anulares (esmeralda arriba-izquierda y abajo-derecha; azul arriba-derecha y abajo-izquierda) */}
     <circle
       cx="11"
       cy="14"
@@ -294,7 +291,6 @@ export const Layout: React.FC = () => {
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row dark:bg-[#0b1118] dark:text-slate-100">
       <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white md:sticky md:top-0 md:h-screen md:w-64 md:overflow-y-auto md:border-r md:border-b-0 dark:border-[#223042] dark:bg-[#121a24]">
-        {/* Cabecera limpia de marca: Icono de malla de 4 nodos + PSPnet Manager + versión */}
         <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4 dark:border-[#223042]">
           <PspnetMeshBrandIcon className="h-9 w-9 shrink-0" />
           <div>
@@ -307,7 +303,6 @@ export const Layout: React.FC = () => {
           </div>
         </div>
 
-        {/* Orden exacto lateral: Inicio -> Instalaciones (desplegable) -> Inventario -> Esquemas -> Aerogeneradores -> Cargar Plantilla -> Soporte (desplegable) -> Administración (desplegable) */}
         <nav
           aria-label="Navegación principal"
           className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-x-visible"
@@ -328,7 +323,7 @@ export const Layout: React.FC = () => {
             <span>Inicio</span>
           </NavLink>
 
-          {/* 2. Instalaciones (con desplegable de Validación y Versiones + Exportación Documental) */}
+          {/* 2. Instalaciones */}
           <div className="flex flex-col">
             <div
               className={`flex items-center justify-between rounded-xl transition-colors ${
@@ -408,7 +403,7 @@ export const Layout: React.FC = () => {
             </NavLink>
           ))}
 
-          {/* 7. Soporte (con desplegable de Asistente Técnico) */}
+          {/* 7. Soporte */}
           <div className="flex flex-col">
             <div
               className={`flex items-center justify-between rounded-xl transition-colors ${
@@ -470,7 +465,7 @@ export const Layout: React.FC = () => {
             )}
           </div>
 
-          {/* 8. Administración (con desplegable de subsecciones) */}
+          {/* 8. Administración */}
           <div className="flex flex-col">
             <div
               className={`flex items-center justify-between rounded-xl transition-colors ${
@@ -537,33 +532,15 @@ export const Layout: React.FC = () => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Cabecera superior en 3 zonas: Izquierda ("Usuario: nombre_del_dispositivo"), Centro (Buscador general centrado), Derecha (Sincronización + Campana de avisos + Interruptor Claro/Oscuro) */}
-        <header className="grid grid-cols-1 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-6 xl:grid-cols-[1fr_minmax(320px,460px)_1fr] dark:border-[#223042] dark:bg-[#121a24]">
-          {/* Izquierda: Usuario: nombre_del_dispositivo */}
-          <div className="flex items-center justify-start">
-            <div
-              title="Identificador de este equipo (puedes renombrarlo dentro del botón Sincronización)"
-              className="inline-flex max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200"
-            >
-              <Laptop className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-              <span className="truncate">
-                <span className="font-normal text-slate-500 dark:text-slate-400">
-                  Usuario:{' '}
-                </span>
-                <strong className="font-bold text-slate-900 dark:text-white">
-                  {deviceAlias}
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          {/* Centro: Barra de buscar general centrada */}
-          <div className="flex items-center justify-center">
+        {/* Cabecera superior en UNA SOLA LÍNEA: Izquierda (Buscador general) | Derecha (Última copia JSON + Sincronización + Campana + Modo Claro/Oscuro + Usuario) */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-2.5 md:flex-nowrap md:px-6 dark:border-[#223042] dark:bg-[#121a24]">
+          {/* Izquierda: Buscador general */}
+          <div className="flex min-w-0 flex-1 items-center justify-start">
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               title="Abrir buscador general instantáneo (Ctrl + K)"
-              className="inline-flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:border-emerald-500 hover:text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-white"
+              className="inline-flex w-full max-w-[360px] items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:border-emerald-500 hover:text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-white"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
@@ -577,9 +554,9 @@ export const Layout: React.FC = () => {
             </button>
           </div>
 
-          {/* Derecha: Deshacer / Revertir / Sincronización / Campana de avisos / Conmutador Claro-Oscuro */}
-          <div className="flex items-center justify-end">
-            <GlobalSyncHeaderBar />
+          {/* Derecha en una sola línea: Controles de sincronización + Campana + Conmutador Claro/Oscuro + Usuario */}
+          <div className="flex shrink-0 items-center justify-end">
+            <GlobalSyncHeaderBar deviceAlias={deviceAlias} />
           </div>
         </header>
 

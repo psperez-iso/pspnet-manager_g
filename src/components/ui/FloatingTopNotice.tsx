@@ -73,7 +73,7 @@ export const FloatingTopNotice: React.FC<FloatingTopNoticeProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed top-4 right-4 left-4 z-[95] flex justify-center">
+    <div className="pointer-events-none fixed top-4 right-4 left-4 z-[115] flex justify-center">
       <div
         role={variant === 'error' ? 'alert' : 'status'}
         style={transitionStyle}

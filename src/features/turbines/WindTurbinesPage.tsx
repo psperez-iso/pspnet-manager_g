@@ -124,24 +124,6 @@ export const WindTurbinesPage: React.FC = () => {
   const [tbPageSize, setTbPageSize] = useState<number>(100);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [errorFading, setErrorFading] = useState(false);
-
-  useEffect(() => {
-    if (!errorMsg) {
-      setErrorFading(false);
-      return;
-    }
-    setErrorFading(false);
-    const fadeTimer = window.setTimeout(() => setErrorFading(true), 26_500);
-    const clearTimer = window.setTimeout(() => {
-      setErrorMsg(null);
-      setErrorFading(false);
-    }, 30_000);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [errorMsg]);
 
   const allInstallations = useLiveQuery(
     () => installationRepository.listAll(),
@@ -678,9 +660,9 @@ export const WindTurbinesPage: React.FC = () => {
       )}
 
       <FloatingTopNotice
-        message={!modalOpen ? (errorMsg ?? feedback) : null}
+        message={errorMsg ?? feedback}
         variant={errorMsg ? 'error' : 'success'}
-        durationMs={30000}
+        durationMs={errorMsg ? 15000 : 6000}
         onClose={() => {
           if (errorMsg) setErrorMsg(null);
           else setFeedback(null);
@@ -1435,23 +1417,6 @@ export const WindTurbinesPage: React.FC = () => {
                   />
                 </div>
               </div>
-
-              {errorMsg && (
-                <div
-                  className={`flex items-center justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-700 transition-opacity duration-[3500ms] dark:text-red-300 ${
-                    errorFading ? 'opacity-0' : 'opacity-100'
-                  }`}
-                >
-                  <span>{errorMsg}</span>
-                  <button
-                    type="button"
-                    onClick={() => setErrorMsg(null)}
-                    className="shrink-0 underline hover:text-red-950 dark:hover:text-white"
-                  >
-                    Cerrar
-                  </button>
-                </div>
-              )}
 
               <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-[#223042]">
                 <button

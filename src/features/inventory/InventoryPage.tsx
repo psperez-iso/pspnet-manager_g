@@ -51,6 +51,7 @@ import {
   type DeviceSearchFilters,
 } from '../../storage/repositories/deviceRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { TablePaginationBar } from '../../components/ui/TablePaginationBar';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import {
@@ -1242,30 +1243,15 @@ export const InventoryPage: React.FC = () => {
         </section>
       )}
 
-      {feedback && (
-        <div
-          role="status"
-          className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200"
-        >
-          <span>{feedback}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="ml-4 underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs font-medium text-red-700 dark:text-red-300"
-        >
-          {errorMsg}
-        </div>
-      )}
+      <FloatingTopNotice
+        message={errorMsg ?? feedback}
+        variant={errorMsg ? 'error' : 'success'}
+        durationMs={errorMsg ? 12000 : 6000}
+        onClose={() => {
+          if (errorMsg) setErrorMsg(null);
+          else setFeedback(null);
+        }}
+      />
 
       {showNetworksPanel && selectedInstallation && (
         <NetworksManagerPanel

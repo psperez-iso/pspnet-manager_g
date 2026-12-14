@@ -44,6 +44,7 @@ import { interfaceRepository } from '../../storage/repositories/interfaceReposit
 import { ipAddressRepository } from '../../storage/repositories/ipAddressRepository';
 import { networkRepository } from '../../storage/repositories/networkRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { useAppContext } from '../../app/AppContext';
 
 interface DeviceAddressingModalProps {
@@ -572,20 +573,15 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
           </button>
         </div>
 
-        {feedback && (
-          <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200">
-            {feedback}
-          </div>
-        )}
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-700 dark:text-red-300"
-          >
-            {errorMsg}
-          </div>
-        )}
+        <FloatingTopNotice
+          message={errorMsg ?? feedback}
+          variant={errorMsg ? 'error' : 'success'}
+          durationMs={errorMsg ? 12000 : 5000}
+          onClose={() => {
+            if (errorMsg) setErrorMsg(null);
+            else setFeedback(null);
+          }}
+        />
 
         {/* TAB 1: DIRECCIONAMIENTO IP */}
         {activeTab === 'ips' && (

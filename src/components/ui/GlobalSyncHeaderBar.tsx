@@ -44,8 +44,15 @@ import { MultiDeviceActivityPanel } from './MultiDeviceActivityPanel';
 import { SyncDiscrepanciesInspectorModal } from './SyncDiscrepanciesInspectorModal';
 import { SelectiveInstallationMergeModal } from './SelectiveInstallationMergeModal';
 import { useAppContext } from '../../app/AppContext';
+import { FloatingTopNotice } from './FloatingTopNotice';
 
-export const GlobalSyncHeaderBar: React.FC = () => {
+export interface GlobalSyncHeaderBarProps {
+  deviceAlias?: string;
+}
+
+export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
+  deviceAlias,
+}) => {
   const { settings, setTheme, refreshSettings, readOnly } = useAppContext();
   const isDark = (settings?.theme ?? 'dark') === 'dark';
   const location = useLocation();
@@ -91,7 +98,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const [showDetailedModal, setShowDetailedModal] = useState(false);
 
   const [syncBadgeText, setSyncBadgeText] = useState<string | null>(null);
-  const [syncBadgeFading, setSyncBadgeFading] = useState(false);
 
   const [latestUndo, setLatestUndo] = useState<AppRevertCheckpoint | null>(
     appActionUndoService.getLatestUndo()
@@ -129,21 +135,7 @@ export const GlobalSyncHeaderBar: React.FC = () => {
 
   const triggerFiveSecondSyncedBanner = (fileName: string) => {
     setSyncBadgeText(`SINCRONIZADO · ${fileName}`);
-    setSyncBadgeFading(false);
   };
-
-  useEffect(() => {
-    if (!syncBadgeText) return;
-    const fadeTimer = window.setTimeout(() => setSyncBadgeFading(true), 3900);
-    const clearTimer = window.setTimeout(() => {
-      setSyncBadgeText(null);
-      setSyncBadgeFading(false);
-    }, 5000);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [syncBadgeText]);
 
   const changeLogsCount = useLiveQuery(() => db.changeLogs.count(), [], 0);
   const inactiveDaysThreshold =
@@ -363,7 +355,13 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const peersPending = multiReport.peersWithPendingChanges;
 
   return (
-    <div className="relative flex flex-wrap items-center justify-end gap-2.5">
+    <div className="relative flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+      <FloatingTopNotice
+        message={syncBadgeText}
+        variant="success"
+        durationMs={5000}
+        onClose={() => setSyncBadgeText(null)}
+      />
       {latestUndo && !readOnly && (
         <button
           type="button"
@@ -393,12 +391,12 @@ export const GlobalSyncHeaderBar: React.FC = () => {
       )}
 
       {isHomePage && (
-        <span className="hidden text-[11px] text-slate-500 lg:inline dark:text-slate-400">
-          Última copia JSON registrada (hora España):{' '}
+        <span className="hidden shrink-0 text-[11px] whitespace-nowrap text-slate-500 lg:inline dark:text-slate-400">
+          Última copia JSON:{' '}
           <strong className="text-slate-700 dark:text-slate-200">
             {settings?.lastBackupAt
               ? formatDateTimeEs(settings.lastBackupAt)
-              : 'Ninguna todavía'}
+              : 'Ninguna'}
           </strong>
         </span>
       )}
@@ -424,16 +422,6 @@ export const GlobalSyncHeaderBar: React.FC = () => {
         <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
           <PenLine className="h-3 w-3 shrink-0" />
           <span>Editando sobre sistema sincronizado</span>
-        </span>
-      )}
-
-      {syncBadgeText && (
-        <span
-          className={`rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition-opacity duration-1000 dark:text-emerald-300 ${
-            syncBadgeFading ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          {syncBadgeText}
         </span>
       )}
 
@@ -544,6 +532,24 @@ export const GlobalSyncHeaderBar: React.FC = () => {
           }`}
         />
       </button>
+
+      {/* Etiqueta Usuario: nombre_del_dispositivo situada justo a la derecha del botón de cambio de modo */}
+      {deviceAlias && (
+        <div
+          title="Identificador de este equipo (puedes renombrarlo dentro del botón Sincronización)"
+          className="inline-flex max-w-[190px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200"
+        >
+          <Laptop className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          <span className="truncate">
+            <span className="font-normal text-slate-500 dark:text-slate-400">
+              Usuario:{' '}
+            </span>
+            <strong className="font-bold text-slate-900 dark:text-white">
+              {deviceAlias}
+            </strong>
+          </span>
+        </div>
+      )}
 
       {showDetailsPopover && (
         <div className="absolute top-10 right-0 z-50 w-[520px] max-w-[95vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-[#2a3a4e] dark:bg-[#182230]">
