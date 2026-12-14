@@ -1573,7 +1573,6 @@ export const InventoryPage: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                 <thead>
@@ -1599,12 +1598,7 @@ export const InventoryPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
-                  {visibleTopRows
-                    .slice(
-                      (Math.min(Math.max(1, invPage), Math.max(1, Math.ceil(visibleTopRows.length / invPageSize))) - 1) * invPageSize,
-                      Math.min(Math.max(1, invPage), Math.max(1, Math.ceil(visibleTopRows.length / invPageSize))) * invPageSize
-                    )
-                    .map((item) => {
+                  {visibleTopRows.slice((Math.min(Math.max(1, invPage), Math.max(1, Math.ceil(visibleTopRows.length / invPageSize))) - 1) * invPageSize, Math.min(Math.max(1, invPage), Math.max(1, Math.ceil(visibleTopRows.length / invPageSize))) * invPageSize).map((item) => {
                     const { device: dev } = item;
                     const childRows = membersByClusterId.get(dev.id) ?? [];
                     const isExpanded = expandedClusters.has(dev.id);
@@ -1651,7 +1645,6 @@ export const InventoryPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          )}
 
           <TablePaginationBar
             totalItems={visibleTopRows.length}
@@ -1661,6 +1654,7 @@ export const InventoryPage: React.FC = () => {
             onPageChange={setInvPage}
             onPageSizeChange={setInvPageSize}
           />
+          )}
         </section>
       )}
 
