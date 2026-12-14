@@ -633,14 +633,26 @@ export const WindTurbinesPage: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() =>
-                {sortedItems
-                  .slice(
-                    (Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) - 1) * tbPageSize,
-                    Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) * tbPageSize
-                  )
-                  .map((item) => {
-              }
+              onClick={() => {
+                const startIdx =
+                  (Math.min(
+                    Math.max(1, tbPage),
+                    Math.max(1, Math.ceil(sortedItems.length / tbPageSize))
+                  ) -
+                    1) *
+                  tbPageSize;
+                const pageSlice = sortedItems.slice(
+                  startIdx,
+                  startIdx + tbPageSize
+                );
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  for (const item of pageSlice) {
+                    next.add(item.turbine.id);
+                  }
+                  return next;
+                });
+              }}
               className="font-semibold text-emerald-700 underline dark:text-emerald-300"
             >
               Marcar visibles
@@ -1164,7 +1176,6 @@ export const WindTurbinesPage: React.FC = () => {
             onPageChange={setTbPage}
             onPageSizeChange={setTbPageSize}
           />
-            </div>
         </section>
       )}
 

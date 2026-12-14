@@ -1661,7 +1661,6 @@ export const InventoryPage: React.FC = () => {
             onPageChange={setInvPage}
             onPageSizeChange={setInvPageSize}
           />
-            </div>
         </section>
       )}
 
