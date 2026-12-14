@@ -1573,6 +1573,7 @@ export const InventoryPage: React.FC = () => {
               </p>
             </div>
           ) : (
+            <div>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                 <thead>
@@ -1660,6 +1661,7 @@ export const InventoryPage: React.FC = () => {
             onPageChange={setInvPage}
             onPageSizeChange={setInvPageSize}
           />
+            </div>
         </section>
       )}
 
