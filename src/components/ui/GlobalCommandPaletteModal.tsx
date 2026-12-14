@@ -84,7 +84,7 @@ export function buildOrderedCommandPaletteResults(params: {
     location: string;
     nominalPowerMw?: number;
     turbineTechnologists?: string[];
-    notes: string;
+    notes?: string;
   }>;
   devices: Array<{
     id: string;
@@ -93,9 +93,9 @@ export function buildOrderedCommandPaletteResults(params: {
     name: string;
     role: string;
     vendor: string;
-    model: string;
-    serialNumber: string;
-    notes: string;
+    model?: string;
+    serialNumber?: string;
+    notes?: string;
   }>;
   ipAddresses: Array<{
     id: string;
@@ -113,9 +113,9 @@ export function buildOrderedCommandPaletteResults(params: {
     installationId: string;
     turbineNumber: string;
     technologist: string;
-    model: string;
-    plcType: string;
-    swVersion: string;
+    model?: string;
+    plcType?: string;
+    swVersion?: string;
     avifaunaTechnologist?: string;
     chiropteraTechnologist?: string;
   }>;
@@ -123,7 +123,7 @@ export function buildOrderedCommandPaletteResults(params: {
     id: string;
     installationId: string;
     name: string;
-    notes: string;
+    notes?: string;
   }>;
   networks: Array<{
     id: string;
@@ -210,7 +210,7 @@ export function buildOrderedCommandPaletteResults(params: {
   if (enabledKinds.has('installation')) {
     const matchedInsts = installations
       .filter((inst) => {
-        const hay = `${inst.name} ${inst.code ?? ''} ${INSTALLATION_TYPE_LABELS[inst.type]} ${inst.location} ${(inst.turbineTechnologists ?? []).join(' ')} ${inst.notes}`;
+        const hay = `${inst.name} ${inst.code ?? ''} ${INSTALLATION_TYPE_LABELS[inst.type]} ${inst.location} ${(inst.turbineTechnologists ?? []).join(' ')} ${inst.notes ?? ''}`;
         return matchesAllTokens(hay);
       })
       .sort((a, b) => {
@@ -244,7 +244,7 @@ export function buildOrderedCommandPaletteResults(params: {
       const inst = instMap.get(dev.installationId);
       const grp = dev.groupId ? grpMap.get(dev.groupId) : undefined;
       const roleLbl = resolveRoleLabel(dev.role);
-      const hay = `${dev.name} ${roleLbl} ${dev.vendor} ${dev.model} ${dev.serialNumber} ${grp?.name ?? ''} ${inst?.name ?? ''} ${inst?.code ?? ''} ${dev.notes}`;
+      const hay = `${dev.name} ${roleLbl} ${dev.vendor} ${dev.model ?? ''} ${dev.serialNumber ?? ''} ${grp?.name ?? ''} ${inst?.name ?? ''} ${inst?.code ?? ''} ${dev.notes ?? ''}`;
       if (!matchesAllTokens(hay)) continue;
 
       out.push({
@@ -291,7 +291,7 @@ export function buildOrderedCommandPaletteResults(params: {
     let tbAdded = 0;
     for (const tb of windTurbines) {
       const inst = instMap.get(tb.installationId);
-      const hay = `${tb.turbineNumber} ${tb.technologist} ${tb.model} ${tb.plcType} ${tb.swVersion} ${tb.avifaunaTechnologist ?? ''} ${tb.chiropteraTechnologist ?? ''} ${inst?.name ?? ''} ${inst?.code ?? ''}`;
+      const hay = `${tb.turbineNumber} ${tb.technologist} ${tb.model ?? ''} ${tb.plcType ?? ''} ${tb.swVersion ?? ''} ${tb.avifaunaTechnologist ?? ''} ${tb.chiropteraTechnologist ?? ''} ${inst?.name ?? ''} ${inst?.code ?? ''}`;
       if (!matchesAllTokens(hay)) continue;
 
       out.push({
@@ -313,7 +313,7 @@ export function buildOrderedCommandPaletteResults(params: {
     let grpAdded = 0;
     for (const grp of groups) {
       const inst = instMap.get(grp.installationId);
-      const hay = `${grp.name} ${inst?.name ?? ''} ${inst?.code ?? ''} ${grp.notes}`;
+      const hay = `${grp.name} ${inst?.name ?? ''} ${inst?.code ?? ''} ${grp.notes ?? ''}`;
       if (!matchesAllTokens(hay)) continue;
 
       out.push({
