@@ -47,6 +47,7 @@ import {
 } from '../../storage/repositories/installationRepository';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { TablePaginationBar } from '../../components/ui/TablePaginationBar';
 import { SpainLocationAutocomplete } from '../../components/ui/SpainLocationAutocomplete';
 import {
   InstallationTypeBadge,
@@ -188,6 +189,8 @@ export const InstallationsPage: React.FC = () => {
   );
 
   const [deleteTarget, setDeleteTarget] = useState<Installation | null>(null);
+  const [instPage, setInstPage] = useState<number>(1);
+  const [instPageSize, setInstPageSize] = useState<number>(50);
 
   const rawSummaries = useLiveQuery(
     () =>
@@ -1008,7 +1011,12 @@ export const InstallationsPage: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                setSelectedIds(new Set(summaries.map((s) => s.installation.id)))
+                {summaries
+                  .slice(
+                    (Math.min(Math.max(1, instPage), Math.max(1, Math.ceil(summaries.length / instPageSize))) - 1) * instPageSize,
+                    Math.min(Math.max(1, instPage), Math.max(1, Math.ceil(summaries.length / instPageSize))) * instPageSize
+                  )
+                  .map((item) => {
               }
               className="font-semibold text-emerald-700 underline dark:text-emerald-300"
             >
@@ -1092,6 +1100,14 @@ export const InstallationsPage: React.FC = () => {
               </label>
             ))}
           </div>
+          <TablePaginationBar
+            totalItems={summaries.length}
+            page={instPage}
+            pageSize={instPageSize}
+            itemNoun="instalaciones"
+            onPageChange={setInstPage}
+            onPageSizeChange={setInstPageSize}
+          />
         </section>
       )}
 

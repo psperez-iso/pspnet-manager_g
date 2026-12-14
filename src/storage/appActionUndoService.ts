@@ -2,7 +2,7 @@ import { db } from './db';
 import { generateId, nowIso } from '../utils/id';
 import { recordLocalEditInDeviceControl } from './multiDeviceControl';
 
-export const MAX_ACTION_REVERT_STEPS = 12;
+export const MAX_ACTION_REVERT_STEPS = 10;
 
 export interface AppRevertCheckpoint {
   id: string;
@@ -105,22 +105,6 @@ class AppActionUndoService {
     };
   }
 
-  private trimMemoryBudget(): void {
-    let approxBytes =
-      JSON.stringify(this.undoStack).length +
-      JSON.stringify(this.redoStack).length;
-    while (
-      approxBytes > 6_000_000 &&
-      (this.undoStack.length > 2 || this.redoStack.length > 1)
-    ) {
-      if (this.redoStack.length > 1) this.redoStack.pop();
-      else this.undoStack.pop();
-      approxBytes =
-        JSON.stringify(this.undoStack).length +
-        JSON.stringify(this.redoStack).length;
-    }
-  }
-
   async captureBeforeAction(label: string): Promise<void> {
     if (this.isRestoring || db.isReadOnly()) return;
     try {
@@ -129,9 +113,7 @@ class AppActionUndoService {
         0,
         MAX_ACTION_REVERT_STEPS
       );
-      // Cualquier acción nueva limpia la pila de rehacer/revertir
       this.redoStack = [];
-      this.trimMemoryBudget();
       this.notify();
       if (!label.startsWith('Importación de copia')) {
         void recordLocalEditInDeviceControl(label);
@@ -188,60 +170,58 @@ class AppActionUndoService {
           timestamp: nowIso(),
           operation: 'restore',
           entityType: 'system',
-          entityId: target.id,
+          entityId: 'action-revert',
           summary: logMessage,
         });
       }
     );
   }
 
-  /** Deshace el último cambio guardando el estado posterior en `redoStack` para poder revertir el deshacer. */
-  async undoLatest(): Promise<AppRevertCheckpoint | null> {
-    const target = this.undoStack[0];
-    if (!target) return null;
-    db.assertWritable();
+  async undoLastAction(): Promise<AppRevertCheckpoint | null> {
+    const latest = this.undoStack[0];
+    if (!latest || this.isRestoring || db.isReadOnly()) return null;
 
     this.isRestoring = true;
     try {
-      const stateBeforeUndo = await this.buildCurrentSnapshot(target.label);
+      const currentAsRedo = await this.buildCurrentSnapshot(
+        `Antes de revertir: ${latest.label}`
+      );
       await this.applyCheckpointTables(
-        target,
-        `Deshecho cambio: «${target.label}».`
+        latest,
+        `Deshecha acción: «${latest.label}».`
       );
       this.undoStack = this.undoStack.slice(1);
-      this.redoStack = [stateBeforeUndo, ...this.redoStack].slice(
+      this.redoStack = [currentAsRedo, ...this.redoStack].slice(
         0,
         MAX_ACTION_REVERT_STEPS
       );
-      this.trimMemoryBudget();
       this.notify();
-      return target;
+      return latest;
     } finally {
       this.isRestoring = false;
     }
   }
 
-  /** Revierte (rehace) el último cambio que se había deshecho. */
-  async redoLatest(): Promise<AppRevertCheckpoint | null> {
-    const target = this.redoStack[0];
-    if (!target) return null;
-    db.assertWritable();
+  async redoLastAction(): Promise<AppRevertCheckpoint | null> {
+    const latestRedo = this.redoStack[0];
+    if (!latestRedo || this.isRestoring || db.isReadOnly()) return null;
 
     this.isRestoring = true;
     try {
-      const stateBeforeRedo = await this.buildCurrentSnapshot(target.label);
+      const currentAsUndo = await this.buildCurrentSnapshot(
+        `Antes de rehacer: ${latestRedo.label}`
+      );
       await this.applyCheckpointTables(
-        target,
-        `Revertido cambio deshecho: «${target.label}».`
+        latestRedo,
+        `Rehecha acción: «${latestRedo.label}».`
       );
       this.redoStack = this.redoStack.slice(1);
-      this.undoStack = [stateBeforeRedo, ...this.undoStack].slice(
+      this.undoStack = [currentAsUndo, ...this.undoStack].slice(
         0,
         MAX_ACTION_REVERT_STEPS
       );
-      this.trimMemoryBudget();
       this.notify();
-      return target;
+      return latestRedo;
     } finally {
       this.isRestoring = false;
     }

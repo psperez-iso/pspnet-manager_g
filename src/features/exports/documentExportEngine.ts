@@ -1525,7 +1525,8 @@ function drawInstallationTopologyVectorPageInPdf(params: {
  */
 export async function buildAsBuiltIntegralDossierPdfForInstallation(
   installationId: string,
-  database: PSPnetDatabase = db
+  database: PSPnetDatabase = db,
+  options?: { fastVectorPlansOnly?: boolean }
 ): Promise<{ fileName: string; bytes: Uint8Array }> {
   const b = await loadScopedBundle([installationId], database);
   const inst = b.installations[0];
@@ -1780,7 +1781,9 @@ export async function buildAsBuiltIntegralDossierPdfForInstallation(
     pdf.addPage('a4', 'landscape');
     pageNum += 1;
 
-    const hiFi = await renderHighFidelityOffscreenDiagramPng({
+    const hiFi = options?.fastVectorPlansOnly
+      ? null
+      : await renderHighFidelityOffscreenDiagramPng({
       groups: b.groups,
       devices: b.devices,
       ipAddresses: b.ipAddresses,
@@ -2002,12 +2005,24 @@ export async function downloadSingleExportDocument(params: {
  * BOTÓN MAESTRO: Construye en memoria el Paquete Completo (.zip) ordenado por carpetas
  * con todos los libros Excel independientes + todos los PDFs + Dossiers As-Built por planta!
  */
+export interface BatchExportProgressInfo {
+  currentStep: number;
+  totalSteps: number;
+  label: string;
+}
+
 export async function buildMasterDocumentationPackageZip(params: {
   targetInstallationIds: string[] | 'all';
   excelStyleMode: ExcelExportStyleMode;
   database?: PSPnetDatabase;
+  onProgress?: (info: BatchExportProgressInfo) => void;
 }): Promise<{ fileName: string; bytes: Uint8Array; filesCount: number }> {
-  const { targetInstallationIds, excelStyleMode, database = db } = params;
+  const {
+    targetInstallationIds,
+    excelStyleMode,
+    database = db,
+    onProgress,
+  } = params;
   const bundle = await loadScopedBundle(targetInstallationIds, database);
   const stamp = getSpainFileTimestamp(false);
   const modeTag = excelStyleMode === 'raw' ? 'Bruto' : 'Ejecutivo';
@@ -2073,15 +2088,27 @@ export async function buildMasterDocumentationPackageZip(params: {
     data: buildLandscapeTablePdfBytes(healthSheet),
   });
 
-  for (const inst of bundle.installations) {
+  const fastVectorBatch = bundle.installations.length > 15;
+  const totalInsts = bundle.installations.length;
+  for (let i = 0; i < totalInsts; i += 1) {
+    const inst = bundle.installations[i];
+    onProgress?.({
+      currentStep: i + 1,
+      totalSteps: Math.max(1, totalInsts),
+      label: `Generando Dossier As-Built (${i + 1} de ${totalInsts}): ${inst.name}`,
+    });
     const dossier = await buildAsBuiltIntegralDossierPdfForInstallation(
       inst.id,
-      database
+      database,
+      { fastVectorPlansOnly: fastVectorBatch }
     );
     entries.push({
       path: `03_Entregables_Ejecutivos_y_Calidad/Dossiers_AsBuilt_Planta/${dossier.fileName}`,
       data: dossier.bytes,
     });
+    if (i % 10 === 9) {
+      await new Promise<void>((r) => setTimeout(r, 0));
+    }
   }
 
   // 00_Libro_Maestro_Consolidado_PSPnet.xlsx (en la raíz del ZIP con Portada, Dashboard con gráficos y TODAS las pestañas del resto de Excels!)
@@ -2124,6 +2151,7 @@ export async function downloadMasterDocumentationPackageZip(params: {
   targetInstallationIds: string[] | 'all';
   excelStyleMode: ExcelExportStyleMode;
   database?: PSPnetDatabase;
+  onProgress?: (info: BatchExportProgressInfo) => void;
 }): Promise<{ fileName: string; filesCount: number }> {
   const res = await buildMasterDocumentationPackageZip(params);
   triggerBinaryDownload(res.bytes, res.fileName, 'application/zip');

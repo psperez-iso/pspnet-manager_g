@@ -28,6 +28,8 @@ import {
 import { installationRepository } from '../../storage/repositories/installationRepository';
 import {
   downloadMasterDocumentationPackageZip,
+  type BatchExportProgressInfo,
+  type BatchExportProgressInfo,
   downloadSingleExportDocument,
   type ExcelExportStyleMode,
   type ExportDocumentCardId,
@@ -78,6 +80,8 @@ export const DocumentExportsPage: React.FC = () => {
     useState<ExcelExportStyleMode>('executive');
 
   const [busyTaskKey, setBusyTaskKey] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<BatchExportProgressInfo | null>(null);
+  const [exportProgress, setExportProgress] = useState<BatchExportProgressInfo | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -172,6 +176,7 @@ export const DocumentExportsPage: React.FC = () => {
       );
     } finally {
       setBusyTaskKey(null);
+      setExportProgress(null);
     }
   };
 
@@ -183,9 +188,15 @@ export const DocumentExportsPage: React.FC = () => {
     setBusyTaskKey('master-zip');
     setErrorMsg(null);
     try {
+      setExportProgress({
+        currentStep: 0,
+        totalSteps: Math.max(1, effectiveSelectedCount),
+        label: 'Preparando libros Excel y consolidado…',
+      });
       const res = await downloadMasterDocumentationPackageZip({
         targetInstallationIds: resolvedTargetIds,
         excelStyleMode,
+        onProgress: (info) => setExportProgress(info),
       });
       setFeedback(
         `Paquete documental completo descargado: «${res.fileName}» (${res.filesCount} archivos organizados en carpetas).`
@@ -198,6 +209,7 @@ export const DocumentExportsPage: React.FC = () => {
       );
     } finally {
       setBusyTaskKey(null);
+      setExportProgress(null);
     }
   };
 

@@ -141,6 +141,11 @@ export class DeviceRepository {
   }
 
   async search(filters: DeviceSearchFilters = {}): Promise<DeviceListItem[]> {
+    const scopedInstId =
+      filters.installationId && filters.installationId !== 'all'
+        ? filters.installationId
+        : null;
+
     const [
       installations,
       groups,
@@ -150,12 +155,42 @@ export class DeviceRepository {
       allNetworks,
       settings,
     ] = await Promise.all([
-      this.database.installations.toArray(),
-      this.database.groups.toArray(),
-      this.database.devices.toArray(),
-      this.database.ipAddresses.toArray(),
-      this.database.interfaces.toArray(),
-      this.database.networks.toArray(),
+      scopedInstId
+        ? this.database.installations
+            .where('id')
+            .equals(scopedInstId)
+            .toArray()
+        : this.database.installations.toArray(),
+      scopedInstId
+        ? this.database.groups
+            .where('installationId')
+            .equals(scopedInstId)
+            .toArray()
+        : this.database.groups.toArray(),
+      scopedInstId
+        ? this.database.devices
+            .where('installationId')
+            .equals(scopedInstId)
+            .toArray()
+        : this.database.devices.toArray(),
+      scopedInstId
+        ? this.database.ipAddresses
+            .where('installationId')
+            .equals(scopedInstId)
+            .toArray()
+        : this.database.ipAddresses.toArray(),
+      scopedInstId
+        ? this.database.interfaces
+            .where('installationId')
+            .equals(scopedInstId)
+            .toArray()
+        : this.database.interfaces.toArray(),
+      scopedInstId
+        ? this.database.networks
+            .where('installationId')
+            .equals(scopedInstId)
+            .toArray()
+        : this.database.networks.toArray(),
       this.database.appSettings.get('global'),
     ]);
 

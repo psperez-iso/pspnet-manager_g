@@ -1453,27 +1453,48 @@ export async function listAvailableBackupsInLinkedFolder(
     return { permissionState: perm, folderName: dirHandle.name, files: [] };
   }
 
-  const found: FolderBackupFileCandidate[] = [];
+  const rawJsonHandles: Array<{
+    name: string;
+    handle: FileSystemFileHandle;
+    lastModified: number;
+  }> = [];
   if (dirHandle.values) {
     for await (const entry of dirHandle.values()) {
       if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.json')) {
         try {
-          const fileHandle = entry as FileSystemFileHandle;
-          const file = await fileHandle.getFile();
-          const text = await file.text();
-          const parsed = JSON.parse(text) as Partial<QuickFullSnapshotFile>;
-          if (parsed.format === 'pspnet-manager-backup' && parsed.exportedAt) {
-            found.push({
-              fileName: entry.name,
-              exportedAt: parsed.exportedAt,
-              exportedAtMs: new Date(parsed.exportedAt).getTime(),
-              rawText: text,
-            });
-          }
+          const fh = entry as FileSystemFileHandle;
+          const metaFile = await fh.getFile();
+          rawJsonHandles.push({
+            name: entry.name,
+            handle: fh,
+            lastModified: metaFile.lastModified ?? 0,
+          });
         } catch {
-          // Ignorar archivos JSON ajenos
+          // Ignorar archivos inaccesibles
         }
       }
+    }
+  }
+
+  rawJsonHandles.sort((a, b) => b.lastModified - a.lastModified);
+
+  const found: FolderBackupFileCandidate[] = [];
+  for (const candidate of rawJsonHandles.slice(0, 6)) {
+    try {
+      const file = await candidate.handle.getFile();
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<QuickFullSnapshotFile>;
+      if (parsed.format === 'pspnet-manager-backup' && parsed.exportedAt) {
+        found.push({
+          fileName: candidate.name,
+          exportedAt: parsed.exportedAt,
+          exportedAtMs: new Date(parsed.exportedAt).getTime(),
+          rawText: text,
+        });
+        if (found.length >= 3) break;
+      }
+    } catch {
+      // Ignorar archivos JSON ajenos
     }
   }
 

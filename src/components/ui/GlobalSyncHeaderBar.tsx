@@ -209,7 +209,10 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   );
 
   useEffect(() => {
-    void runCheck(false);
+    const t = window.setTimeout(() => {
+      void runCheck(false);
+    }, 350);
+    return () => window.clearTimeout(t);
   }, [runCheck, changeLogsCount, settings?.lastBackupAt]);
 
   useEffect(() => {

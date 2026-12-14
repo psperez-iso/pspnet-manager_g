@@ -30,6 +30,7 @@ import {
   type WindTurbineListItem,
 } from '../../storage/repositories/windTurbineRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { TablePaginationBar } from '../../components/ui/TablePaginationBar';
 import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
 import { renderIconBySpec } from '../../components/ui/DeviceIconBadge';
 import {
@@ -119,6 +120,8 @@ export const WindTurbinesPage: React.FC = () => {
     TURBINE_EXPORT_COLS.slice(0, 9).map((c) => c.id)
   );
 
+  const [tbPage, setTbPage] = useState<number>(1);
+  const [tbPageSize, setTbPageSize] = useState<number>(100);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorFading, setErrorFading] = useState(false);
@@ -631,7 +634,12 @@ export const WindTurbinesPage: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                setSelectedIds(new Set(sortedItems.map((i) => i.turbine.id)))
+                {sortedItems
+                  .slice(
+                    (Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) - 1) * tbPageSize,
+                    Math.min(Math.max(1, tbPage), Math.max(1, Math.ceil(sortedItems.length / tbPageSize))) * tbPageSize
+                  )
+                  .map((item) => {
               }
               className="font-semibold text-emerald-700 underline dark:text-emerald-300"
             >
@@ -1146,6 +1154,15 @@ export const WindTurbinesPage: React.FC = () => {
               </table>
             </div>
           )}
+
+          <TablePaginationBar
+            totalItems={sortedItems.length}
+            page={tbPage}
+            pageSize={tbPageSize}
+            itemNoun="aerogeneradores"
+            onPageChange={setTbPage}
+            onPageSizeChange={setTbPageSize}
+          />
         </section>
       )}
 

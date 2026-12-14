@@ -51,6 +51,7 @@ import {
   type DeviceSearchFilters,
 } from '../../storage/repositories/deviceRepository';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { TablePaginationBar } from '../../components/ui/TablePaginationBar';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import {
   buildSortedRoleOptions,
@@ -140,6 +141,8 @@ export const InventoryPage: React.FC = () => {
     null
   );
 
+  const [invPage, setInvPage] = useState<number>(1);
+  const [invPageSize, setInvPageSize] = useState<number>(100);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -1595,7 +1598,12 @@ export const InventoryPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
-                  {visibleTopRows.map((item) => {
+                  {visibleTopRows
+                    .slice(
+                      (Math.min(Math.max(1, invPage), Math.max(1, Math.ceil(visibleTopRows.length / invPageSize))) - 1) * invPageSize,
+                      Math.min(Math.max(1, invPage), Math.max(1, Math.ceil(visibleTopRows.length / invPageSize))) * invPageSize
+                    )
+                    .map((item) => {
                     const { device: dev } = item;
                     const childRows = membersByClusterId.get(dev.id) ?? [];
                     const isExpanded = expandedClusters.has(dev.id);
@@ -1643,6 +1651,15 @@ export const InventoryPage: React.FC = () => {
               </table>
             </div>
           )}
+
+          <TablePaginationBar
+            totalItems={visibleTopRows.length}
+            page={invPage}
+            pageSize={invPageSize}
+            itemNoun="filas principales"
+            onPageChange={setInvPage}
+            onPageSizeChange={setInvPageSize}
+          />
         </section>
       )}
 
