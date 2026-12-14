@@ -515,14 +515,14 @@ export async function executeLocalTechnicalQuery(params: {
 
   // GUARDIA ESTRICTA 1: Detectar si el usuario pide ejecutar ping, traceroute, telnet, ssh o escaneo en vivo
   const asksActiveNetworkProbe =
-    /(haz|hacer|ejecuta|ejecutar|lanza|lanzar|prueba|probar|testea).*(ping|telnet|ssh|traceroute|tracert|nmap|arp|snmp)/i.test(
+    /\b(haz|hacer|ejecuta|ejecutar|lanza|lanzar|prueba|probar|testea)\b.*\b(ping|telnet|ssh|traceroute|tracert|nmap|arp|snmp)\b/i.test(
       normQ
-    ) || /^(ping|telnet|traceroute|tracert|ssh|nmap)/i.test(normQ);
+    ) || /^(ping|telnet|traceroute|tracert|ssh|nmap)\b/i.test(normQ);
 
   // Detectar IPs o CIDRs mencionados explícitamente en la pregunta
   const cidrMatch = /(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})/.exec(cleanQuery);
   const ipv4Matches =
-    cleanQuery.match(/(?:\d{1,3}\.){3}\d{1,3}/g)?.filter((ip) =>
+    cleanQuery.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)?.filter((ip) =>
       parseIpv4ToInt(ip) !== null
     ) ?? [];
 

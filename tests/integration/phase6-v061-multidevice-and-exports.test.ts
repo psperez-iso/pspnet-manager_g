@@ -55,7 +55,7 @@ describe('Fase 6 Completa (v0.6.1) — Control Multi-dispositivo, Exportación D
     const sampleZip = buildLocalZipArchiveBytes([
       { path: '01_Carpeta/prueba.txt', data: testBytes },
     ]);
-    // Firma PK al inicio
+    // Firma PK (0x03 0x04) al inicio
     expect(sampleZip[0]).toBe(0x50);
     expect(sampleZip[1]).toBe(0x4b);
     expect(sampleZip[2]).toBe(0x03);
