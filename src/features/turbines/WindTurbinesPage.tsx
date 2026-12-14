@@ -982,7 +982,8 @@ export const WindTurbinesPage: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
+            <div>
+              <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[940px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-[#223042] dark:text-slate-400">
@@ -1157,6 +1158,7 @@ export const WindTurbinesPage: React.FC = () => {
             onPageChange={setTbPage}
             onPageSizeChange={setTbPageSize}
           />
+            </div>
           )}
         </section>
       )}
