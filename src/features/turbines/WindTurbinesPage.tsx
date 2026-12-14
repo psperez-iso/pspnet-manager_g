@@ -65,7 +65,11 @@ export const WindTurbinesPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const selectedInstallationId = searchParams.get('installationId') ?? 'all';
-  const [query, setQuery] = useState('');
+  const urlQueryParam = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQueryParam);
+  useEffect(() => {
+    if (urlQueryParam) setQuery(urlQueryParam);
+  }, [urlQueryParam]);
   const [techFilter, setTechFilter] = useState('all');
   const [plcFilter, setPlcFilter] = useState('all');
   const [modelFilter, setModelFilter] = useState('all');

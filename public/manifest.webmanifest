@@ -1,0 +1,26 @@
+{
+  "name": "PSPnet Manager — Redes e Inventario Renovable",
+  "short_name": "PSPnet Manager",
+  "description": "Aplicación local-first offline para inventario de instalaciones renovables, direccionamiento IPv4/VLAN, esquemas de red y diagnósticos.",
+  "lang": "es-ES",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1219",
+  "theme_color": "#101820",
+  "icons": [
+    {
+      "src": "./icons/pspnet-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/pspnet-maskable.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

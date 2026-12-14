@@ -2505,6 +2505,26 @@ const TopologyCanvasInner: React.FC<{
       .slice(0, 8);
   }, [devices, ipAddresses, searchTerm]);
 
+  useEffect(() => {
+    if (!focusDeviceId || nodes.length === 0 || devices.length === 0) return;
+    const visMap = new Map(
+      devices.filter((d) => !d.isHidden).map((d) => [d.id, d])
+    );
+    const rootId = resolveRootHostDeviceId(focusDeviceId, visMap);
+    const targetNode = nodes.find((n) => n.id === rootId);
+    if (!targetNode) return;
+    setHighlightedDeviceId(rootId);
+    const t = window.setTimeout(() => {
+      void reactFlow.setCenter(
+        targetNode.position.x + 130,
+        targetNode.position.y + 70,
+        { zoom: 1.12, duration: 420 }
+      );
+      onFocusDeviceConsumed?.();
+    }, 90);
+    return () => window.clearTimeout(t);
+  }, [devices, focusDeviceId, nodes, onFocusDeviceConsumed, reactFlow]);
+
   const handleLocateAndCenter = (devId: string) => {
     const visMap = new Map(
       devices.filter((d) => !d.isHidden).map((d) => [d.id, d])
@@ -3803,6 +3823,14 @@ export const DiagramsOverviewPage: React.FC = () => {
         <ReactFlowProvider key={activeInstallation.id}>
           <TopologyCanvasInner
             installationId={activeInstallation.id}
+            focusDeviceId={searchParams.get('focusDeviceId') ?? undefined}
+            onFocusDeviceConsumed={() => {
+              if (searchParams.has('focusDeviceId')) {
+                const next = new URLSearchParams(searchParams);
+                next.delete('focusDeviceId');
+                setSearchParams(next, { replace: true });
+              }
+            }}
             readOnly={readOnly}
             hoverDelayMs={settings?.hoverDelayMs ?? 350}
             theme={settings?.theme ?? 'dark'}

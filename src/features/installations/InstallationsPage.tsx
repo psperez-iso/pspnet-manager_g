@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Archive,
@@ -96,7 +96,12 @@ export const InstallationsPage: React.FC = () => {
 
   const customWindTechs = settings?.customWindTechnologists ?? [];
 
-  const [query, setQuery] = useState('');
+  const [searchParams] = useSearchParams();
+  const urlQueryParam = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQueryParam);
+  useEffect(() => {
+    if (urlQueryParam) setQuery(urlQueryParam);
+  }, [urlQueryParam]);
   const [typeFilter, setTypeFilter] = useState<InstallationType | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<ValidationStatus | 'all'>(
     'all'

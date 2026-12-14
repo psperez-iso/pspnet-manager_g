@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -25,6 +25,7 @@ import {
   Server,
   Settings2,
   Shield,
+  Stethoscope,
   Trash2,
   Wind,
 } from 'lucide-react';
@@ -86,7 +87,11 @@ export const InventoryPage: React.FC = () => {
 
   const selectedInstallationId = searchParams.get('installationId') ?? 'all';
 
-  const [query, setQuery] = useState('');
+  const urlQueryParam = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQueryParam);
+  useEffect(() => {
+    if (urlQueryParam) setQuery(urlQueryParam);
+  }, [urlQueryParam]);
   const [instTypeFilter, setInstTypeFilter] = useState<InstallationType | 'all'>('all');
   const [roleFilter, setRoleFilter] = useState<DeviceRole | string | 'all'>('all');
   const [summaryModalKind, setSummaryModalKind] = useState<InventorySummaryModalKind>(null);
@@ -820,6 +825,16 @@ export const InventoryPage: React.FC = () => {
         >
           <Pencil className="h-4 w-4" />
         </button>
+
+        {!isContainer && (
+          <Link
+            to={`/asistente?tab=diagnostics&installationId=${dev.installationId}&deviceId=${dev.id}`}
+            title="Diagnosticar este dispositivo en Asistente Técnico Local"
+            className="rounded-lg p-1.5 text-sky-600 hover:bg-sky-500/15 dark:text-sky-400"
+          >
+            <Stethoscope className="h-4 w-4" />
+          </Link>
+        )}
 
         {!isContainer && (
           <button

@@ -388,6 +388,8 @@ export interface DiagnosticSession {
   installationId: string;
   deviceId?: string;
   symptom: string;
+  sessionStatus?: 'open' | 'resolved';
+  resolutionSummary?: string;
   checks: DiagnosticCheckItem[];
   createdAt: string;
   updatedAt: string;
@@ -405,6 +407,7 @@ export type ChangeEntityType =
   | 'validationVersion'
   | 'windTurbine'
   | 'importTemplate'
+  | 'diagnosticSession'
   | 'settings'
   | 'system';
 

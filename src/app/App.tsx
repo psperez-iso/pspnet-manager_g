@@ -10,7 +10,8 @@ import { ImportsPage } from '../features/imports/ImportsPage';
 import { DiagramsOverviewPage } from '../features/diagrams/DiagramsOverviewPage';
 import { ValidationDossierPage } from '../features/validation/ValidationDossierPage';
 import { DocumentExportsPage } from '../features/exports/DocumentExportsPage';
-import { PhaseModuleNoticePage } from '../features/common/PhaseModuleNoticePage';
+import { LocalAssistantPage } from '../features/assistant/LocalAssistantPage';
+import { SupportPage } from '../features/support/SupportPage';
 import { AdminPage } from '../features/admin/AdminPage';
 
 const AppShell: React.FC = () => {
@@ -52,21 +53,8 @@ const AppShell: React.FC = () => {
           <Route path="/validacion" element={<ValidationDossierPage />} />
           <Route path="/exportaciones" element={<DocumentExportsPage />} />
           <Route path="/importaciones" element={<ImportsPage />} />
-          <Route
-            path="/asistente"
-            element={
-              <PhaseModuleNoticePage
-                title="Asistente Técnico Local"
-                subtitle="Consultas en español, auditoría de consistencia y diagnóstico guiado sin IA externa."
-                targetPhase="Fase 7"
-                scopePoints={[
-                  'Consultas directas sobre IndexedDB sin enviar datos a servicios remotos.',
-                  'Distinción estricta entre Dato registrado, Resultado calculado, Hipótesis, Comprobación recomendada y No disponible.',
-                  'Prohibición expresa de inventar enlaces por subred o afirmar haber ejecutado ping/Telnet.',
-                ]}
-              />
-            }
-          />
+          <Route path="/asistente" element={<LocalAssistantPage />} />
+          <Route path="/soporte" element={<SupportPage />} />
           <Route path="/administracion" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

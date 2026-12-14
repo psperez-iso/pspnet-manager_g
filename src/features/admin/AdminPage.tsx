@@ -6,6 +6,7 @@ import {
   FileDown,
   FileSearch,
   FolderSync,
+  GitMerge,
   HardDrive,
   History,
   ImagePlus,
@@ -72,6 +73,7 @@ import {
   type MultiDeviceActivityReport,
 } from '../../storage/multiDeviceControl';
 import { SyncDiscrepanciesInspectorModal } from '../../components/ui/SyncDiscrepanciesInspectorModal';
+import { SelectiveInstallationMergeModal } from '../../components/ui/SelectiveInstallationMergeModal';
 import {
   buildSortedRoleOptions,
   DeviceIconBadge,
@@ -183,6 +185,11 @@ export const AdminPage: React.FC = () => {
     useState(false);
   const [restoreRealIconsChoiceOpen, setRestoreRealIconsChoiceOpen] =
     useState(false);
+
+  const [adminSelectiveMergeTarget, setAdminSelectiveMergeTarget] = useState<{
+    fileName: string;
+    rawText: string;
+  } | null>(null);
 
   const [pendingAdminJsonImport, setPendingAdminJsonImport] = useState<{
     fileName: string;
@@ -860,6 +867,33 @@ export const AdminPage: React.FC = () => {
                 accept=".json,application/json"
                 disabled={readOnly}
                 onChange={(e) => void handleImportAllJson(e)}
+                className="hidden"
+              />
+            </label>
+
+            <label
+              title="Importar o fusionar únicamente las instalaciones elegidas de un JSON sin pisar el resto de tus parques locales"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-500/45 bg-indigo-500/10 px-3.5 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-200"
+            >
+              <GitMerge className="h-3.5 w-3.5 text-indigo-500" />
+              <span>Fusionar parques JSON…</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                disabled={readOnly}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    setAdminSelectiveMergeTarget({
+                      fileName: file.name,
+                      rawText: text,
+                    });
+                  } finally {
+                    e.target.value = '';
+                  }
+                }}
                 className="hidden"
               />
             </label>
@@ -2441,6 +2475,20 @@ export const AdminPage: React.FC = () => {
         onRestoreKeepDeleted={() => void executeRestoreRealIcons(false)}
         onRestoreIncludingDeleted={() => void executeRestoreRealIcons(true)}
         onCancel={() => setRestoreRealIconsChoiceOpen(false)}
+      />
+
+      <SelectiveInstallationMergeModal
+        open={adminSelectiveMergeTarget !== null}
+        fileName={adminSelectiveMergeTarget?.fileName ?? ''}
+        rawJsonText={adminSelectiveMergeTarget?.rawText ?? null}
+        readOnly={readOnly}
+        onMerged={async (msg) => {
+          await refreshSettings();
+          await refreshStorageQuota();
+          window.dispatchEvent(new CustomEvent('pspnet-force-sync-recheck'));
+          setFeedback(msg);
+        }}
+        onClose={() => setAdminSelectiveMergeTarget(null)}
       />
 
       <SyncDiscrepanciesInspectorModal

@@ -31,6 +31,7 @@ import {
   getSpainFileTimestamp,
 } from '../../utils/sanitize';
 import { buildConsolidatedMasterExcelWorkbook } from './consolidatedMasterWorkbookBuilder';
+import { renderHighFidelityOffscreenDiagramPng } from './highFidelityOffscreenDiagramRenderer';
 import {
   buildLocalZipArchiveBytes,
   triggerBinaryDownload,
@@ -1769,36 +1770,102 @@ export async function buildAsBuiltIntegralDossierPdfForInstallation(
     );
   }
 
-  // PLANOS VISUALES DE ESQUEMAS DE RED INCRUSTADOS AL FINAL EN APAISADO
-  pdf.addPage('a4', 'landscape');
-  pageNum += 1;
-  drawInstallationTopologyVectorPageInPdf({
-    pdf,
-    installation: inst,
-    groups: b.groups,
-    devices: b.devices,
-    ipAddresses: b.ipAddresses,
-    connections: b.connections,
-    diagram: primaryDiagram,
-    mode: 'with_cabinets',
-    pageNumber: pageNum,
-  });
+  // PLANOS VISUALES DE ALTA FIDELIDAD RENDERIZADOS EN SEGUNDO PLANO (CON FALLBACK VECTORIAL EN HEADLESS TEST)
+  const appSettings = await database.appSettings.get('global');
+  const pdfTheme = appSettings?.pdfDefaultTheme ?? 'light';
 
-  if (b.groups.length > 0) {
+  const appendHighFidelityOrVectorPlanPage = async (
+    targetMode: DiagramCabinetViewMode
+  ) => {
     pdf.addPage('a4', 'landscape');
     pageNum += 1;
-    drawInstallationTopologyVectorPageInPdf({
-      pdf,
-      installation: inst,
+
+    const hiFi = await renderHighFidelityOffscreenDiagramPng({
       groups: b.groups,
       devices: b.devices,
       ipAddresses: b.ipAddresses,
+      networks: b.networks,
       connections: b.connections,
       diagram: primaryDiagram,
-      mode: 'simple',
-      pageNumber: pageNum,
+      settings: appSettings,
+      mode: targetMode,
     });
-  }
+
+    if (!hiFi) {
+      drawInstallationTopologyVectorPageInPdf({
+        pdf,
+        installation: inst,
+        groups: b.groups,
+        devices: b.devices,
+        ipAddresses: b.ipAddresses,
+        connections: b.connections,
+        diagram: primaryDiagram,
+        mode: targetMode,
+        pageNumber: pageNum,
+      });
+      return;
+    }
+
+    const headerH = 17;
+    const modeLabel =
+      targetMode === 'with_cabinets'
+        ? 'Plano de Red de Alta Fidelidad — Con Armarios'
+        : 'Plano de Red de Alta Fidelidad — Esquema Simple 3D';
+
+    pdf.setFillColor(15, 23, 42);
+    pdf.roundedRect(margin, margin, usableW, headerH, 2, 2, 'F');
+    pdf.setTextColor(16, 185, 129);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10.5);
+    pdf.text(
+      `PSPnet Manager  |  Dossier As-Built — ${inst.name}`,
+      margin + 4,
+      margin + 6.2
+    );
+    pdf.setTextColor(241, 245, 249);
+    pdf.setFontSize(8.5);
+    pdf.text(modeLabel, margin + 4, margin + 12);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(148, 163, 184);
+    pdf.text(`Pag. ${pageNum}`, pageW - margin - 4, margin + 6.2, {
+      align: 'right',
+    });
+
+    const boxX = margin;
+    const boxY = margin + headerH + 3;
+    const boxW = usableW;
+    const boxH = pageH - boxY - margin;
+
+    if (pdfTheme === 'dark') {
+      pdf.setFillColor(11, 18, 25);
+    } else {
+      pdf.setFillColor(226, 232, 240);
+    }
+    pdf.setDrawColor(148, 163, 184);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(boxX, boxY, boxW, boxH, 2, 2, 'FD');
+
+    const ratio = Math.min((boxW - 4) / hiFi.width, (boxH - 4) / hiFi.height);
+    const drawW = hiFi.width * ratio;
+    const drawH = hiFi.height * ratio;
+    const drawX = boxX + (boxW - drawW) / 2;
+    const drawY = boxY + (boxH - drawH) / 2;
+
+    pdf.addImage(
+      hiFi.dataUrl,
+      'PNG',
+      drawX,
+      drawY,
+      drawW,
+      drawH,
+      undefined,
+      'FAST'
+    );
+  };
+
+  await appendHighFidelityOrVectorPlanPage('with_cabinets');
+  await appendHighFidelityOrVectorPlanPage('simple');
 
   const safeSlug = inst.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 36);
   const stamp = getSpainFileTimestamp(false);

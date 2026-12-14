@@ -8,17 +8,21 @@ import {
 import {
   Archive,
   Award,
+  Bot,
   ChevronDown,
-  ChevronRight,
+  ChevronUp,
   Database,
+  Download,
   FileSpreadsheet,
   FolderSync,
   HardDrive,
   History,
   LayoutDashboard,
+  LifeBuoy,
   Moon,
   Network,
   Palette,
+  Search,
   Server,
   Settings,
   Shapes,
@@ -26,6 +30,7 @@ import {
   ShieldCheck,
   Sun,
   Undo2,
+  WifiOff,
   Wind,
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
@@ -36,6 +41,8 @@ import { WindTurbineIcon } from '../components/ui/DeviceIconBadge';
 import { ScrollToTopButton } from '../components/ui/ScrollToTopButton';
 import { WindSyncDiscrepancyModal } from '../components/ui/WindSyncDiscrepancyModal';
 import { WelcomeOnboardingModal } from '../components/ui/WelcomeOnboardingModal';
+import { GlobalCommandPaletteModal } from '../components/ui/GlobalCommandPaletteModal';
+import { usePwaOfflineState } from '../pwa/pwaManager';
 
 const PRIMARY_NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
@@ -46,6 +53,8 @@ const PRIMARY_NAV_ITEMS = [
   { to: '/validacion', label: 'Validación y Versiones', icon: ShieldCheck },
   { to: '/exportaciones', label: 'Exportación Documental', icon: Archive },
   { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
+  { to: '/asistente', label: 'Asistente Técnico', icon: Bot },
+  { to: '/soporte', label: 'Soporte', icon: LifeBuoy },
 ];
 
 export const ADMIN_SUBSECTIONS = [
@@ -70,7 +79,18 @@ export const Layout: React.FC = () => {
 
   const isOnAdmin = location.pathname === '/administracion';
   const [adminSubmenuOpen, setAdminSubmenuOpen] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const { canInstall, isStandalone, swReady, isOnline, promptInstall } =
+    usePwaOfflineState();
+
   const activeSectionParam = new URLSearchParams(location.search).get('sec');
+
+  // Si el submenú de Administración estaba expandido y el usuario navega a cualquier otra sección fuera de /administracion, contraerlo automáticamente
+  useEffect(() => {
+    if (location.pathname !== '/administracion') {
+      setAdminSubmenuOpen(false);
+    }
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!isOnAdmin || !activeSectionParam) return;
@@ -82,6 +102,17 @@ export const Layout: React.FC = () => {
     }, 70);
     return () => window.clearTimeout(t);
   }, [activeSectionParam, isOnAdmin]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleJumpToAdminSubsection = (sectionId: string) => {
     if (isOnAdmin) {
@@ -114,30 +145,59 @@ export const Layout: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5 text-[11px] dark:border-slate-800/80 dark:bg-slate-900/50">
-          <div className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
-            <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-            <span>IndexedDB · v{CURRENT_SCHEMA_VERSION}</span>
+        <div className="space-y-2 border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5 text-[11px] dark:border-slate-800/80 dark:bg-slate-900/50">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
+              <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              <span>IndexedDB · v{CURRENT_SCHEMA_VERSION}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void setTheme(isDark ? 'light' : 'dark')}
+              title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-slate-600" />
+                  <span>Oscuro</span>
+                </>
+              )}
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void setTheme(isDark ? 'light' : 'dark')}
-            title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            {isDark ? (
-              <>
-                <Sun className="h-3.5 w-3.5 text-amber-400" />
-                <span>Claro</span>
-              </>
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            {!isOnline ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                <WifiOff className="h-3 w-3" />
+                <span>Sin red · Modo Offline</span>
+              </span>
+            ) : isStandalone || swReady ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                <span>✓ App Offline lista</span>
+              </span>
             ) : (
-              <>
-                <Moon className="h-3.5 w-3.5 text-slate-600" />
-                <span>Oscuro</span>
-              </>
+              <span className="text-[10px] text-slate-400">PWA Local</span>
             )}
-          </button>
+
+            {canInstall && !isStandalone && (
+              <button
+                type="button"
+                onClick={() => void promptInstall()}
+                title="Instalar PSPnet Manager en escritorio o tablet para abrirla en campo sin internet"
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2 py-0.5 text-[10.5px] font-bold text-slate-950 shadow-sm hover:bg-emerald-400"
+              >
+                <Download className="h-3 w-3" />
+                <span>Instalar App</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <nav
@@ -149,6 +209,7 @@ export const Layout: React.FC = () => {
               key={to}
               to={to}
               end={end}
+              onClick={() => setAdminSubmenuOpen(false)}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
                   isActive
@@ -162,7 +223,7 @@ export const Layout: React.FC = () => {
             </NavLink>
           ))}
 
-          {/* Botón de Administración con flechita desplegable a su derecha y subsecciones tabuladas con iconos sin numeración */}
+          {/* Administración: flecha hacia abajo cuando está contraído, hacia arriba cuando está expandido, y auto-contracción al salir de Administración */}
           <div className="flex flex-col">
             <div
               className={`flex items-center justify-between rounded-xl transition-colors ${
@@ -195,9 +256,9 @@ export const Layout: React.FC = () => {
                 className="mr-1.5 rounded-lg p-1.5 transition hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
               >
                 {adminSubmenuOpen ? (
-                  <ChevronDown className="h-4 w-4 shrink-0" />
+                  <ChevronUp className="h-4 w-4 shrink-0" />
                 ) : (
-                  <ChevronRight className="h-4 w-4 shrink-0" />
+                  <ChevronDown className="h-4 w-4 shrink-0" />
                 )}
               </button>
             </div>
@@ -229,7 +290,20 @@ export const Layout: React.FC = () => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-end border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-8 dark:border-slate-800/80 dark:bg-[#101820]/90">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-8 dark:border-slate-800/80 dark:bg-[#101820]/90">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            title="Abrir buscador global instantáneo (Ctrl + K)"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-emerald-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-white"
+          >
+            <Search className="h-3.5 w-3.5 text-emerald-500" />
+            <span>Buscar IP, equipo, serie, VLAN, aero…</span>
+            <kbd className="ml-1 rounded border border-slate-300 bg-white px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+              Ctrl+K
+            </kbd>
+          </button>
+
           <GlobalSyncHeaderBar />
         </header>
 
@@ -264,6 +338,10 @@ export const Layout: React.FC = () => {
         <ScrollToTopButton />
         <WindSyncDiscrepancyModal />
         <WelcomeOnboardingModal />
+        <GlobalCommandPaletteModal
+          open={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen(false)}
+        />
       </div>
     </div>
   );

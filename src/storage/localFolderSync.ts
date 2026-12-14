@@ -101,6 +101,7 @@ export type SyncStoreKey =
   | 'ipAddresses'
   | 'connections'
   | 'diagrams'
+  | 'diagnosticSessions'
   | 'appSettings';
 
 export interface FieldDiffEntry {
@@ -238,6 +239,10 @@ const HUMAN_FIELD_LABELS: Record<string, string> = {
   realisticRoleIcons: 'Iconos Realistas por Tipo',
   customDeviceTypes: 'Tipos de Dispositivo Manuales',
   customRealisticIcons: 'Iconos Realistas Manuales',
+  symptom: 'Síntoma Diagnosticado',
+  sessionStatus: 'Estado de Sesión',
+  resolutionSummary: 'Resumen de Resolución',
+  checks: 'Pasos de Comprobación',
   notes: 'Observaciones / Notas',
   customFields: 'Campos Personalizados',
 };
@@ -267,6 +272,9 @@ function getHumanItemLabel(
 ): string {
   if (storeKey === 'appSettings') {
     return 'Ajustes Globales de Administración';
+  }
+  if (typeof item.symptom === 'string' && item.symptom.trim()) {
+    return `Diagnóstico: ${item.symptom.slice(0, 48)}`;
   }
   if (typeof item.name === 'string' && item.name.trim()) return item.name;
   if (typeof item.turbineNumber === 'string' && item.turbineNumber.trim()) {
@@ -1182,6 +1190,7 @@ export async function computeDiscrepanciesAgainstSnapshot(
     appIps,
     appConns,
     appDiagrams,
+    appDiagnostics,
     appSettingsArr,
   ] = await Promise.all([
     db.installations.toArray(),
@@ -1193,6 +1202,7 @@ export async function computeDiscrepanciesAgainstSnapshot(
     db.ipAddresses.toArray(),
     db.connections.toArray(),
     db.diagrams.toArray(),
+    db.diagnosticSessions.toArray(),
     db.appSettings.toArray(),
   ]);
 
@@ -1250,6 +1260,7 @@ export async function computeDiscrepanciesAgainstSnapshot(
     ['ipAddresses', 'Direcciones IP', appIps as unknown as Array<Record<string, unknown>>, asArr(parsedData.ipAddresses)],
     ['connections', 'Conexiones', appConns as unknown as Array<Record<string, unknown>>, asArr(parsedData.connections)],
     ['diagrams', 'Esquemas', appDiagrams as unknown as Array<Record<string, unknown>>, asArr(parsedData.diagrams)],
+    ['diagnosticSessions', 'Sesiones de Diagnóstico', appDiagnostics as unknown as Array<Record<string, unknown>>, asArr(parsedData.diagnosticSessions)],
     ['appSettings', 'Ajustes Globales', appSettingsArr as unknown as Array<Record<string, unknown>>, asArr(parsedData.appSettings)],
   ];
 

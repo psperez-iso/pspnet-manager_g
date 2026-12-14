@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  GitMerge,
   Laptop,
   PenLine,
   Redo2,
@@ -38,6 +39,7 @@ import {
 import { formatDateTimeEs } from '../../utils/sanitize';
 import { MultiDeviceActivityPanel } from './MultiDeviceActivityPanel';
 import { SyncDiscrepanciesInspectorModal } from './SyncDiscrepanciesInspectorModal';
+import { SelectiveInstallationMergeModal } from './SelectiveInstallationMergeModal';
 import { useAppContext } from '../../app/AppContext';
 
 export const GlobalSyncHeaderBar: React.FC = () => {
@@ -96,6 +98,11 @@ export const GlobalSyncHeaderBar: React.FC = () => {
   const [confirmHistoryModal, setConfirmHistoryModal] = useState<{
     mode: 'undo' | 'redo';
     checkpoint: AppRevertCheckpoint;
+  } | null>(null);
+
+  const [selectiveMergeTarget, setSelectiveMergeTarget] = useState<{
+    fileName: string;
+    rawText: string;
   } | null>(null);
 
   const [pendingJsonImport, setPendingJsonImport] = useState<{
@@ -550,14 +557,35 @@ export const GlobalSyncHeaderBar: React.FC = () => {
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  onClick={() => void requestConfirmImportSelectedFolderJson()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Importar JSON seleccionado</span>
-                </button>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => void requestConfirmImportSelectedFolderJson()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Reemplazar todo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const chosen =
+                        health.availableFolderFiles.find(
+                          (f) => f.fileName === selectedFolderFileName
+                        ) ?? health.availableFolderFiles[0];
+                      if (!chosen) return;
+                      setShowDetailsPopover(false);
+                      setSelectiveMergeTarget({
+                        fileName: chosen.fileName,
+                        rawText: chosen.rawText,
+                      });
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/15 px-3 py-1.5 font-bold text-sky-900 hover:bg-sky-500/25 dark:text-sky-200"
+                  >
+                    <GitMerge className="h-3.5 w-3.5 text-sky-500" />
+                    <span>Fusionar parques…</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -716,21 +744,39 @@ export const GlobalSyncHeaderBar: React.FC = () => {
               </p>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setPendingJsonImport(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                onClick={() => {
+                  const target = pendingJsonImport;
+                  setPendingJsonImport(null);
+                  setSelectiveMergeTarget({
+                    fileName: target.fileName,
+                    rawText: target.rawText,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-900 hover:bg-sky-500/25 dark:text-sky-200"
               >
-                Cancelar
+                <GitMerge className="h-3.5 w-3.5 text-sky-500" />
+                <span>Fusionar solo parques elegidos…</span>
               </button>
-              <button
-                type="button"
-                onClick={() => void executeConfirmedJsonImport()}
-                className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-              >
-                Sí, importar JSON
-              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingJsonImport(null)}
+                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void executeConfirmedJsonImport()}
+                  className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                >
+                  Reemplazar todo
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -811,6 +857,18 @@ export const GlobalSyncHeaderBar: React.FC = () => {
           </div>
         </div>
       )}
+
+      <SelectiveInstallationMergeModal
+        open={selectiveMergeTarget !== null}
+        fileName={selectiveMergeTarget?.fileName ?? ''}
+        rawJsonText={selectiveMergeTarget?.rawText ?? null}
+        readOnly={readOnly}
+        onMerged={async () => {
+          await refreshSettings();
+          await runCheck(false);
+        }}
+        onClose={() => setSelectiveMergeTarget(null)}
+      />
 
       <SyncDiscrepanciesInspectorModal
         open={showDetailedModal && Boolean(health.newestFileComparison)}
