@@ -16,6 +16,7 @@ import {
   Redo2,
   RefreshCw,
   Settings,
+  Sun,
   Undo2,
   Upload,
   X,
