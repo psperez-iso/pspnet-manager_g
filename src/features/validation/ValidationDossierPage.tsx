@@ -263,12 +263,7 @@ export const ValidationDossierPage: React.FC = () => {
           <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
             Crea o importa primero una instalación para ejecutar su auditoría pre-validación y emitir versiones oficiales.
           </p>
-          <Link
-            to="/instalaciones"
-            className="mt-4 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-          >
-            Ir a Instalaciones
-          </Link>
+
         </section>
       ) : (
         <>

@@ -12,6 +12,10 @@ import {
   SUPPORT_GUIDE_ARTICLES,
 } from '../../src/features/support/supportKnowledgeBase';
 import { buildAsBuiltIntegralDossierPdfForInstallation } from '../../src/features/exports/documentExportEngine';
+import {
+  ALL_COMMAND_PALETTE_KINDS,
+  buildOrderedCommandPaletteResults,
+} from '../../src/components/ui/GlobalCommandPaletteModal';
 
 describe('Fase 7 Mejoras UX/Calidad (v0.7.1) — PWA Offline, Fusión Selectiva por Instalación, Soporte y Manuales PDF', () => {
   it('verifica la presencia de los artefactos PWA Offline y de los dos Manuales Oficiales en PDF con cabecera %PDF-', () => {
@@ -181,5 +185,95 @@ describe('Fase 7 Mejoras UX/Calidad (v0.7.1) — PWA Offline, Fusión Selectiva 
     localDb.close();
     await peerDb.delete();
     await localDb.delete();
+  });
+
+  it('ordena los resultados del Buscador General priorizando 1º Instalación, 2º Dispositivos, 3º IPs y 4º Resto, y respeta los filtros por checkbox', () => {
+    const sampleData = {
+      installations: [
+        {
+          id: 'inst-1',
+          name: 'PE Loma Alta',
+          code: 'PLA',
+          type: 'wind' as const,
+          location: 'Zaragoza',
+          nominalPowerMw: 45,
+          notes: '',
+        },
+      ],
+      devices: [
+        {
+          id: 'dev-1',
+          installationId: 'inst-1',
+          name: 'Switch PE Loma Alta',
+          role: 'switch',
+          vendor: 'Hirschmann',
+          model: 'RS20',
+          serialNumber: 'SN1',
+          notes: '',
+        },
+      ],
+      ipAddresses: [
+        {
+          id: 'ip-1',
+          installationId: 'inst-1',
+          deviceId: 'dev-1',
+          address: '192.168.20.2',
+          prefixLength: 24,
+          category: 'local' as const,
+        },
+      ],
+      windTurbines: [
+        {
+          id: 'tb-1',
+          installationId: 'inst-1',
+          turbineNumber: 'AE01',
+          technologist: 'Omterra',
+          model: '2.5',
+          plcType: 'S7',
+          swVersion: '1.0',
+        },
+      ],
+      groups: [
+        {
+          id: 'grp-1',
+          installationId: 'inst-1',
+          name: 'Armario SET',
+          notes: '',
+        },
+      ],
+      networks: [
+        {
+          id: 'net-1',
+          installationId: 'inst-1',
+          name: 'LAN Control',
+          cidr: '192.168.20.0/24',
+          vlanId: 20,
+        },
+      ],
+      resolveRoleLabel: (r: string) => r,
+    };
+
+    const orderedAll = buildOrderedCommandPaletteResults({
+      ...sampleData,
+      query: 'PE Loma Alta',
+      enabledKinds: new Set(ALL_COMMAND_PALETTE_KINDS),
+    });
+
+    expect(orderedAll.map((r) => r.kind)).toEqual([
+      'installation',
+      'device',
+      'ip',
+      'turbine',
+      'cabinet',
+      'network',
+    ]);
+
+    // Si el usuario filtra marcando sólo Dispositivos e IPs en los checks:
+    const filteredOnlyDevAndIp = buildOrderedCommandPaletteResults({
+      ...sampleData,
+      query: 'PE Loma Alta',
+      enabledKinds: new Set(['device', 'ip']),
+    });
+    expect(filteredOnlyDevAndIp.map((r) => r.kind)).toEqual(['device', 'ip']);
   });
 });

@@ -237,13 +237,13 @@ export const SUPPORT_GUIDE_ARTICLES: readonly SupportGuideArticle[] = [
   {
     id: 'guide-imports-assistant',
     category: 'assistant_diagnostics',
-    title: 'Importación Excel/CSV, Asistente Técnico Local y Diagnóstico Guiado',
+    title: 'Carga Masiva de Plantillas Excel/CSV y Herramientas de Diagnóstico',
     summary:
-      'Carga masiva mediante plantillas inteligentes, consultas en español sobre tus datos y sesiones paso a paso de resolución de averías.',
-    route: '/asistente',
-    routeLabel: 'Abrir Asistente Técnico',
+      'Carga masiva mediante plantillas inteligentes con vista previa de cambios y herramientas locales de consulta y resolución de averías.',
+    route: '/importaciones',
+    routeLabel: 'Abrir Cargar Plantilla',
     steps: [
-      'En «Importaciones» descarga las Plantillas Inteligentes Excel (con desplegables oficiales y manual incluido) para dar de alta parques completos, redes o aerogeneradores, revisando siempre la vista previa de altas/modificaciones antes de aplicar.',
+      'En «Cargar Plantilla» descarga las Plantillas Inteligentes Excel (con desplegables oficiales y manual incluido) para dar de alta parques completos, redes o aerogeneradores, revisando siempre la vista previa de altas/modificaciones antes de aplicar.',
       'En «Asistente Técnico → Consultas y Auditoría Local» escribe preguntas en español (por ejemplo una IP exacta, «Camino entre Firewall y PPC» o «¿Qué IPs duplicadas hay?»). Cada respuesta distingue claramente entre Dato registrado, Resultado calculado, Hipótesis, Comprobación recomendada y No disponible.',
       'En la pestaña «Diagnóstico Guiado» (o pulsando el icono de estetoscopio en cualquier equipo de Inventario) inicia una sesión de diagnóstico ante una caída de red o telecontrol: marca cada paso como OK / Fallo / N/A, anota tus mediciones de campo y exporta el informe final en Excel o PDF.',
     ],

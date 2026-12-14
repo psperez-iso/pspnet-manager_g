@@ -19,6 +19,7 @@ import {
   History,
   LayoutDashboard,
   LifeBuoy,
+  Laptop,
   Moon,
   Network,
   Palette,
@@ -35,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from './AppContext';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION } from '../storage/version';
+import { getLocalDeviceAlias } from '../storage/multiDeviceControl';
 import { DeletionUndoBanner } from '../components/ui/DeletionUndoBanner';
 import { GlobalSyncHeaderBar } from '../components/ui/GlobalSyncHeaderBar';
 import { WindTurbineIcon } from '../components/ui/DeviceIconBadge';
@@ -44,18 +46,21 @@ import { WelcomeOnboardingModal } from '../components/ui/WelcomeOnboardingModal'
 import { GlobalCommandPaletteModal } from '../components/ui/GlobalCommandPaletteModal';
 import { usePwaOfflineState } from '../pwa/pwaManager';
 
-const PRIMARY_NAV_ITEMS = [
-  { to: '/', label: 'Inicio', icon: LayoutDashboard, end: true },
-  { to: '/instalaciones', label: 'Instalaciones', icon: Wind },
-  { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
-  { to: '/inventario', label: 'Inventario', icon: Server },
-  { to: '/esquemas', label: 'Esquemas', icon: Network },
+const INSTALLATIONS_CHILD_ITEMS = [
   { to: '/validacion', label: 'Validación y Versiones', icon: ShieldCheck },
   { to: '/exportaciones', label: 'Exportación Documental', icon: Archive },
-  { to: '/importaciones', label: 'Importaciones', icon: FileSpreadsheet },
+] as const;
+
+const MIDDLE_NAV_ITEMS = [
+  { to: '/inventario', label: 'Inventario', icon: Server },
+  { to: '/esquemas', label: 'Esquemas', icon: Network },
+  { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
+  { to: '/importaciones', label: 'Cargar Plantilla', icon: FileSpreadsheet },
+] as const;
+
+const SUPPORT_CHILD_ITEMS = [
   { to: '/asistente', label: 'Asistente Técnico', icon: Bot },
-  { to: '/soporte', label: 'Soporte', icon: LifeBuoy },
-];
+] as const;
 
 export const ADMIN_SUBSECTIONS = [
   { id: 'admin-sec-sync', label: 'Sincronización JSON', icon: FolderSync },
@@ -77,20 +82,75 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const isOnInstallationsExact = location.pathname === '/instalaciones';
+  const isOnInstallationsFamily =
+    location.pathname === '/instalaciones' ||
+    location.pathname === '/validacion' ||
+    location.pathname === '/exportaciones';
+
+  const isOnSupportExact = location.pathname === '/soporte';
+  const isOnSupportFamily =
+    location.pathname === '/soporte' || location.pathname === '/asistente';
+
   const isOnAdmin = location.pathname === '/administracion';
+
+  const [installationsSubmenuOpen, setInstallationsSubmenuOpen] =
+    useState<boolean>(() =>
+      location.pathname === '/validacion' ||
+      location.pathname === '/exportaciones'
+    );
+  const [supportSubmenuOpen, setSupportSubmenuOpen] = useState<boolean>(
+    () => location.pathname === '/asistente'
+  );
   const [adminSubmenuOpen, setAdminSubmenuOpen] = useState<boolean>(false);
+
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [deviceAlias, setDeviceAlias] = useState<string>(() =>
+    getLocalDeviceAlias()
+  );
+
   const { canInstall, isStandalone, swReady, isOnline, promptInstall } =
     usePwaOfflineState();
 
   const activeSectionParam = new URLSearchParams(location.search).get('sec');
 
-  // Si el submenú de Administración estaba expandido y el usuario navega a cualquier otra sección fuera de /administracion, contraerlo automáticamente
+  // Auto-contraer cada desplegable al navegar a cualquier ruta fuera de su familia; auto-abrir si se entra en una subruta hija
   useEffect(() => {
-    if (location.pathname !== '/administracion') {
+    if (!isOnInstallationsFamily) {
+      setInstallationsSubmenuOpen(false);
+    } else if (
+      location.pathname === '/validacion' ||
+      location.pathname === '/exportaciones'
+    ) {
+      setInstallationsSubmenuOpen(true);
+    }
+
+    if (!isOnSupportFamily) {
+      setSupportSubmenuOpen(false);
+    } else if (location.pathname === '/asistente') {
+      setSupportSubmenuOpen(true);
+    }
+
+    if (!isOnAdmin) {
       setAdminSubmenuOpen(false);
     }
-  }, [location.pathname]);
+  }, [
+    isOnAdmin,
+    isOnInstallationsFamily,
+    isOnSupportFamily,
+    location.pathname,
+  ]);
+
+  // Mantener reactivo "Usuario: nombre_del_dispositivo" cuando se renombre el equipo
+  useEffect(() => {
+    const syncAlias = () => setDeviceAlias(getLocalDeviceAlias());
+    window.addEventListener('pspnet-multidevice-updated', syncAlias);
+    window.addEventListener('storage', syncAlias);
+    return () => {
+      window.removeEventListener('pspnet-multidevice-updated', syncAlias);
+      window.removeEventListener('storage', syncAlias);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOnAdmin || !activeSectionParam) return;
@@ -200,16 +260,94 @@ export const Layout: React.FC = () => {
           </div>
         </div>
 
+        {/* Orden exacto lateral: Inicio -> Instalaciones (desplegable) -> Inventario -> Esquemas -> Aerogeneradores -> Cargar Plantilla -> Soporte (desplegable) -> Administración (desplegable) */}
         <nav
           aria-label="Navegación principal"
           className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-x-visible"
         >
-          {PRIMARY_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          {/* 1. Inicio */}
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
+                isActive
+                  ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/30 dark:text-emerald-400'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
+              }`
+            }
+          >
+            <LayoutDashboard className="h-4 w-4 shrink-0" />
+            <span>Inicio</span>
+          </NavLink>
+
+          {/* 2. Instalaciones (con desplegable de Validación y Versiones + Exportación Documental) */}
+          <div className="flex flex-col">
+            <div
+              className={`flex items-center justify-between rounded-xl transition-colors ${
+                isOnInstallationsExact
+                  ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/30 dark:text-emerald-400'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
+              }`}
+            >
+              <NavLink
+                to="/instalaciones"
+                className="flex flex-1 items-center gap-3 py-2.5 pr-1 pl-3.5 text-sm font-medium whitespace-nowrap"
+              >
+                <Wind className="h-4 w-4 shrink-0" />
+                <span>Instalaciones</span>
+              </NavLink>
+
+              <button
+                type="button"
+                aria-label={
+                  installationsSubmenuOpen
+                    ? 'Contraer apartados de Instalaciones'
+                    : 'Expandir apartados de Instalaciones'
+                }
+                aria-expanded={installationsSubmenuOpen}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setInstallationsSubmenuOpen((prev) => !prev);
+                }}
+                className="mr-1.5 rounded-lg p-1.5 transition hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+              >
+                {installationsSubmenuOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+            </div>
+
+            {installationsSubmenuOpen && (
+              <div className="mt-1 ml-5 hidden flex-col gap-0.5 border-l border-slate-200 pl-2.5 md:flex dark:border-slate-800">
+                {INSTALLATIONS_CHILD_ITEMS.map(({ to, label, icon: SubIcon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                        isActive
+                          ? 'bg-emerald-500/15 font-bold text-emerald-700 dark:text-emerald-300'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200'
+                      }`
+                    }
+                  >
+                    <SubIcon className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                    <span className="truncate">{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 3..6. Inventario, Esquemas, Aerogeneradores, Cargar Plantilla */}
+          {MIDDLE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
-              end={end}
-              onClick={() => setAdminSubmenuOpen(false)}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
                   isActive
@@ -223,7 +361,69 @@ export const Layout: React.FC = () => {
             </NavLink>
           ))}
 
-          {/* Administración: flecha hacia abajo cuando está contraído, hacia arriba cuando está expandido, y auto-contracción al salir de Administración */}
+          {/* 7. Soporte (con desplegable de Asistente Técnico) */}
+          <div className="flex flex-col">
+            <div
+              className={`flex items-center justify-between rounded-xl transition-colors ${
+                isOnSupportExact
+                  ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/30 dark:text-emerald-400'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
+              }`}
+            >
+              <NavLink
+                to="/soporte"
+                className="flex flex-1 items-center gap-3 py-2.5 pr-1 pl-3.5 text-sm font-medium whitespace-nowrap"
+              >
+                <LifeBuoy className="h-4 w-4 shrink-0" />
+                <span>Soporte</span>
+              </NavLink>
+
+              <button
+                type="button"
+                aria-label={
+                  supportSubmenuOpen
+                    ? 'Contraer apartados de Soporte'
+                    : 'Expandir apartados de Soporte'
+                }
+                aria-expanded={supportSubmenuOpen}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSupportSubmenuOpen((prev) => !prev);
+                }}
+                className="mr-1.5 rounded-lg p-1.5 transition hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+              >
+                {supportSubmenuOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+            </div>
+
+            {supportSubmenuOpen && (
+              <div className="mt-1 ml-5 hidden flex-col gap-0.5 border-l border-slate-200 pl-2.5 md:flex dark:border-slate-800">
+                {SUPPORT_CHILD_ITEMS.map(({ to, label, icon: SubIcon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                        isActive
+                          ? 'bg-emerald-500/15 font-bold text-emerald-700 dark:text-emerald-300'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200'
+                      }`
+                    }
+                  >
+                    <SubIcon className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                    <span className="truncate">{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 8. Administración (con desplegable de subsecciones) */}
           <div className="flex flex-col">
             <div
               className={`flex items-center justify-between rounded-xl transition-colors ${
@@ -290,21 +490,50 @@ export const Layout: React.FC = () => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-8 dark:border-slate-800/80 dark:bg-[#101820]/90">
-          <button
-            type="button"
-            onClick={() => setCommandPaletteOpen(true)}
-            title="Abrir buscador global instantáneo (Ctrl + K)"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-emerald-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-white"
-          >
-            <Search className="h-3.5 w-3.5 text-emerald-500" />
-            <span>Buscar IP, equipo, serie, VLAN, aero…</span>
-            <kbd className="ml-1 rounded border border-slate-300 bg-white px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-              Ctrl+K
-            </kbd>
-          </button>
+        {/* Cabecera superior en 3 zonas: Izquierda ("Usuario: nombre_del_dispositivo"), Centro (Buscador general centrado), Derecha (Sincronización / Deshacer) */}
+        <header className="grid grid-cols-1 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-2.5 md:px-6 xl:grid-cols-[1fr_minmax(320px,460px)_1fr] dark:border-slate-800/80 dark:bg-[#101820]/90">
+          {/* Izquierda: Usuario: nombre_del_dispositivo */}
+          <div className="flex items-center justify-start">
+            <div
+              title="Identificador de este equipo (puedes renombrarlo dentro del botón Sincronización)"
+              className="inline-flex max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-200"
+            >
+              <Laptop className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              <span className="truncate">
+                <span className="font-normal text-slate-500 dark:text-slate-400">
+                  Usuario:{' '}
+                </span>
+                <strong className="font-bold text-slate-900 dark:text-white">
+                  {deviceAlias}
+                </strong>
+              </span>
+            </div>
+          </div>
 
-          <GlobalSyncHeaderBar />
+          {/* Centro: Barra de buscar general centrada */}
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              title="Abrir buscador general instantáneo (Ctrl + K)"
+              className="inline-flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:border-emerald-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-white"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Search className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <span className="truncate">
+                  Buscar instalación, equipo, IP, serie, aero…
+                </span>
+              </span>
+              <kbd className="shrink-0 rounded border border-slate-300 bg-white px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                Ctrl+K
+              </kbd>
+            </button>
+          </div>
+
+          {/* Derecha: Deshacer / Revertir / Sincronización */}
+          <div className="flex items-center justify-end">
+            <GlobalSyncHeaderBar />
+          </div>
         </header>
 
         {readOnly && (

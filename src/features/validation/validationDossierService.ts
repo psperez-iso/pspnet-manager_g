@@ -331,8 +331,8 @@ export async function evaluateInstallationValidationChecklist(
       okSummary: 'Ficha general, ubicación, potencias y evacuación coherentes.',
       issueSummaryPrefix: 'observación(es) en datos maestros.',
       details: masterDetails,
-      actionRoute: '/instalaciones',
-      actionLabel: 'Revisar en Instalaciones',
+      actionRoute: undefined,
+      actionLabel: undefined,
     })
   );
 
