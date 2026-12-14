@@ -100,13 +100,13 @@ export const SpainLocationAutocomplete: React.FC<
           }}
           className={
             className ||
-            'mt-1 w-full rounded-xl border border-slate-300 bg-white py-2 pr-3.5 pl-9 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+            'mt-1 w-full rounded-xl border border-slate-300 bg-white py-2 pr-3.5 pl-9 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white'
           }
         />
       </div>
 
       {open && !disabled && suggestions.length > 0 && (
-        <div className="absolute z-[85] mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-emerald-500/40 bg-white p-1 text-xs shadow-xl dark:border-emerald-500/35 dark:bg-slate-950">
+        <div className="absolute z-[85] mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-emerald-500/40 bg-white p-1 text-xs shadow-xl dark:border-emerald-500/35 dark:bg-[#182230]">
           {suggestions.map((loc, idx) => (
             <button
               key={loc}

@@ -361,7 +361,7 @@ function getPortPillSummaryClasses(st: ConnectionValidationState): string {
   if (st === 'pending_validation') {
     return 'border-purple-500/50 bg-purple-500/15 text-purple-900 dark:text-purple-200';
   }
-  return 'border-slate-300/80 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-300';
+  return 'border-slate-300/80 bg-slate-50 text-slate-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300';
 }
 
 export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected }) => {
@@ -418,7 +418,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             : ''
         } ${
           linkedHostedChildren.length > 0
-            ? 'rounded-2xl border border-dashed border-sky-500/45 bg-sky-500/[0.04] px-2.5 pt-2 pb-1.5'
+            ? 'rounded-2xl border border-dashed border-sky-500/45 bg-sky-500/[0.04] dark:bg-[#182230] px-2.5 pt-2 pb-1.5'
             : ''
         }`}
       >
@@ -606,7 +606,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           if (d.editMode) d.onSelectEdit?.(d.deviceId);
         }}
         style={{ borderColor: badgeAccent }}
-        className={`group relative flex h-16 w-16 items-center justify-center rounded-2xl border-2 bg-white shadow-md transition dark:bg-[#131d27] ${
+        className={`group relative flex h-16 w-16 items-center justify-center rounded-2xl border-2 bg-white shadow-md transition dark:bg-[#182230] ${
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
@@ -637,7 +637,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             e.stopPropagation();
             if (d.editMode) d.onSelectEdit?.(d.deviceId);
           }}
-          className={`group relative h-full w-full overflow-visible rounded-2xl bg-white shadow-md transition dark:bg-[#111921] ${
+          className={`group relative h-full w-full overflow-visible rounded-2xl bg-white shadow-md transition dark:bg-[#121a24] ${
             selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
           }`}
         >
@@ -715,7 +715,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           </div>
 
           {d.editMode && (
-            <div className="nodrag absolute -top-3 right-2 flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] shadow dark:border-slate-700 dark:bg-slate-900">
+            <div className="nodrag absolute -top-3 right-2 flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] shadow dark:border-[#2a3a4e] dark:bg-[#182230]">
               <button
                 type="button"
                 onClick={() => d.onSelectEdit?.(d.deviceId)}
@@ -764,7 +764,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           e.stopPropagation();
           if (d.editMode) d.onSelectEdit?.(d.deviceId);
         }}
-        className={`group relative h-full w-full rounded-2xl border-2 px-4 py-2.5 shadow-md transition dark:bg-[#132026] ${
+        className={`group relative h-full w-full rounded-2xl border-2 px-4 py-2.5 shadow-md transition dark:bg-[#182230] ${
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
@@ -825,7 +825,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
               <button
                 type="button"
                 onClick={() => d.onSelectEdit?.(d.deviceId)}
-                className="rounded border border-slate-300 bg-white/80 px-2 py-0.5 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                className="rounded border border-slate-300 bg-white/80 px-2 py-0.5 font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
               >
                 Ficha
               </button>
@@ -880,7 +880,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           e.stopPropagation();
           d.onOpenClusterDetail?.(d.deviceId);
         }}
-        className={`group relative min-w-[235px] max-w-[285px] cursor-pointer rounded-2xl border-2 bg-white px-3.5 py-3 shadow-lg transition dark:bg-[#161f29] ${
+        className={`group relative min-w-[235px] max-w-[285px] cursor-pointer rounded-2xl border-2 bg-white px-3.5 py-3 shadow-lg transition dark:bg-[#182230] ${
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
@@ -956,10 +956,10 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         e.stopPropagation();
         if (d.editMode) d.onSelectEdit?.(d.deviceId);
       }}
-      className={`group relative min-w-[225px] max-w-[280px] rounded-xl border border-t-4 bg-white px-3 py-2.5 shadow-md transition dark:bg-[#131d27] ${
+      className={`group relative min-w-[225px] max-w-[280px] rounded-xl border border-t-4 bg-white px-3 py-2.5 shadow-md transition dark:bg-[#182230] ${
         selected || d.highlighted
           ? 'border-emerald-500 ring-2 ring-emerald-500/40'
-          : 'border-slate-300 dark:border-slate-700'
+          : 'border-slate-300 dark:border-[#2a3a4e]'
       }`}
     >
       {renderPerimeterHandles(d.editMode)}
@@ -1020,7 +1020,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
       )}
 
       {visibleIps.length > 0 && (
-        <div className="mt-2 space-y-1 border-t border-slate-200/80 pt-1.5 dark:border-slate-800">
+        <div className="mt-2 space-y-1 border-t border-slate-200/80 pt-1.5 dark:border-[#223042]">
           {visibleIps.slice(0, 4).map((ip) => (
             <div
               key={ip.id}
@@ -1058,7 +1058,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
 
       {/* SUB-MÓDULOS INTEGRADOS */}
       {d.embeddedChildren.length > 0 && (
-        <div className="nodrag mt-2 space-y-1.5 rounded-lg border border-purple-500/30 bg-purple-500/[0.06] p-2">
+        <div className="nodrag mt-2 space-y-1.5 rounded-lg border border-purple-500/30 bg-purple-500/[0.06] dark:bg-[#182230] p-2">
           {d.showDeviceNames && (
             <span className="block text-[9px] font-bold tracking-wider text-purple-800 uppercase dark:text-purple-300">
               Módulos integrados ({d.embeddedChildren.length})
@@ -1077,7 +1077,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             return (
               <div
                 key={child.deviceId}
-                className="relative rounded-md border border-slate-300 bg-white/95 px-2 py-1.5 text-[10px] dark:border-slate-600 dark:bg-slate-900/95"
+                className="relative rounded-md border border-slate-300 bg-white/95 px-2 py-1.5 text-[10px] dark:border-slate-600 dark:bg-[#182230]"
               >
                 {child.hasLeftCable && (
                   <span
@@ -1193,7 +1193,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
 
       {/* Barra inferior al seleccionar el nodo en Modo Edición: incluye Editar, Puertos/IPs y ELIMINAR dispositivo */}
       {d.editMode && selected && (
-        <div className="nodrag mt-2 flex items-center justify-between gap-1 border-t border-slate-200 pt-1.5 text-[10px] dark:border-slate-800">
+        <div className="nodrag mt-2 flex items-center justify-between gap-1 border-t border-slate-200 pt-1.5 text-[10px] dark:border-[#223042]">
           <button
             type="button"
             onClick={() => d.onSelectEdit?.(d.deviceId)}
@@ -1279,7 +1279,7 @@ export const GroupContainerNode: React.FC<NodeProps> = memo(({ data, selected })
         />
       )}
 
-      <div className="flex items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-1.5 shadow-sm backdrop-blur-sm dark:bg-[#111921]/90">
+      <div className="flex items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-1.5 shadow-sm dark:bg-[#121a24]">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"

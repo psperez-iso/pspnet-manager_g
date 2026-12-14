@@ -13,20 +13,26 @@
     min-height: 100vh;
   }
 
+  html.dark body {
+    background-color: #0b1118;
+    color: #f1f5f9;
+  }
+
   select option {
     background-color: #ffffff;
     color: #0f172a;
   }
 
   html.dark select option {
-    background-color: #0f172a;
+    background-color: #182230;
     color: #f1f5f9;
   }
 
-  /* Corrección global de contraste hover en botones secundarios / Cancelar en modo oscuro */
+  /* Contraste uniforme y limpio en botones secundarios en Modo Oscuro */
   html.dark button.border-slate-300:hover,
-  html.dark button.dark\:border-slate-700:hover {
-    background-color: #1e293b !important;
+  html.dark button.dark\:border-slate-700:hover,
+  html.dark button.dark\:border-\[\#2a3a4e\]:hover {
+    background-color: #212e40 !important;
     color: #f8fafc !important;
     border-color: #475569 !important;
   }
@@ -36,7 +42,7 @@
 .pspnet-minimap-compact.react-flow__minimap {
   width: 78px !important;
   height: 54px !important;
-  opacity: 0.65;
+  opacity: 0.72;
   transition: width 200ms ease, height 200ms ease, opacity 200ms ease, box-shadow 200ms ease;
   cursor: pointer;
 }
@@ -61,7 +67,7 @@
   height: 100% !important;
 }
 
-/* Fondo transparente en la capa interna de ReactFlow para que el contenedor controle el color en web y la exportación PDF Claro aplique fondo neutro #e2e8f0 sin parpadeo ni fondo negro */
+/* Fondo transparente en la capa interna de ReactFlow para que el contenedor controle el color sólido #0b1118 en oscuro y #e2e8f0 en PDF Claro */
 .pspnet-diagram-canvas .react-flow,
 .pspnet-diagram-canvas .react-flow.dark,
 .pspnet-diagram-canvas .react-flow__pane,

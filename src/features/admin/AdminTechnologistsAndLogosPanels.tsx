@@ -173,7 +173,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
   return (
     <section
       id="admin-sec-tech-logos"
-      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
+      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]"
     >
       <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
         <div className="flex items-center gap-2.5">
@@ -190,7 +190,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Selector de los 4 modos de visualización */}
-          <div className="inline-flex flex-wrap rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230]">
             <button
               type="button"
               disabled={readOnly}
@@ -274,7 +274,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
             type="button"
             disabled={readOnly}
             onClick={() => setRestoreChoiceOpen(true)}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>
@@ -291,8 +291,8 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
             key={`tlogo-${item.key}`}
             className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition ${
               item.isCustom
-                ? 'border-amber-500/45 bg-amber-500/[0.06]'
-                : 'border-slate-200 bg-slate-50/70 hover:border-amber-500/50 dark:border-slate-800 dark:bg-slate-900/50'
+                ? 'border-amber-500/45 bg-amber-500/[0.06] dark:bg-[#182230]'
+                : 'border-slate-200 bg-slate-50/70 hover:border-amber-500/50 dark:border-[#223042] dark:bg-[#182230]'
             }`}
           >
             <button
@@ -333,7 +333,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
             <div className="flex shrink-0 items-center gap-1">
               <label
                 title="Subir imagen propia desde el PC (se guardará en modo Personalizado)"
-                className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
               >
                 <ImagePlus className="h-3.5 w-3.5 text-amber-500" />
                 <input
@@ -416,8 +416,8 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {editingTechLogo.isNew
                   ? 'Añadir Nuevo Logo de Tecnólogo'
@@ -453,7 +453,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       setEditingTechLogo(null);
                       onFeedback(`Icono «${origLabel}» restaurado a sus valores originales.`);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>Restaurar este icono</span>
@@ -487,7 +487,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       className={`flex flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
                         editingTechLogo.chosenMode === '3d_logo'
                           ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
-                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-[#223042] dark:bg-[#182230]'
                       }`}
                     >
                       <TechnologistLogoIllustration
@@ -509,7 +509,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       className={`flex flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
                         editingTechLogo.chosenMode === '3d_plaque'
                           ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
-                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-[#223042] dark:bg-[#182230]'
                       }`}
                     >
                       <TechnologistLogoIllustration
@@ -531,7 +531,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       className={`flex flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
                         editingTechLogo.chosenMode === 'official_flat'
                           ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
-                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-[#223042] dark:bg-[#182230]'
                       }`}
                     >
                       <TechnologistLogoIllustration
@@ -547,7 +547,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                       className={`flex cursor-pointer flex-col items-center justify-between gap-2 rounded-xl border p-3 text-center transition ${
                         editingTechLogo.chosenMode === 'custom_image'
                           ? 'border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/35'
-                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900'
+                          : 'border-slate-200 bg-slate-50 hover:border-amber-400 dark:border-[#223042] dark:bg-[#182230]'
                       }`}
                     >
                       {editingTechLogo.imageOverride ? (
@@ -601,7 +601,7 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
               )}
 
               {(editingTechLogo.isNew || editingTechLogo.isCustomEntry) && (
-                <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-[#223042] dark:bg-[#182230]">
                   <TechnologistLogoIllustration
                     spec={
                       editingTechLogo.imageOverride ??
@@ -661,16 +661,16 @@ export const AdminTechLogosSection: React.FC<AdminTechPanelsSharedProps> = ({
                     )
                   }
                   placeholder="Ej. Omterra / Vestas / ABB…"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
               <button
                 type="button"
                 onClick={() => setEditingTechLogo(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>
@@ -1103,7 +1103,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
   return (
     <section
       id="admin-sec-technologists"
-      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]"
+      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -1131,7 +1131,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
               'Tecnólogos base de las 3 categorías restaurados.'
             );
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           <span>Restaurar todos</span>
@@ -1140,7 +1140,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* 1. Tecnólogos de Aerogeneradores (con botón circular de restauración individual) */}
-        <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] p-3.5 text-xs">
+        <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] dark:bg-[#182230] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
               <Wind className="h-4 w-4 text-emerald-500" />
@@ -1156,7 +1156,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
                 });
                 onFeedback('Tecnólogos base de Aerogeneradores restaurados.');
               }}
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
@@ -1169,7 +1169,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
               value={newWindTech}
               onChange={(e) => setNewWindTech(e.target.value)}
               placeholder="Nuevo tecnólogo aero…"
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
             <button
               type="submit"
@@ -1185,7 +1185,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
             {windTechList.map((t) => (
               <span
                 key={`wt-${t}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200"
               >
                 <span>{t}</span>
                 {!readOnly && (
@@ -1220,7 +1220,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
         </div>
 
         {/* 2. Tecnólogos de Avifauna (con botón circular de restauración individual) */}
-        <div className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3.5 text-xs">
+        <div className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/[0.04] dark:bg-[#182230] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
               <span className="text-sky-500">
@@ -1238,7 +1238,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
                 });
                 onFeedback('Tecnólogos base de Avifauna restaurados.');
               }}
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-sky-500 hover:text-sky-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-sky-500 hover:text-sky-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
@@ -1251,7 +1251,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
               value={newAviTech}
               onChange={(e) => setNewAviTech(e.target.value)}
               placeholder="Nuevo tecnólogo avifauna…"
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
             <button
               type="submit"
@@ -1267,7 +1267,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
             {aviTechList.map((t) => (
               <span
                 key={`at-${t}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200"
               >
                 <span>{t}</span>
                 {!readOnly && (
@@ -1302,7 +1302,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
         </div>
 
         {/* 3. Tecnólogos de Quirópteros (con botón circular de restauración individual) */}
-        <div className="space-y-3 rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5 text-xs">
+        <div className="space-y-3 rounded-xl border border-purple-500/30 bg-purple-500/[0.04] dark:bg-[#182230] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
               <span className="text-purple-500">
@@ -1320,7 +1320,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
                 });
                 onFeedback('Tecnólogos base de Quirópteros restaurados.');
               }}
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-purple-500 hover:text-purple-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-purple-500 hover:text-purple-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
@@ -1333,7 +1333,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
               value={newChiroTech}
               onChange={(e) => setNewChiroTech(e.target.value)}
               placeholder="Nuevo tecnólogo quirópteros…"
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
             <button
               type="submit"
@@ -1349,7 +1349,7 @@ export const AdminTechnologistsCatalogSection: React.FC<
             {chiroTechList.map((t) => (
               <span
                 key={`ct-${t}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-800 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200"
               >
                 <span>{t}</span>
                 {!readOnly && (
@@ -1392,9 +1392,9 @@ export const AdminTechnologistsCatalogSection: React.FC<
         >
           <form
             onSubmit={handleConfirmGlobalRename}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Renombrar Tecnólogo en toda la App
               </h3>
@@ -1432,16 +1432,16 @@ export const AdminTechnologistsCatalogSection: React.FC<
                     )
                   }
                   placeholder="Ej. Omterra"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
               <button
                 type="button"
                 onClick={() => setRenamingTechModal(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>

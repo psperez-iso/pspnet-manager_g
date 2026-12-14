@@ -92,8 +92,8 @@ const OffscreenHighFidelityScene: React.FC<
 }) => {
   const pdfTheme = settings?.pdfDefaultTheme ?? 'light';
   const isDark = pdfTheme === 'dark';
-  const bgHex = isDark ? '#0b1219' : '#e2e8f0';
-  const cardBg = isDark ? '#111921' : '#ffffff';
+  const bgHex = isDark ? '#0b1118' : '#e2e8f0';
+  const cardBg = isDark ? '#121a24' : '#ffffff';
   const cardBorder = isDark ? '#334155' : '#cbd5e1';
   const titleText = isDark ? '#f8fafc' : '#0f172a';
   const subText = isDark ? '#94a3b8' : '#475569';
@@ -931,7 +931,7 @@ export async function renderHighFidelityOffscreenDiagramPng(
     if (!targetScene) return null;
 
     const pdfTheme = settings?.pdfDefaultTheme ?? 'light';
-    const bgHex = pdfTheme === 'dark' ? '#0b1219' : '#e2e8f0';
+    const bgHex = pdfTheme === 'dark' ? '#0b1118' : '#e2e8f0';
 
     const dataUrl = await toPng(targetScene, {
       cacheBust: false,

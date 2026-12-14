@@ -779,7 +779,7 @@ export const InstallationsPage: React.FC = () => {
                   {inst.name}
                 </button>
                 {inst.code && (
-                  <span className="rounded bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="rounded bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-700 dark:bg-[#212e40] dark:text-slate-300">
                     {inst.code}
                   </span>
                 )}
@@ -832,7 +832,7 @@ export const InstallationsPage: React.FC = () => {
                         ([tName, listStr]) => (
                           <span
                             key={tName}
-                            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-[#212e40] dark:text-slate-300"
                           >
                             {tName}: {listStr}
                           </span>
@@ -947,7 +947,7 @@ export const InstallationsPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           {summaries.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-900/60">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 dark:border-[#223042] dark:bg-[#182230]">
               <button
                 type="button"
                 disabled={readOnly}
@@ -1028,8 +1028,8 @@ export const InstallationsPage: React.FC = () => {
       )}
 
       {showColumnConfig && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-slate-800 dark:bg-[#111921]">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 dark:border-slate-800">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 dark:border-[#223042]">
             <span className="font-bold text-slate-800 dark:text-slate-200">
               Columnas visibles en Instalaciones
             </span>
@@ -1081,7 +1081,7 @@ export const InstallationsPage: React.FC = () => {
             ).map((hiddenCol) => (
               <label
                 key={hiddenCol}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-400"
               >
                 <input
                   type="checkbox"
@@ -1096,7 +1096,7 @@ export const InstallationsPage: React.FC = () => {
       )}
 
       {/* Filtros y Ordenación */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
           <div className="md:col-span-2">
             <label className="block text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
@@ -1109,7 +1109,7 @@ export const InstallationsPage: React.FC = () => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Nombre, código, tecnólogo, SET o provincia…"
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
           </div>
@@ -1123,7 +1123,7 @@ export const InstallationsPage: React.FC = () => {
               onChange={(e) =>
                 setTypeFilter(e.target.value as InstallationType | 'all')
               }
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             >
               <option value="all">Todas las tecnologías</option>
               {[...INSTALLATION_TYPES]
@@ -1150,7 +1150,7 @@ export const InstallationsPage: React.FC = () => {
               onChange={(e) =>
                 setStatusFilter(e.target.value as ValidationStatus | 'all')
               }
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             >
               <option value="all">Todos los estados</option>
               {VALIDATION_STATUSES.map((s) => (
@@ -1177,7 +1177,7 @@ export const InstallationsPage: React.FC = () => {
                   setSortField(f);
                   setSortDir(d);
                 }}
-                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="name:asc">Nombre (A → Z)</option>
                 <option value="name:desc">Nombre (Z → A)</option>
@@ -1192,13 +1192,13 @@ export const InstallationsPage: React.FC = () => {
       </section>
 
       {/* Tabla principal con iconos alineados sin huecos vacíos */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <h2 className="text-base font-semibold text-slate-900 dark:text-white">
           Instalaciones encontradas ({summaries.length})
         </h2>
 
         {summaries.length === 0 ? (
-          <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-800">
+          <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-[#223042]">
             <Wind className="mx-auto h-8 w-8 text-slate-400" />
             <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-300">
               No hay instalaciones que coincidan con el filtro actual.
@@ -1208,7 +1208,7 @@ export const InstallationsPage: React.FC = () => {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[860px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
+                <tr className="border-b border-slate-200 text-[11px] tracking-wider text-slate-500 uppercase dark:border-[#223042] dark:text-slate-400">
                   {activeColumns.map((col) => (
                     <th
                       key={col}
@@ -1295,7 +1295,7 @@ export const InstallationsPage: React.FC = () => {
                             disabled={readOnly}
                             onClick={() => openEditModal(inst)}
                             title="Editar ficha de la instalación"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 text-slate-700 disabled:opacity-40 dark:border-[#2a3a4e] dark:text-slate-300"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
@@ -1327,8 +1327,8 @@ export const InstallationsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-[#223042]">
               <div className="flex items-center gap-2.5">
                 <InstallationTypeBadge
                   type={type}
@@ -1361,7 +1361,7 @@ export const InstallationsPage: React.FC = () => {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Ej. PE Saso Plano / PFV Aljarafe / SET Promotores"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1374,7 +1374,7 @@ export const InstallationsPage: React.FC = () => {
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="Ej. ESP / ALJ"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1385,7 +1385,7 @@ export const InstallationsPage: React.FC = () => {
                   <select
                     value={type}
                     onChange={(e) => setType(e.target.value as InstallationType)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     {INSTALLATION_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -1406,7 +1406,7 @@ export const InstallationsPage: React.FC = () => {
                     value={nominalPowerMw}
                     onChange={(e) => setNominalPowerMw(e.target.value)}
                     placeholder="Ej. 50"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1422,7 +1422,7 @@ export const InstallationsPage: React.FC = () => {
                       value={releasedPowerMw}
                       onChange={(e) => setReleasedPowerMw(e.target.value)}
                       placeholder="Ej. 48.5"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     />
                   </div>
                 )}
@@ -1448,7 +1448,7 @@ export const InstallationsPage: React.FC = () => {
                     onChange={(e) =>
                       setStatus(e.target.value as ValidationStatus)
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     {VALIDATION_STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -1466,7 +1466,7 @@ export const InstallationsPage: React.FC = () => {
               )}
 
               {/* Bloque de Subestación SET (parques que evacúan en ella) vs Planta Renovable (SET donde evacúa) */}
-              <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.04] p-3.5">
+              <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.04] dark:bg-[#182230] p-3.5">
                 {type === 'substation' ? (
                   <div className="space-y-3">
                     <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
@@ -1502,7 +1502,7 @@ export const InstallationsPage: React.FC = () => {
                               onClick={() =>
                                 setSetParksDropdownOpen((prev) => !prev)
                               }
-                              className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 shadow-sm hover:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 shadow-sm hover:border-purple-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-100"
                             >
                               <span className="truncate">
                                 {evacuatingParkIds.length === 0
@@ -1513,7 +1513,7 @@ export const InstallationsPage: React.FC = () => {
                             </button>
 
                             {setParksDropdownOpen && (
-                              <div className="mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-purple-500/40 bg-white p-1.5 shadow-xl dark:bg-slate-950">
+                              <div className="mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-purple-500/40 bg-white p-1.5 shadow-xl dark:bg-[#182230]">
                                 {nonSubstationParks.map((pk) => {
                                   const checked = evacuatingParkIds.includes(
                                     pk.id
@@ -1596,7 +1596,7 @@ export const InstallationsPage: React.FC = () => {
                         onChange={(e) =>
                           setEvacuationSubstationId(e.target.value)
                         }
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       >
                         <option value="">Ninguna / Indicar nombre manual</option>
                         {[...substationCandidates]
@@ -1624,7 +1624,7 @@ export const InstallationsPage: React.FC = () => {
                           setEvacuationSubstationName(e.target.value)
                         }
                         placeholder="Ej. SET Colectora 220kV"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs disabled:opacity-50 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
                   </div>
@@ -1633,7 +1633,7 @@ export const InstallationsPage: React.FC = () => {
 
               {/* Bloque específico para PLANTA FOTOVOLTAICA (CTs -> Inversores -> StringBox -> Trackers -> Paneles) */}
               {type === 'pv' && (
-                <div className="space-y-3 rounded-2xl border border-amber-500/35 bg-amber-500/[0.05] p-4">
+                <div className="space-y-3 rounded-2xl border border-amber-500/35 bg-amber-500/[0.05] dark:bg-[#182230] p-4">
                   <span className="block font-bold text-slate-900 dark:text-white">
                     Arquitectura de campo Fotovoltaica (CTs → Inversores → StringBox / Trackers → Paneles)
                   </span>
@@ -1648,7 +1648,7 @@ export const InstallationsPage: React.FC = () => {
                         value={pvCtCount}
                         onChange={(e) => setPvCtCount(e.target.value)}
                         placeholder="Ej. 8"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
                     <div>
@@ -1661,7 +1661,7 @@ export const InstallationsPage: React.FC = () => {
                         value={pvInvertersCount}
                         onChange={(e) => setPvInvertersCount(e.target.value)}
                         placeholder="Ej. 16"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
                     <div>
@@ -1674,7 +1674,7 @@ export const InstallationsPage: React.FC = () => {
                         value={pvStringBoxesCount}
                         onChange={(e) => setPvStringBoxesCount(e.target.value)}
                         placeholder="Ej. 64"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
                     <div>
@@ -1687,7 +1687,7 @@ export const InstallationsPage: React.FC = () => {
                         value={pvTrackersCount}
                         onChange={(e) => setPvTrackersCount(e.target.value)}
                         placeholder="Ej. 420"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
                     <div>
@@ -1700,7 +1700,7 @@ export const InstallationsPage: React.FC = () => {
                         value={pvSolarPanelsCount}
                         onChange={(e) => setPvSolarPanelsCount(e.target.value)}
                         placeholder="Ej. 24000"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
                   </div>
@@ -1709,7 +1709,7 @@ export const InstallationsPage: React.FC = () => {
 
               {/* Bloque específico para PARQUES EÓLICOS */}
               {type === 'wind' && (
-                <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.04] p-4">
+                <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.04] dark:bg-[#182230] p-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
                       <label className="block font-bold text-slate-800 dark:text-slate-200">
@@ -1719,7 +1719,7 @@ export const InstallationsPage: React.FC = () => {
                       <select
                         value={turbineCount}
                         onChange={(e) => setTurbineCount(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       >
                         <option value="">—</option>
                         {turbineCountOptions.map((n) => (
@@ -1745,7 +1745,7 @@ export const InstallationsPage: React.FC = () => {
                               className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                                 active
                                   ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                                  : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                  : 'border-slate-300 bg-white text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300'
                               }`}
                             >
                               {wt}
@@ -1756,7 +1756,7 @@ export const InstallationsPage: React.FC = () => {
 
                       {/* Tecnólogos añadidos manualmente por el usuario mostrados debajo con botón para marcar/desmarcar y PAPELERA para eliminar */}
                       {allCustomTechsForModal.length > 0 && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-800">
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-[#223042]">
                           <span className="text-[10px] font-semibold text-slate-500">
                             Añadidos manualmente:
                           </span>
@@ -1768,7 +1768,7 @@ export const InstallationsPage: React.FC = () => {
                                 className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
                                   active
                                     ? 'border-emerald-500 bg-emerald-500/20 text-emerald-900 dark:text-emerald-200'
-                                    : 'border-slate-300 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                    : 'border-slate-300 bg-white text-slate-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300'
                                 }`}
                               >
                                 <button
@@ -1797,12 +1797,12 @@ export const InstallationsPage: React.FC = () => {
                           value={customTechInput}
                           onChange={(e) => setCustomTechInput(e.target.value)}
                           placeholder="Escribir otro tecnólogo manual…"
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                         />
                         <button
                           type="button"
                           onClick={() => void handleAddCustomTech()}
-                          className="rounded-lg bg-slate-200 px-3 py-1 font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                          className="rounded-lg bg-slate-200 px-3 py-1 font-semibold text-slate-800 dark:bg-[#212e40] dark:text-slate-200"
                         >
                           Añadir
                         </button>
@@ -1810,7 +1810,7 @@ export const InstallationsPage: React.FC = () => {
 
                       {/* Si el parque tiene 2 o más tecnólogos seleccionados, permitir asignar qué aeros pertenecen a cada uno */}
                       {selectedTechnologists.length > 1 && (
-                        <div className="mt-3 space-y-2 rounded-xl border border-emerald-500/35 bg-white p-3 dark:bg-slate-950/70">
+                        <div className="mt-3 space-y-2 rounded-xl border border-emerald-500/35 bg-white p-3 dark:bg-[#182230]">
                           <span className="block text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
                             Reparto de aerogeneradores por tecnólogo:
                           </span>
@@ -1818,7 +1818,7 @@ export const InstallationsPage: React.FC = () => {
                             {selectedTechnologists.map((tName) => (
                               <div
                                 key={tName}
-                                className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900"
+                                className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-[#223042] dark:bg-[#182230]"
                               >
                                 <div className="flex items-center justify-between gap-1.5">
                                   <span className="font-bold text-slate-800 dark:text-slate-200">
@@ -1848,7 +1848,7 @@ export const InstallationsPage: React.FC = () => {
                   </div>
 
                   {/* Avifauna con ventana emergente de checks y bloqueo cruzado Auto <-> Manual */}
-                  <div className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+                  <div className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
                     <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
                       <input
                         type="checkbox"
@@ -1891,7 +1891,7 @@ export const InstallationsPage: React.FC = () => {
 
                         {avifaunaScope === 'specific' && (
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.05] p-2.5">
+                            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.05] dark:bg-[#182230] p-2.5">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
                                   Avifauna AUTOMÁTICA
@@ -1912,7 +1912,7 @@ export const InstallationsPage: React.FC = () => {
                               </p>
                             </div>
 
-                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.05] p-2.5">
+                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.05] dark:bg-[#182230] p-2.5">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
                                   Avifauna MANUAL
@@ -1948,7 +1948,7 @@ export const InstallationsPage: React.FC = () => {
                               onChange={(e) =>
                                 setAvifaunaAutoTech(e.target.value)
                               }
-                              className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                              className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                             >
                               <option value="">— Seleccionar tecnólogo Avifauna —</option>
                               {[...availableFaunaTechOptions]
@@ -1966,7 +1966,7 @@ export const InstallationsPage: React.FC = () => {
                   </div>
 
                   {/* Quirópteros con ventana emergente de checks */}
-                  <div className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+                  <div className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
                     <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
                       <input
                         type="checkbox"
@@ -1999,7 +1999,7 @@ export const InstallationsPage: React.FC = () => {
                           </label>
                         </div>
                         {!chiropteraAll && (
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-500/30 bg-purple-500/[0.05] p-2.5">
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-500/30 bg-purple-500/[0.05] dark:bg-[#182230] p-2.5">
                             <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
                               {chiropteraAutoList || 'Ningún aero seleccionado'}
                             </span>
@@ -2021,7 +2021,7 @@ export const InstallationsPage: React.FC = () => {
                           <select
                             value={chiropteraTech}
                             onChange={(e) => setChiropteraTech(e.target.value)}
-                            className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                            className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                           >
                             <option value="">— Seleccionar tecnólogo Quirópteros —</option>
                             {[...availableChiropteraTechOptions]
@@ -2053,7 +2053,7 @@ export const InstallationsPage: React.FC = () => {
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
 
@@ -2063,11 +2063,11 @@ export const InstallationsPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <div className="flex justify-end gap-3 border-t border-slate-200 pt-4 dark:border-[#223042]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   Cancelar
                 </button>
@@ -2161,8 +2161,8 @@ export const InstallationsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <div className="flex items-center gap-2.5">
                 <span
                   className={`rounded-xl p-2 ${
@@ -2203,7 +2203,7 @@ export const InstallationsPage: React.FC = () => {
 
             {faunaSummaryPopup.kind === 'avifauna' ? (
               <div className="mt-4 space-y-3 text-xs">
-                <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.06] p-3.5">
+                <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.06] dark:bg-[#182230] p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sky-800 dark:text-sky-300">
                       Avifauna Automática
@@ -2232,7 +2232,7 @@ export const InstallationsPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3.5">
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] dark:bg-[#182230] p-3.5">
                   <span className="block font-bold text-amber-800 dark:text-amber-300">
                     Avifauna Manual
                   </span>
@@ -2252,7 +2252,7 @@ export const InstallationsPage: React.FC = () => {
               </div>
             ) : (
               <div className="mt-4 space-y-3 text-xs">
-                <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.06] p-3.5">
+                <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.06] dark:bg-[#182230] p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-purple-800 dark:text-purple-300">
                       Detección de Quirópteros Activa
@@ -2283,7 +2283,7 @@ export const InstallationsPage: React.FC = () => {
               </div>
             )}
 
-            <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+            <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
               <Link
                 to={`/aerogeneradores?installationId=${faunaSummaryPopup.installation.id}`}
                 onClick={() => setFaunaSummaryPopup(null)}
@@ -2322,8 +2322,8 @@ export const InstallationsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Exportar Instalaciones ({summaries.length}) a Excel o PDF
               </h3>
@@ -2337,12 +2337,12 @@ export const InstallationsPage: React.FC = () => {
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
-              <div className="rounded-xl bg-slate-100/80 px-3 py-2 text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+              <div className="rounded-xl bg-slate-100/80 px-3 py-2 text-[11px] text-slate-600 dark:bg-[#182230] dark:text-slate-300">
                 Ámbito que figurará en cabecera:{' '}
                 <strong>{buildExportContextDescription()}</strong>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900/50">
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3 dark:border-[#223042] dark:bg-[#182230]">
                 {INST_EXPORT_COLUMNS.map((c) => (
                   <label key={c.id} className="inline-flex items-center gap-2">
                     <input
@@ -2369,7 +2369,7 @@ export const InstallationsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setExportModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   Cerrar
                 </button>

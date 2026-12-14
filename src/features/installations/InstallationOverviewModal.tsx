@@ -159,9 +159,9 @@ export const InstallationOverviewModal: React.FC<
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+      <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
         {/* Cabecera resumen de la instalación */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div className="flex items-start gap-3">
             <InstallationTypeBadge
               type={installation.type}
@@ -173,7 +173,7 @@ export const InstallationOverviewModal: React.FC<
                   {installation.name}
                 </h2>
                 {installation.code && (
-                  <span className="rounded bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold dark:bg-slate-800">
+                  <span className="rounded bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold dark:bg-[#212e40]">
                     {installation.code}
                   </span>
                 )}
@@ -211,7 +211,7 @@ export const InstallationOverviewModal: React.FC<
               <button
                 type="button"
                 onClick={() => onEditInstallation(installation)}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-[#2a3a4e] dark:text-slate-200"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 <span>Editar parque</span>
@@ -229,7 +229,7 @@ export const InstallationOverviewModal: React.FC<
 
         {/* Bloque técnico eólico con etiquetas limpias: "Avifauna" y "Quirópteros" */}
         {installation.type === 'wind' && (
-          <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3.5 text-xs sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] dark:bg-[#182230] p-3.5 text-xs sm:grid-cols-3">
             <div>
               <span className="font-semibold text-slate-500 dark:text-slate-400">
                 Máquinas / Tecnólogos:
@@ -304,7 +304,7 @@ export const InstallationOverviewModal: React.FC<
 
         {/* Bloque técnico Fotovoltaico si es PFV */}
         {installation.type === 'pv' && installation.pvConfig && (
-          <div className="mt-4 flex flex-wrap gap-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3.5 text-xs">
+          <div className="mt-4 flex flex-wrap gap-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] dark:bg-[#182230] p-3.5 text-xs">
             <span>
               CTs: <strong>{installation.pvConfig.ctCount ?? '—'}</strong>
             </span>
@@ -324,14 +324,14 @@ export const InstallationOverviewModal: React.FC<
         )}
 
         {/* Pestañas interactivas */}
-        <div className="mt-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+        <div className="mt-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
           <button
             type="button"
             onClick={() => setActiveTab('devices')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
               activeTab === 'devices'
                 ? 'bg-emerald-500 text-slate-950'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                : 'bg-slate-100 text-slate-700 dark:bg-[#182230] dark:text-slate-300'
             }`}
           >
             <Server className="h-3.5 w-3.5" />
@@ -344,7 +344,7 @@ export const InstallationOverviewModal: React.FC<
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
               activeTab === 'groups'
                 ? 'bg-emerald-500 text-slate-950'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                : 'bg-slate-100 text-slate-700 dark:bg-[#182230] dark:text-slate-300'
             }`}
           >
             <FolderTree className="h-3.5 w-3.5" />
@@ -357,7 +357,7 @@ export const InstallationOverviewModal: React.FC<
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
               activeTab === 'ips'
                 ? 'bg-emerald-500 text-slate-950'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                : 'bg-slate-100 text-slate-700 dark:bg-[#182230] dark:text-slate-300'
             }`}
           >
             <Cable className="h-3.5 w-3.5" />
@@ -371,7 +371,7 @@ export const InstallationOverviewModal: React.FC<
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                 activeTab === 'turbines'
                   ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  : 'bg-slate-100 text-slate-700 dark:bg-[#182230] dark:text-slate-300'
               }`}
             >
               {renderIconBySpec('wind_turbine', 'h-3.5 w-3.5')}
@@ -492,7 +492,7 @@ export const InstallationOverviewModal: React.FC<
                       className={`rounded-xl border p-3 transition ${
                         isDropHovered
                           ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/30'
-                          : 'border-slate-200 dark:border-slate-800'
+                          : 'border-slate-200 dark:border-[#223042]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -523,7 +523,7 @@ export const InstallationOverviewModal: React.FC<
                                 setDropTargetGroupId(null);
                               }}
                               onClick={() => setEditingDevice(m)}
-                              className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 active:cursor-grabbing dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 active:cursor-grabbing dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                             >
                               <GripVertical className="h-3 w-3 text-slate-400" />
                               <span>{m.name}</span>
@@ -556,7 +556,7 @@ export const InstallationOverviewModal: React.FC<
                   className={`rounded-xl border border-dashed p-3 transition ${
                     dropTargetGroupId === '__unassigned__'
                       ? 'border-amber-500 bg-amber-500/10'
-                      : 'border-slate-300 dark:border-slate-700'
+                      : 'border-slate-300 dark:border-[#2a3a4e]'
                   }`}
                 >
                   <span className="font-bold text-slate-700 dark:text-slate-300">
@@ -574,7 +574,7 @@ export const InstallationOverviewModal: React.FC<
                           setDropTargetGroupId(null);
                         }}
                         onClick={() => setEditingDevice(m)}
-                        className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                       >
                         <GripVertical className="h-3 w-3 text-slate-400" />
                         <span>{m.name}</span>
@@ -657,7 +657,7 @@ export const InstallationOverviewModal: React.FC<
                   <button
                     type="button"
                     onClick={() => setShowIpColumnConfig((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                   >
                     <Settings2 className="h-3.5 w-3.5 text-emerald-500" />
                     <span>Columnas y orden</span>
@@ -665,7 +665,7 @@ export const InstallationOverviewModal: React.FC<
                 </div>
 
                 {showIpColumnConfig && (
-                  <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.04] p-3 text-xs">
+                  <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.04] dark:bg-[#182230] p-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-slate-800 dark:text-slate-200">
                         Orden activo de columnas (usa ◀ ▶ para mover y marca/desmarca para mostrar):
@@ -677,7 +677,7 @@ export const InstallationOverviewModal: React.FC<
                             overviewIpColumnsOrder: DEFAULT_IP_COL_IDS,
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                       >
                         <RotateCcw className="h-3 w-3" />
                         <span>Restaurar orden</span>
@@ -690,7 +690,7 @@ export const InstallationOverviewModal: React.FC<
                         return (
                           <div
                             key={colId}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-white px-2 py-1 font-semibold text-slate-800 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-white px-2 py-1 font-semibold text-slate-800 shadow-sm dark:bg-[#182230] dark:text-slate-100"
                           >
                             <button
                               type="button"
@@ -738,7 +738,7 @@ export const InstallationOverviewModal: React.FC<
                             key={c.id}
                             type="button"
                             onClick={() => toggleIpColumn(c.id)}
-                            className="rounded-lg border border-dashed border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            className="rounded-lg border border-dashed border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                           >
                             + {c.label}
                           </button>
@@ -756,7 +756,7 @@ export const InstallationOverviewModal: React.FC<
                   ) : (
                     <table className="w-full border-collapse text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-slate-800">
+                        <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-[#223042]">
                           {activeIpCols.map((colId) => {
                             const meta = ALL_IP_COLS.find(
                               (c) => c.id === colId
@@ -958,7 +958,7 @@ export const InstallationOverviewModal: React.FC<
                       return (
                         <div
                           key={tb.id}
-                          className="space-y-1 rounded-xl border border-slate-200 p-2.5 dark:border-slate-800"
+                          className="space-y-1 rounded-xl border border-slate-200 p-2.5 dark:border-[#223042]"
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">

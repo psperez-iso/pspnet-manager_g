@@ -51,12 +51,12 @@ export const FloatingTopNotice: React.FC<FloatingTopNoticeProps> = ({
 
   const toneCls =
     variant === 'error'
-      ? 'border-red-500/45 bg-white/95 text-red-700 shadow-red-950/20 dark:border-red-500/40 dark:bg-[#1a1115]/95 dark:text-red-200'
+      ? 'border-red-500/45 bg-white/95 text-red-700 shadow-red-950/20 dark:border-red-500/40 dark:bg-[#121a24] dark:text-red-200'
       : variant === 'warning'
-        ? 'border-amber-500/45 bg-white/95 text-amber-900 shadow-amber-950/20 dark:border-amber-500/40 dark:bg-[#1c1710]/95 dark:text-amber-200'
+        ? 'border-amber-500/45 bg-white/95 text-amber-900 shadow-amber-950/20 dark:border-amber-500/40 dark:bg-[#121a24] dark:text-amber-200'
         : variant === 'info'
-          ? 'border-sky-500/45 bg-white/95 text-sky-900 shadow-sky-950/20 dark:border-sky-500/40 dark:bg-[#101a24]/95 dark:text-sky-200'
-          : 'border-emerald-500/45 bg-white/95 text-emerald-900 shadow-emerald-950/20 dark:border-emerald-500/40 dark:bg-[#0f1d18]/95 dark:text-emerald-200';
+          ? 'border-sky-500/45 bg-white/95 text-sky-900 shadow-sky-950/20 dark:border-sky-500/40 dark:bg-[#121a24] dark:text-sky-200'
+          : 'border-emerald-500/45 bg-white/95 text-emerald-900 shadow-emerald-950/20 dark:border-emerald-500/40 dark:bg-[#121a24] dark:text-emerald-200';
 
   const pillAccent =
     variant === 'error'

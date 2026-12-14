@@ -85,8 +85,8 @@ export const ClusterMembersModal: React.FC<ClusterMembersModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-500">
               <Layers className="h-5 w-5" />
@@ -169,7 +169,7 @@ export const ClusterMembersModal: React.FC<ClusterMembersModalProps> = ({
           })}
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-[#223042]">
           {isManualCluster ? (
             <button
               type="button"

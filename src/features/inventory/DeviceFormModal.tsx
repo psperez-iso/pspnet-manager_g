@@ -504,8 +504,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="device-modal-title"
     >
-      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div className="flex items-center gap-3">
             <DeviceIconBadge
               role={role || 'other'}
@@ -554,7 +554,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting || Boolean(editingDevice)}
                 value={installationId}
                 onChange={(e) => handleInstallationChange(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 {[...installations]
                   .sort((a, b) =>
@@ -583,7 +583,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ej. Switch, Nport, Contador…"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -623,7 +623,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="" disabled>
                   — Seleccionar tipo / rol técnico —
@@ -683,7 +683,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={vendor}
                 onChange={(e) => setVendor(e.target.value)}
                 placeholder="Ej. Cisco, Moxa, Ingeteam"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
               <datalist id="pspnet-vendors-list">
                 {vendorOptions.map((v) => (
@@ -706,7 +706,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 placeholder="Ej. NPort 5150 / Catalyst"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -724,7 +724,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={serialNumber}
                 onChange={(e) => setSerialNumber(e.target.value)}
                 placeholder="Ej. FTX123456"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -740,7 +740,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="">Sin grupo asignado</option>
                 {availableGroups.map((g) => (
@@ -763,7 +763,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={parentDeviceId}
                 onChange={(e) => setParentDeviceId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="">Equipo independiente</option>
                 {installationDevices
@@ -789,7 +789,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 disabled={readOnly || submitting}
                 value={natFirewallDeviceId}
                 onChange={(e) => setNatFirewallDeviceId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-xs text-slate-900 dark:bg-[#182230] dark:text-white"
               >
                 <option value="">Sin enlace NAT directo a Firewall</option>
                 {firewallCandidates.map((fw) => (
@@ -802,7 +802,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           </div>
 
           {/* Selector visual de icono y color de texto (con galería completa y colores en uso) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
@@ -851,7 +851,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                       setTextColorOverride('');
                     }}
                     title="Restaurar icono y color por defecto del rol"
-                    className="rounded-lg border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-200 dark:border-slate-700 dark:text-slate-300"
+                    className="rounded-lg border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-200 dark:border-[#2a3a4e] dark:text-slate-300"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                   </button>
@@ -861,7 +861,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           </div>
 
           {/* CONSTRUCTOR MEJORADO DE CONEXIONES POR BOCA (ETH 1..48, Fibra rosa, COM RS-485/232 1..10 gris + conversores NPort) */}
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] p-3.5">
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] dark:bg-[#182230] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Cable className="h-4 w-4 text-emerald-500" />
@@ -901,7 +901,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   onChange={(e) => setRemoteDevInput(e.target.value)}
                   placeholder="Ej. Switch o Contador"
                   aria-label="Equipo destino del cable"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
                 <datalist id="inline-remote-devices-list">
                   {installationDevices
@@ -951,7 +951,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   onChange={(e) =>
                     setCableStateInput(e.target.value as ConnectionValidationState)
                   }
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   {CONNECTION_STATES.map((st) => (
                     <option key={st} value={st}>
@@ -990,7 +990,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 {cableDrafts.map((c) => (
                   <div
                     key={c.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-[#223042] dark:bg-[#182230]"
                   >
                     <span className="font-mono">
                       <strong>{c.localPortName}</strong> ↔ {c.remoteDeviceQuery} [
@@ -1014,7 +1014,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900/40">
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2 dark:border-[#223042] dark:bg-[#182230]">
             <div>
               <label
                 htmlFor="dev-in-ports"
@@ -1029,7 +1029,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={incomingPorts}
                 onChange={(e) => setIncomingPorts(e.target.value)}
                 placeholder="Ej. 80/443/2404/3389"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -1047,7 +1047,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 value={outgoingPorts}
                 onChange={(e) => setOutgoingPorts(e.target.value)}
                 placeholder="Ej. 123, 502, 2404"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -1107,7 +1107,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Notas operativas, función en planta o conversión de medio…"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
@@ -1120,11 +1120,11 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </div>
           )}
 
-          <div className="flex justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex justify-end gap-3 border-t border-slate-200 pt-4 dark:border-[#223042]">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               Cancelar
             </button>
@@ -1145,8 +1145,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[86vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="max-h-[86vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   Elegir Icono Realista 3D para este dispositivo
@@ -1183,7 +1183,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center text-[11px] transition ${
                       isSelected
                         ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
-                        : 'border-slate-200 hover:border-sky-400 dark:border-slate-800'
+                        : 'border-slate-200 hover:border-sky-400 dark:border-[#223042]'
                     }`}
                   >
                     <RealisticDeviceIllustration
@@ -1198,7 +1198,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               })}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 font-bold text-white hover:bg-sky-500">
                 <Plus className="h-3.5 w-3.5" />
                 <span>Subir imagen 3D propia para este equipo…</span>
@@ -1230,14 +1230,14 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     setRealisticIconOverride('');
                     setRealisticPickerOpen(false);
                   }}
-                  className="rounded-xl border border-slate-300 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-3 py-1.5 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   Usar icono por defecto
                 </button>
                 <button
                   type="button"
                   onClick={() => setRealisticPickerOpen(false)}
-                  className="rounded-xl border border-slate-300 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-3 py-1.5 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   Cerrar
                 </button>

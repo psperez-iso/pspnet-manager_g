@@ -145,9 +145,9 @@ export const DiagramAuxiliaryTable: React.FC<DiagramAuxiliaryTableProps> = ({
         maxHeight: '62vh',
         resize: 'both',
       }}
-      className="pointer-events-auto flex flex-col overflow-hidden rounded-2xl border-2 border-slate-300 bg-white/95 p-3 shadow-2xl backdrop-blur-sm dark:border-slate-700 dark:bg-[#111921]/95"
+      className="pointer-events-auto flex flex-col overflow-hidden rounded-2xl border-2 border-slate-300 bg-white/95 p-3 shadow-2xl dark:border-[#2a3a4e] dark:bg-[#121a24]"
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-[#223042]">
         <div className="flex items-center gap-2">
           <Table2 className="h-4 w-4 text-emerald-500" />
           <span className="text-xs font-bold text-slate-900 dark:text-white">
@@ -202,7 +202,7 @@ export const DiagramAuxiliaryTable: React.FC<DiagramAuxiliaryTableProps> = ({
       </div>
 
       {showColumnPicker && (
-        <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 text-[11px] dark:border-slate-800">
+        <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 text-[11px] dark:border-[#223042]">
           <div className="flex flex-wrap gap-2.5">
             {AVAILABLE_AUX_COLUMNS.map((col) => (
               <label
@@ -233,8 +233,8 @@ export const DiagramAuxiliaryTable: React.FC<DiagramAuxiliaryTableProps> = ({
 
       <div className="mt-2 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left text-[11px]">
-          <thead className="sticky top-0 bg-white dark:bg-[#111921]">
-            <tr className="border-b border-slate-200 text-[10px] tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
+          <thead className="sticky top-0 bg-white dark:bg-[#121a24]">
+            <tr className="border-b border-slate-200 text-[10px] tracking-wider text-slate-500 uppercase dark:border-[#223042] dark:text-slate-400">
               {activeCols.map((col) => (
                 <th key={col.id} className="px-2 py-1.5 font-semibold">
                   {col.label}

@@ -706,7 +706,7 @@ export const ImportsPage: React.FC = () => {
                 kind: 'wind',
               })
             }
-            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-emerald-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
           >
             <Wind className="h-4 w-4 shrink-0 text-emerald-500" />
             <div>
@@ -725,7 +725,7 @@ export const ImportsPage: React.FC = () => {
                 kind: 'pv',
               })
             }
-            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-amber-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-amber-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
           >
             <Sun className="h-4 w-4 shrink-0 text-amber-500" />
             <div>
@@ -744,7 +744,7 @@ export const ImportsPage: React.FC = () => {
                 kind: 'substation',
               })
             }
-            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-purple-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-purple-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
           >
             <span className="shrink-0 text-purple-500">
               {renderIconBySpec('substation_set', 'h-4 w-4')}
@@ -760,7 +760,7 @@ export const ImportsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => openDownloadTemplateModal({ family: 'turbines' })}
-            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-500 dark:border-slate-700 dark:bg-[#111921] dark:text-slate-200"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
           >
             <Download className="h-4 w-4 shrink-0 text-sky-500" />
             <div>
@@ -784,7 +784,7 @@ export const ImportsPage: React.FC = () => {
       />
 
       {/* PASO DE CARGA DE PLANTILLA */}
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="grid grid-cols-1 gap-4 text-xs md:grid-cols-3">
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300">
@@ -795,7 +795,7 @@ export const ImportsPage: React.FC = () => {
               onChange={(e) =>
                 setImportSection(e.target.value as ImportSectionMode)
               }
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             >
               <option value="network_template">
                 Plantilla de Red (Dispositivos, Armarios, IP CORP y Local)
@@ -821,7 +821,7 @@ export const ImportsPage: React.FC = () => {
                     e.target.value as InstallationTemplateKind
                   )
                 }
-                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="wind">Planta Eólica (autodetectado)</option>
                 <option value="pv">Planta Fotovoltaica / Solar</option>
@@ -855,7 +855,7 @@ export const ImportsPage: React.FC = () => {
                 <select
                   value={effectiveInstId}
                   onChange={(e) => setTargetInstId(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   {selectableTargetParks.map((inst) => (
                     <option key={inst.id} value={inst.id}>
@@ -871,7 +871,7 @@ export const ImportsPage: React.FC = () => {
                       value={newInstName}
                       onChange={(e) => setNewInstName(e.target.value)}
                       placeholder="Nombre instalación…"
-                      className="col-span-2 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="col-span-2 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     />
                     <select
                       value={
@@ -881,7 +881,7 @@ export const ImportsPage: React.FC = () => {
                       onChange={(e) =>
                         setNewInstType(e.target.value as InstallationType)
                       }
-                      className="rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-[11px] dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     >
                       {[...INSTALLATION_TYPES]
                         .sort((a, b) =>
@@ -930,8 +930,8 @@ export const ImportsPage: React.FC = () => {
 
       {/* PANEL DE HOJA CARGADA */}
       {activeSheet && (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-[#223042]">
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <FileSpreadsheet className="h-5 w-5 text-emerald-500" />
               <span className="font-bold text-slate-900 dark:text-white">
@@ -943,9 +943,9 @@ export const ImportsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-[#223042]">
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
+              <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-[#182230] dark:text-slate-400">
                 <tr>
                   {activeSheet.headers.slice(0, 11).map((h) => (
                     <th key={h} className="px-3 py-2 whitespace-nowrap">
@@ -971,14 +971,14 @@ export const ImportsPage: React.FC = () => {
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-[#223042]">
             <button
               type="button"
               onClick={() => {
                 setSheets([]);
                 setLoadedFileName(null);
               }}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               Cancelar
             </button>
@@ -1002,8 +1002,8 @@ export const ImportsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {downloadModalTarget.family === 'network'
                   ? 'Descargar Plantilla de Red (.xlsx)'
@@ -1036,7 +1036,7 @@ export const ImportsPage: React.FC = () => {
                 <select
                   value={downloadSourceSelection}
                   onChange={(e) => setDownloadSourceSelection(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   <option value="empty">— Plantilla vacía —</option>
                   {downloadModalTarget.family === 'installations' &&
@@ -1055,11 +1055,11 @@ export const ImportsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-[#223042]">
               <button
                 type="button"
                 onClick={() => setDownloadModalTarget(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>
@@ -1086,8 +1086,8 @@ export const ImportsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   Análisis Previo de Validación, Duplicados y Cambios del Excel
@@ -1201,7 +1201,7 @@ export const ImportsPage: React.FC = () => {
                       onClick={() =>
                         handleSetAllDbDuplicatesResolution('skip_row')
                       }
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                     >
                       Omitir todos los duplicados
                     </button>
@@ -1211,7 +1211,7 @@ export const ImportsPage: React.FC = () => {
 
               {/* Control de bajas cuando faltan elementos respecto a la base actual */}
               {diffModalPlan.deleted.length > 0 && (
-                <div className="space-y-2 rounded-xl border border-red-500/35 bg-red-500/[0.06] p-3.5">
+                <div className="space-y-2 rounded-xl border border-red-500/35 bg-red-500/[0.06] dark:bg-[#182230] p-3.5">
                   <span className="block font-bold text-slate-900 dark:text-white">
                     Hay {diffModalPlan.deleted.length} elemento(s) registrados en la app que no aparecen en esta plantilla (o marcados con ELIMINAR):
                   </span>
@@ -1244,7 +1244,7 @@ export const ImportsPage: React.FC = () => {
               )}
 
               {/* Listado detallado fila por fila con validación, subsanación en vivo de duplicados y reparto multi-tecnólogo */}
-              <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+              <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-[#223042]">
                 {diffModalPlan.entries.map((it) => {
                   const isSkipped = it.duplicateResolution === 'skip_row';
                   const isBlockedDup =
@@ -1270,12 +1270,12 @@ export const ImportsPage: React.FC = () => {
                       key={it.key}
                       className={`space-y-2 rounded-xl border p-3 ${
                         isSkipped
-                          ? 'border-slate-200 bg-slate-100/70 opacity-60 dark:border-slate-800 dark:bg-slate-900/50'
+                          ? 'border-slate-200 bg-slate-100/70 opacity-60 dark:border-[#223042] dark:bg-[#182230]'
                           : isBlockedDup || it.validationErrors.length > 0
                             ? 'border-amber-500/60 bg-amber-500/10'
                             : isApprovedUpdate || it.action === 'modify'
-                              ? 'border-sky-500/40 bg-sky-500/[0.07]'
-                              : 'border-emerald-500/40 bg-emerald-500/[0.07]'
+                              ? 'border-sky-500/40 bg-sky-500/[0.07] dark:bg-[#182230]'
+                              : 'border-emerald-500/40 bg-emerald-500/[0.07] dark:bg-[#182230]'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1338,7 +1338,7 @@ export const ImportsPage: React.FC = () => {
                                           ? 'Ej. 12 ó AE12…'
                                           : 'Nuevo nombre…'
                                       }
-                                      className="w-36 rounded-lg border border-amber-500 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-900 dark:bg-slate-950 dark:text-white"
+                                      className="w-36 rounded-lg border border-amber-500 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-900 dark:bg-[#182230] dark:text-white"
                                     />
                                     <button
                                       type="button"
@@ -1360,7 +1360,7 @@ export const ImportsPage: React.FC = () => {
                                             return next;
                                           })
                                         }
-                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] text-slate-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                                       >
                                         Cancelar
                                       </button>
@@ -1371,7 +1371,7 @@ export const ImportsPage: React.FC = () => {
                                     type="button"
                                     onClick={() => openManualEditForEntry(it)}
                                     title="Volver a editar el nombre o número de esta fila"
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                                   >
                                     <Pencil className="h-2.5 w-2.5" />
                                     <span>Editar nombre</span>
@@ -1410,7 +1410,7 @@ export const ImportsPage: React.FC = () => {
                                     : 'skip_row'
                                 )
                               }
-                              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                             >
                               {isSkipped ? 'Reactivar fila' : 'Omitir fila'}
                             </button>
@@ -1440,7 +1440,7 @@ export const ImportsPage: React.FC = () => {
                       {!isSkipped &&
                         windTechs.length > 1 &&
                         windTurbineCount > 0 && (
-                          <div className="space-y-1.5 rounded-xl border border-emerald-500/35 bg-white/90 p-2.5 dark:bg-slate-950/75">
+                          <div className="space-y-1.5 rounded-xl border border-emerald-500/35 bg-white/90 p-2.5 dark:bg-[#182230]">
                             <span className="block text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
                               Varios tecnólogos detectados ({windTechs.join(', ')}) — Selecciona qué aeros pertenecen a cada uno:
                             </span>
@@ -1448,7 +1448,7 @@ export const ImportsPage: React.FC = () => {
                               {windTechs.map((tName) => (
                                 <div
                                   key={tName}
-                                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900"
+                                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-[#223042] dark:bg-[#182230]"
                                 >
                                   <div className="flex items-center justify-between gap-1.5">
                                     <span className="font-bold text-slate-800 dark:text-slate-200">
@@ -1487,7 +1487,7 @@ export const ImportsPage: React.FC = () => {
                     className={`flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 ${
                       applyDeletionsInDiff
                         ? 'bg-red-500/15'
-                        : 'bg-slate-100 opacity-60 dark:bg-slate-900'
+                        : 'bg-slate-100 opacity-60 dark:bg-[#182230]'
                     }`}
                   >
                     <div>
@@ -1524,13 +1524,13 @@ export const ImportsPage: React.FC = () => {
                       setTypedChallengeCode(e.target.value.toUpperCase())
                     }
                     placeholder={`Escribe ${deleteChallengeCode} para autorizar las bajas`}
-                    className="mt-2 w-full max-w-xs rounded-xl border border-red-400 bg-white px-3 py-1.5 font-mono text-xs uppercase dark:bg-slate-950 dark:text-white"
+                    className="mt-2 w-full max-w-xs rounded-xl border border-red-400 bg-white px-3 py-1.5 font-mono text-xs uppercase dark:bg-[#182230] dark:text-white"
                   />
                 </div>
               )}
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-[#223042]">
               <button
                 type="button"
                 onClick={() => {
@@ -1547,7 +1547,7 @@ export const ImportsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setDiffModalPlan(null)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   Volver a vista previa
                 </button>

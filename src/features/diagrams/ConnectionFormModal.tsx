@@ -311,8 +311,8 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="conn-modal-title"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div>
             <h2
               id="conn-modal-title"
@@ -338,7 +338,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           {/* Extremo A (Origen) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <span className="block text-xs font-bold text-emerald-700 uppercase dark:text-emerald-400">
               Extremo Origen
             </span>
@@ -358,7 +358,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                     setSourceDeviceId(e.target.value);
                     setSourceInterfaceId('');
                   }}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -380,7 +380,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   disabled={readOnly || submitting}
                   value={sourceInterfaceId}
                   onChange={(e) => handleSourceIfaceChange(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   <option value="">Sin interfaz específica</option>
                   {sourceInterfaces.map((iface) => (
@@ -405,14 +405,14 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   value={sourcePortLabel}
                   onChange={(e) => setSourcePortLabel(e.target.value)}
                   placeholder="Ej. Eth 1 / Gi0/1"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
             </div>
           </div>
 
           {/* Extremo B (Destino) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <span className="block text-xs font-bold text-sky-700 uppercase dark:text-sky-400">
               Extremo Destino
             </span>
@@ -432,7 +432,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                     setTargetDeviceId(e.target.value);
                     setTargetInterfaceId('');
                   }}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -454,7 +454,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   disabled={readOnly || submitting}
                   value={targetInterfaceId}
                   onChange={(e) => handleTargetIfaceChange(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   <option value="">Sin interfaz específica</option>
                   {targetInterfaces.map((iface) => (
@@ -479,7 +479,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   value={targetPortLabel}
                   onChange={(e) => setTargetPortLabel(e.target.value)}
                   placeholder="Ej. Eth 3 / Port 10"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
             </div>
@@ -501,7 +501,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 onChange={(e) =>
                   setMediumType(e.target.value as ConnectionMediumType)
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 {CONNECTION_MEDIA.map((m) => (
                   <option key={m} value={m}>
@@ -525,7 +525,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 onChange={(e) =>
                   setValidationState(e.target.value as ConnectionValidationState)
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 {CONNECTION_STATES.map((st) => (
                   <option key={st} value={st}>
@@ -549,7 +549,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 value={protocolLabel}
                 onChange={(e) => setProtocolLabel(e.target.value)}
                 placeholder="Ej. DLMS, Trunk, OPC"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
           </div>
@@ -569,7 +569,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="Ej. FO-SET-01"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -599,13 +599,13 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Notas sobre tendido o estado…"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
           </div>
 
           {diagramId && activeViewMode && (
-            <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.04] p-4 text-xs">
+            <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.04] dark:bg-[#182230] p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Palette className="h-4 w-4 text-emerald-500" />
@@ -644,7 +644,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                     }
                     onSaved('Restaurado');
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Restaurar estilo y posición etiquetas</span>
@@ -678,7 +678,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                         e.target.value as EdgeLineDashStyle | 'auto'
                       )
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     <option value="auto">Automático</option>
                     <option value="solid">Continuo (──────)</option>
@@ -695,7 +695,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                     disabled={readOnly || submitting}
                     value={customStrokeWidth}
                     onChange={(e) => setCustomStrokeWidth(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     <option value="auto">Normal por defecto (2.1 px)</option>
                     <option value="1.5">Fino (1.5 px)</option>
@@ -730,7 +730,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-[#223042]">
             <div>
               {editingConnection && (
                 <button
@@ -768,7 +768,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Cancelar
               </button>

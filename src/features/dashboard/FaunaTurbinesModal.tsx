@@ -181,8 +181,8 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div className="flex items-center gap-2.5">
             <span
               className={`rounded-xl p-2.5 ${
@@ -210,7 +210,7 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
             <button
               type="button"
               onClick={() => setShowColPicker((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 dark:border-[#2a3a4e] dark:text-slate-200"
             >
               <Settings2 className="h-3.5 w-3.5" />
               <span>Campos tabla</span>
@@ -269,13 +269,13 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
 
         {/* Selector de campos visibles */}
         {showColPicker && (
-          <div className="mt-3 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="mt-3 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-[#223042] dark:bg-[#182230]">
             {allColumns
               .filter((c) => (kind === 'chiroptera' ? !c.avifaunaOnly : true))
               .map((c) => (
                 <label
                   key={c.id}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 dark:border-slate-700 dark:bg-slate-950"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 dark:border-[#2a3a4e] dark:bg-[#182230]"
                 >
                   <input
                     type="checkbox"
@@ -305,14 +305,14 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar aero, modelo, DTBird…"
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
           <select
             value={instFilter}
             onChange={(e) => setInstFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           >
             <option value="all">Todos los parques</option>
             {distinctParks.map((p) => (
@@ -328,7 +328,7 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
               onChange={(e) =>
                 setModeFilter(e.target.value as 'all' | 'auto' | 'manual')
               }
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             >
               <option value="all">Modo: Auto y Manual</option>
               <option value="auto">Sólo Automático</option>
@@ -339,7 +339,7 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
           <select
             value={techFilter}
             onChange={(e) => setTechFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           >
             <option value="all">Todos los tecnólogos</option>
             {distinctTechs.map((t) => (
@@ -361,7 +361,7 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
                 setSortField(f);
                 setSortDir(d);
               }}
-              className="w-full rounded-xl border border-slate-300 bg-white px-2 py-1.5 font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="w-full rounded-xl border border-slate-300 bg-white px-2 py-1.5 font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             >
               <option value="turbineNumber:asc">Nº Aero (Asc)</option>
               <option value="turbineNumber:desc">Nº Aero (Desc)</option>
@@ -373,14 +373,14 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
         </div>
 
         {/* Tabla */}
-        <div className="mt-4 max-h-[50vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="mt-4 max-h-[50vh] overflow-auto rounded-xl border border-slate-200 dark:border-[#223042]">
           {rows.length === 0 ? (
             <p className="py-8 text-center text-xs text-slate-500">
               No hay aerogeneradores que coincidan con el filtro seleccionado.
             </p>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
+              <thead className="sticky top-0 bg-slate-100 text-[11px] text-slate-600 uppercase dark:bg-[#182230] dark:text-slate-400">
                 <tr>
                   {effectiveColumns.map((col) => (
                     <th

@@ -108,7 +108,7 @@ export const AppColorPalettePicker: React.FC<AppColorPalettePickerProps> = ({
           disabled={disabled}
           value={effectiveHex}
           onChange={(e) => onChange(e.target.value)}
-          className="h-7 w-10 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-slate-700"
+          className="h-7 w-10 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-[#2a3a4e]"
         />
         <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
           {value || 'Por defecto'}

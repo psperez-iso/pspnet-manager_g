@@ -78,28 +78,28 @@ function getEpistemicVisualStyle(kind: EpistemicStatementKind): {
   switch (kind) {
     case 'registered_data':
       return {
-        borderCls: 'border-emerald-500/35 bg-emerald-500/[0.04]',
+        borderCls: 'border-emerald-500/35 bg-emerald-500/[0.04] dark:bg-[#182230]',
         badgeCls:
           'bg-emerald-500/20 text-emerald-900 dark:text-emerald-200 border-emerald-500/40',
         icon: <Database className="h-4 w-4 text-emerald-500" />,
       };
     case 'calculated_result':
       return {
-        borderCls: 'border-sky-500/35 bg-sky-500/[0.04]',
+        borderCls: 'border-sky-500/35 bg-sky-500/[0.04] dark:bg-[#182230]',
         badgeCls:
           'bg-sky-500/20 text-sky-900 dark:text-sky-200 border-sky-500/40',
         icon: <Calculator className="h-4 w-4 text-sky-500" />,
       };
     case 'hypothesis':
       return {
-        borderCls: 'border-amber-500/40 bg-amber-500/[0.05]',
+        borderCls: 'border-amber-500/40 bg-amber-500/[0.05] dark:bg-[#182230]',
         badgeCls:
           'bg-amber-500/20 text-amber-950 dark:text-amber-200 border-amber-500/40',
         icon: <Lightbulb className="h-4 w-4 text-amber-500" />,
       };
     case 'recommended_check':
       return {
-        borderCls: 'border-purple-500/35 bg-purple-500/[0.04]',
+        borderCls: 'border-purple-500/35 bg-purple-500/[0.04] dark:bg-[#182230]',
         badgeCls:
           'bg-purple-500/20 text-purple-900 dark:text-purple-200 border-purple-500/40',
         icon: <ClipboardCheck className="h-4 w-4 text-purple-500" />,
@@ -108,9 +108,9 @@ function getEpistemicVisualStyle(kind: EpistemicStatementKind): {
     default:
       return {
         borderCls:
-          'border-slate-300 bg-slate-100/70 dark:border-slate-700 dark:bg-slate-900/60',
+          'border-slate-300 bg-slate-100/70 dark:border-[#2a3a4e] dark:bg-[#182230]',
         badgeCls:
-          'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-400/40',
+          'bg-slate-200 text-slate-800 dark:bg-[#212e40] dark:text-slate-200 border-slate-400/40',
         icon: <HelpCircle className="h-4 w-4 text-slate-500" />,
       };
   }
@@ -367,7 +367,7 @@ export const LocalAssistantPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="inline-flex self-start rounded-2xl border border-slate-300 bg-white p-1 text-xs shadow-sm dark:border-slate-700 dark:bg-[#111921]">
+        <div className="inline-flex self-start rounded-2xl border border-slate-300 bg-white p-1 text-xs shadow-sm dark:border-[#2a3a4e] dark:bg-[#121a24]">
           <button
             type="button"
             onClick={() => setActiveTab('queries')}
@@ -396,7 +396,7 @@ export const LocalAssistantPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11px] dark:border-slate-800/90 dark:bg-[#111921]">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11px] dark:border-[#223042] dark:bg-[#121a24]">
         <span className="font-extrabold tracking-wider text-slate-500 uppercase dark:text-slate-400">
           Clasificación Epistémica:
         </span>
@@ -424,7 +424,7 @@ export const LocalAssistantPage: React.FC = () => {
 
       {activeTab === 'queries' && (
         <div className="space-y-5">
-          <section className="space-y-4 rounded-2xl border border-emerald-500/35 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
+          <section className="space-y-4 rounded-2xl border border-emerald-500/35 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#121a24]">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -443,7 +443,7 @@ export const LocalAssistantPage: React.FC = () => {
                   id="asst-scope-select"
                   value={scopedInstallationId}
                   onChange={(e) => setScopedInstallationId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   <option value="all">
                     Todas las instalaciones ({installations.length})
@@ -470,7 +470,7 @@ export const LocalAssistantPage: React.FC = () => {
                     value={queryInput}
                     onChange={(e) => setQueryInput(e.target.value)}
                     placeholder="Ej. ¿Quién tiene la IP 10.205.88.10?, Camino entre Firewall y PPC, ¿Qué IPs duplicadas hay?…"
-                    className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                   <button
                     type="submit"
@@ -484,7 +484,7 @@ export const LocalAssistantPage: React.FC = () => {
               </div>
             </form>
 
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-3 text-xs dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-3 text-xs dark:border-[#223042]">
               <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                 Consultas rápidas:
               </span>
@@ -493,7 +493,7 @@ export const LocalAssistantPage: React.FC = () => {
                   key={sq.label}
                   type="button"
                   onClick={() => void runAssistantQuery(sq.query)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-500/10 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200"
                 >
                   {sq.label}
                 </button>
@@ -502,7 +502,7 @@ export const LocalAssistantPage: React.FC = () => {
           </section>
 
           {queryHistory.length === 0 ? (
-            <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs dark:border-slate-800 dark:bg-[#111921]">
+            <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs dark:border-[#223042] dark:bg-[#121a24]">
               <Bot className="mx-auto h-9 w-9 text-emerald-500" />
               <h2 className="mt-2.5 text-sm font-bold text-slate-900 dark:text-white">
                 Realiza cualquier consulta técnica sobre tu base local IndexedDB
@@ -516,9 +516,9 @@ export const LocalAssistantPage: React.FC = () => {
               {queryHistory.map((ans, idx) => (
                 <article
                   key={`${ans.query}-${idx}`}
-                  className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+                  className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#223042] dark:bg-[#121a24]"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
                     <div>
                       <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
                         {ans.detectedIntentTitle} · {ans.scopeDescription}
@@ -553,7 +553,7 @@ export const LocalAssistantPage: React.FC = () => {
                         <Link
                           key={sc.route + sc.label}
                           to={sc.route}
-                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                         >
                           <span>{sc.label}</span>
                           <ArrowUpRight className="h-3 w-3" />
@@ -603,8 +603,8 @@ export const LocalAssistantPage: React.FC = () => {
       {activeTab === 'diagnostics' && (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           <div className="space-y-5 xl:col-span-5">
-            <section className="space-y-3.5 rounded-2xl border border-sky-500/35 bg-white p-5 shadow-sm dark:bg-[#111921]">
-              <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+            <section className="space-y-3.5 rounded-2xl border border-sky-500/35 bg-white p-5 shadow-sm dark:bg-[#121a24]">
+              <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
                 <Stethoscope className="h-5 w-5 text-sky-500" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -643,7 +643,7 @@ export const LocalAssistantPage: React.FC = () => {
                         setDiagInstallationId(e.target.value);
                         setDiagDeviceId('');
                       }}
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     >
                       {installations.map((inst) => (
                         <option key={inst.id} value={inst.id}>
@@ -665,7 +665,7 @@ export const LocalAssistantPage: React.FC = () => {
                       disabled={readOnly || creatingSession}
                       value={diagDeviceId}
                       onChange={(e) => setDiagDeviceId(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     >
                       <option value="">
                         — Nivel general de toda la instalación —
@@ -694,7 +694,7 @@ export const LocalAssistantPage: React.FC = () => {
                           e.target.value as GuidedDiagnosticPresetKey
                         )
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     >
                       {GUIDED_DIAGNOSTIC_PRESETS.map((p) => (
                         <option key={p.key} value={p.key}>
@@ -725,7 +725,7 @@ export const LocalAssistantPage: React.FC = () => {
                       value={diagSymptomInput}
                       onChange={(e) => setDiagSymptomInput(e.target.value)}
                       placeholder="Ej. No responde IEC-104 tras corte eléctrico en SET…"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     />
                   </div>
 
@@ -745,7 +745,7 @@ export const LocalAssistantPage: React.FC = () => {
               )}
             </section>
 
-            <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800/90 dark:bg-[#111921]">
+            <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-[#223042] dark:bg-[#121a24]">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                 Sesiones Guardadas en IndexedDB ({allSessions.length})
               </h2>
@@ -775,7 +775,7 @@ export const LocalAssistantPage: React.FC = () => {
                         className={`flex items-start justify-between gap-2 rounded-xl border p-3 transition ${
                           isSelected
                             ? 'border-sky-500 bg-sky-500/10 ring-1 ring-sky-500/30'
-                            : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/50'
+                            : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-[#223042] dark:bg-[#182230]'
                         }`}
                       >
                         <button
@@ -830,7 +830,7 @@ export const LocalAssistantPage: React.FC = () => {
 
           <div className="xl:col-span-7">
             {!activeSession ? (
-              <section className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs dark:border-slate-800 dark:bg-[#111921]">
+              <section className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs dark:border-[#223042] dark:bg-[#121a24]">
                 <Stethoscope className="h-10 w-10 text-sky-500" />
                 <h3 className="mt-3 text-sm font-bold text-slate-900 dark:text-white">
                   Selecciona o inicia una sesión de Diagnóstico Guiado
@@ -840,8 +840,8 @@ export const LocalAssistantPage: React.FC = () => {
                 </p>
               </section>
             ) : (
-              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800/90 dark:bg-[#111921]">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-[#223042]">
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span
@@ -925,12 +925,12 @@ export const LocalAssistantPage: React.FC = () => {
                           key={chk.id}
                           className={`space-y-2.5 rounded-xl border p-3.5 transition ${
                             chk.status === 'ok'
-                              ? 'border-emerald-500/35 bg-emerald-500/[0.05]'
+                              ? 'border-emerald-500/35 bg-emerald-500/[0.05] dark:bg-[#182230]'
                               : chk.status === 'failed'
-                                ? 'border-red-500/45 bg-red-500/[0.06]'
+                                ? 'border-red-500/45 bg-red-500/[0.06] dark:bg-[#182230]'
                                 : chk.status === 'not_applicable'
-                                  ? 'border-slate-200 bg-slate-50 opacity-75 dark:border-slate-800 dark:bg-slate-900/40'
-                                  : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/60'
+                                  ? 'border-slate-200 bg-slate-50 opacity-75 dark:border-[#223042] dark:bg-[#182230]'
+                                  : 'border-slate-200 bg-slate-50/70 dark:border-[#223042] dark:bg-[#182230]'
                           }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1003,7 +1003,7 @@ export const LocalAssistantPage: React.FC = () => {
                                     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-bold transition ${
                                       isCur
                                         ? btn.activeCls
-                                        : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                                        : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300'
                                     }`}
                                   >
                                     {btn.icon}
@@ -1032,7 +1032,7 @@ export const LocalAssistantPage: React.FC = () => {
                                 }
                               }}
                               placeholder="Anotar observación o resultado medido en campo / consola…"
-                              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                             />
                             {noteChanged && !readOnly && (
                               <button
@@ -1051,7 +1051,7 @@ export const LocalAssistantPage: React.FC = () => {
                     })}
                 </div>
 
-                <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+                <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 text-xs dark:border-[#223042] dark:bg-[#182230]">
                   <label
                     htmlFor="diag-resolution-notes"
                     className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200"
@@ -1066,7 +1066,7 @@ export const LocalAssistantPage: React.FC = () => {
                     value={resolutionDraft}
                     onChange={(e) => setResolutionDraft(e.target.value)}
                     placeholder="Ej. Latiguillo SFP dañado en boca ETH 24 del Switch Rack; sustituido y restablecida telemetría…"
-                    className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {!readOnly &&

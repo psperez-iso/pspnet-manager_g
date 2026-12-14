@@ -796,7 +796,7 @@ export const AdminPage: React.FC = () => {
       {/* SECCIÓN 1 REORDENADA: SINCRONIZACIÓN CON JSON LOCAL, COPIAS Y CONTROL MULTI-DISPOSITIVO */}
       <section
         id="admin-sec-sync"
-        className="scroll-mt-28 space-y-5 rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]"
+        className="scroll-mt-28 space-y-5 rounded-2xl border border-emerald-500/30 bg-white p-6 shadow-sm dark:border-emerald-500/25 dark:bg-[#121a24]"
       >
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="space-y-1">
@@ -814,7 +814,7 @@ export const AdminPage: React.FC = () => {
                     {linkedFolderName}
                   </strong>{' '}
                   (control multi-navegador activo sin colisiones en{' '}
-                  <code className="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">
+                  <code className="rounded bg-slate-100 px-1 py-0.5 dark:bg-[#212e40]">
                     _pspnet_sync_control/
                   </code>
                   ).
@@ -830,7 +830,7 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleLinkFolderInAdmin()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
               >
                 <FolderSync className="h-3.5 w-3.5 text-emerald-500" />
                 <span>
@@ -898,7 +898,7 @@ export const AdminPage: React.FC = () => {
               />
             </label>
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300">
               <FileSearch className="h-3.5 w-3.5" />
               <span>Comparar JSON…</span>
               <input
@@ -923,7 +923,7 @@ export const AdminPage: React.FC = () => {
 
         {/* Bloque de parámetros de sincronización periódica y caducidad de equipos inactivos */}
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
               <input
                 type="checkbox"
@@ -957,7 +957,7 @@ export const AdminPage: React.FC = () => {
                 disabled={readOnly || !(settings?.autoSyncCheckEnabled ?? true)}
                 value={syncIntervalInput}
                 onChange={(e) => setSyncIntervalInput(Number(e.target.value))}
-                className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
               <button
                 type="submit"
@@ -969,7 +969,7 @@ export const AdminPage: React.FC = () => {
             </form>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <div>
               <span className="block font-semibold text-slate-800 dark:text-slate-200">
                 Auto-ocultar otros equipos inactivos (sólo si tienen 0 cambios pendientes)
@@ -997,7 +997,7 @@ export const AdminPage: React.FC = () => {
                 disabled={readOnly}
                 value={inactiveDaysInput}
                 onChange={(e) => setInactiveDaysInput(Number(e.target.value))}
-                className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
               <button
                 type="submit"
@@ -1039,7 +1039,7 @@ export const AdminPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setAdminInspectorOpen(true)}
-                    className="rounded-lg border border-sky-500/50 bg-white px-3 py-1 font-bold text-sky-800 hover:bg-sky-50 dark:bg-slate-900 dark:text-sky-200"
+                    className="rounded-lg border border-sky-500/50 bg-white px-3 py-1 font-bold text-sky-800 hover:bg-sky-50 dark:bg-[#182230] dark:text-sky-200"
                   >
                     Ver detalle campo a campo…
                   </button>
@@ -1075,7 +1075,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* SECCIÓN 2: ELEMENTOS ELIMINADOS PENDIENTES DE DESHACER (CON ICONO) */}
-      <section id="admin-sec-undo" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-undo" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <div className="flex items-start gap-2.5">
             <Undo2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
@@ -1092,7 +1092,7 @@ export const AdminPage: React.FC = () => {
             <button
               type="button"
               onClick={() => deletionUndoManager.clear()}
-              className="self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              className="self-start rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               Vaciar historial
             </button>
@@ -1108,7 +1108,7 @@ export const AdminPage: React.FC = () => {
             {undoEntries.map((entry) => (
               <div
                 key={entry.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-[#223042] dark:bg-[#182230]"
               >
                 <div>
                   <span className="font-semibold text-slate-900 dark:text-white">
@@ -1157,7 +1157,7 @@ export const AdminPage: React.FC = () => {
 
       {/* SECCIÓN 4: INDEXEDDB + PREFERENCIAS DE TEMA Y EXPORTACIÓN PDF (CLARO / OSCURO) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
           <div className="flex items-center gap-2">
             <Database className="h-5 w-5 text-emerald-500" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -1186,12 +1186,12 @@ export const AdminPage: React.FC = () => {
             )}
           </dl>
 
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-[#223042]">
             <button
               type="button"
               disabled={readOnly}
               onClick={() => void handlePruneSnapshots()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-200"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               <span>Limpiar snapshots inactivos</span>
@@ -1201,7 +1201,7 @@ export const AdminPage: React.FC = () => {
               type="button"
               disabled={readOnly}
               onClick={() => void handlePruneLogs()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-200"
             >
               <History className="h-3.5 w-3.5 text-sky-500" />
               <span>Compactar historial (&gt;50)</span>
@@ -1221,7 +1221,7 @@ export const AdminPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
           <div className="flex items-center gap-2">
             <Palette className="h-5 w-5 text-emerald-500" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -1234,7 +1234,7 @@ export const AdminPage: React.FC = () => {
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Tema visual de la aplicación
               </span>
-              <div className="inline-flex rounded-xl border border-slate-300 p-1 dark:border-slate-700">
+              <div className="inline-flex rounded-xl border border-slate-300 p-1 dark:border-[#2a3a4e]">
                 <button
                   type="button"
                   disabled={readOnly}
@@ -1263,7 +1263,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             {/* Opción configurable para exportar los PDF de esquemas en Modo Claro profesional por defecto o Modo Oscuro */}
-            <div className="flex items-center justify-between rounded-xl border border-sky-500/30 bg-sky-500/[0.06] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center justify-between rounded-xl border border-sky-500/30 bg-sky-500/[0.06] dark:bg-[#182230] px-3.5 py-2.5 text-xs">
               <div className="flex items-center gap-2">
                 <FileDown className="h-4 w-4 text-sky-500" />
                 <div>
@@ -1275,7 +1275,7 @@ export const AdminPage: React.FC = () => {
                   </span>
                 </div>
               </div>
-              <div className="inline-flex rounded-xl border border-slate-300 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+              <div className="inline-flex rounded-xl border border-slate-300 bg-white p-0.5 dark:border-[#2a3a4e] dark:bg-[#182230]">
                 <button
                   type="button"
                   disabled={readOnly}
@@ -1307,7 +1307,7 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-[#223042] dark:bg-[#182230]">
               <span className="font-semibold text-slate-800 dark:text-slate-200">
                 Mostrar IDs técnicos internos (UUID)
               </span>
@@ -1341,7 +1341,7 @@ export const AdminPage: React.FC = () => {
                   disabled={readOnly}
                   value={hoverInput}
                   onChange={(e) => setHoverInput(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
               <button
@@ -1357,7 +1357,7 @@ export const AdminPage: React.FC = () => {
       </div>
 
       {/* SECCIÓN 4: REGLAS GLOBALES DE COLOR POR RANGO CIDR */}
-      <section id="admin-sec-cidr" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-cidr" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
             <Network className="h-5 w-5 text-emerald-500" />
@@ -1385,7 +1385,7 @@ export const AdminPage: React.FC = () => {
                 'Colores iniciales CIDR restaurados conservando todas tus reglas personalizadas.'
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Restaurar colores iniciales</span>
@@ -1423,7 +1423,7 @@ export const AdminPage: React.FC = () => {
           {editableRules.map((rule) => (
             <div
               key={rule.id}
-              className="grid grid-cols-1 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-12 dark:border-slate-800 dark:bg-slate-900/50"
+              className="grid grid-cols-1 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-12 dark:border-[#223042] dark:bg-[#182230]"
             >
               <div className="flex items-center gap-2 sm:col-span-2">
                 <input
@@ -1442,7 +1442,7 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) =>
                     handleRuleChange(rule.id, { colorHex: e.target.value })
                   }
-                  className="h-7 w-9 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-slate-700"
+                  className="h-7 w-9 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5 dark:border-[#2a3a4e]"
                 />
                 <div className="flex flex-wrap gap-1">
                   {usedColors.slice(0, 5).map((uc) => (
@@ -1468,7 +1468,7 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) =>
                     handleRuleChange(rule.id, { cidr: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
 
@@ -1480,7 +1480,7 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) =>
                     handleRuleChange(rule.id, { label: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
 
@@ -1497,7 +1497,7 @@ export const AdminPage: React.FC = () => {
                     const defHex = baseMatch ? baseMatch.colorHex : '#a855f7';
                     handleRuleChange(rule.id, { colorHex: defHex });
                   }}
-                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -1531,7 +1531,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* SECCIÓN INDEPENDIENTE: COLORES DE ICONO SEGÚN TIPOLOGÍA DE INSTALACIÓN, ARMARIOS Y ELEMENTOS COMBINADOS */}
-      <section id="admin-sec-colors" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-colors" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Palette className="h-5 w-5 text-emerald-500" />
@@ -1560,7 +1560,7 @@ export const AdminPage: React.FC = () => {
                 'Colores de tipologías, recuadros de armarios, elementos combinados y líneas libres restaurados.'
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Restaurar colores</span>
@@ -1569,7 +1569,7 @@ export const AdminPage: React.FC = () => {
 
         <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
           {/* 1. Recuadros de Armarios con botón circular individual de restaurar */}
-          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="block font-bold text-slate-900 dark:text-white">
@@ -1590,7 +1590,7 @@ export const AdminPage: React.FC = () => {
                     })
                   }
                   aria-label="Estilo de borde predeterminado de armarios"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   <option value="dashed">Discontinuo</option>
                   <option value="solid">Continuo</option>
@@ -1607,7 +1607,7 @@ export const AdminPage: React.FC = () => {
                     });
                     setFeedback('Color y borde de armarios restaurados.');
                   }}
-                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -1625,7 +1625,7 @@ export const AdminPage: React.FC = () => {
           </div>
 
           {/* 2. Elementos combinados con botón circular individual de restaurar */}
-          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Layers
@@ -1649,7 +1649,7 @@ export const AdminPage: React.FC = () => {
                   await updateVisualPreferences({ clusterBoxColorHex: '#f59e0b' });
                   setFeedback('Color de elementos combinados restaurado.');
                 }}
-                className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -1666,7 +1666,7 @@ export const AdminPage: React.FC = () => {
           </div>
 
           {/* 3. Líneas de iconos libres con botón circular individual de restaurar */}
-          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Network
@@ -1692,7 +1692,7 @@ export const AdminPage: React.FC = () => {
                   });
                   setFeedback('Color de líneas de iconos libres restaurado.');
                 }}
-                className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -1725,7 +1725,7 @@ export const AdminPage: React.FC = () => {
               return (
                 <div
                   key={instType}
-                  className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+                  className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs dark:border-[#223042] dark:bg-[#182230]"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-2">
@@ -1752,7 +1752,7 @@ export const AdminPage: React.FC = () => {
                           `Color de «${INSTALLATION_TYPE_LABELS[instType]}» restaurado.`
                         );
                       }}
-                      className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      className="shrink-0 rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
@@ -1777,7 +1777,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* SECCIÓN 3: GESTIÓN DE ICONOS Y CREACIÓN MANUAL DE NUEVOS TIPOS (CON ICONO, SIN PALABRA "FOTO") */}
-      <section id="admin-sec-icons-std" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-icons-std" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
             <Shapes className="h-5 w-5 text-emerald-500" />
@@ -1801,7 +1801,7 @@ export const AdminPage: React.FC = () => {
               type="button"
               disabled={readOnly}
               onClick={() => setRestoreStdIconsChoiceOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>
@@ -1827,8 +1827,8 @@ export const AdminPage: React.FC = () => {
               key={opt.key}
               className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs transition ${
                 opt.isCustom
-                  ? 'border-emerald-500/40 bg-emerald-500/[0.06]'
-                  : 'border-slate-200 bg-slate-50/70 hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/50'
+                  ? 'border-emerald-500/40 bg-emerald-500/[0.06] dark:bg-[#182230]'
+                  : 'border-slate-200 bg-slate-50/70 hover:border-emerald-500/40 dark:border-[#223042] dark:bg-[#182230]'
               }`}
             >
               <button
@@ -1862,7 +1862,7 @@ export const AdminPage: React.FC = () => {
                 <label
                   title="Subir imagen personalizada desde el PC"
                   aria-label={`Subir imagen para ${opt.label}`}
-                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
                   <input
@@ -1898,7 +1898,7 @@ export const AdminPage: React.FC = () => {
       </section>
 
       {/* CATÁLOGO COMPLETO Y EDITABLE DE ICONOS REALISTAS (MODO ESQUEMA SIMPLE) */}
-      <section id="admin-sec-icons-real" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-icons-real" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Shapes className="h-5 w-5 text-sky-500" />
@@ -1934,7 +1934,7 @@ export const AdminPage: React.FC = () => {
               type="button"
               disabled={readOnly}
               onClick={() => setRestoreRealIconsChoiceOpen(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>
@@ -1965,8 +1965,8 @@ export const AdminPage: React.FC = () => {
                 key={`cat-real-${item.key}`}
                 className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition ${
                   item.isCustom
-                    ? 'border-sky-500/40 bg-sky-500/[0.06]'
-                    : 'border-slate-200 bg-slate-50/70 hover:border-sky-500/50 dark:border-slate-800 dark:bg-slate-900/50'
+                    ? 'border-sky-500/40 bg-sky-500/[0.06] dark:bg-[#182230]'
+                    : 'border-slate-200 bg-slate-50/70 hover:border-sky-500/50 dark:border-[#223042] dark:bg-[#182230]'
                 }`}
               >
                 <button
@@ -2003,7 +2003,7 @@ export const AdminPage: React.FC = () => {
                   {!item.isCustom && (
                     <label
                       title="Subir imagen personalizada para este icono realista"
-                      className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                     >
                       <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
                       <input
@@ -2059,7 +2059,7 @@ export const AdminPage: React.FC = () => {
         </div>
 
         {/* 2. ASIGNACIÓN DE QUÉ ICONO REALISTA UTILIZA CADA TIPO DE DISPOSITIVO (ORDENADO ALFABÉTICAMENTE POR NOMBRE) */}
-        <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+        <div className="mt-6 border-t border-slate-200 pt-5 dark:border-[#223042]">
           <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
             2. Asignación activa por Tipo de Dispositivo en Esquema Simple (ordenada por nombre):
           </span>
@@ -2082,7 +2082,7 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={readOnly}
                   onClick={() => setEditingRealisticRole(opt.key)}
-                  className="flex flex-col items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-center transition hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900/50"
+                  className="flex flex-col items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-center transition hover:border-sky-500 dark:border-[#223042] dark:bg-[#182230]"
                 >
                   <RealisticDeviceIllustration
                     spec={currentSpec}
@@ -2114,8 +2114,8 @@ export const AdminPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {editingRealisticCatalogItem.isNew
                   ? 'Añadir Nuevo Icono Realista'
@@ -2150,7 +2150,7 @@ export const AdminPage: React.FC = () => {
                           `Icono realista «${origLbl}» restaurado a su diseño original.`
                         );
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       <span>Restaurar este icono</span>
@@ -2167,7 +2167,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
-              <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-[#223042] dark:bg-[#182230]">
                 <RealisticDeviceIllustration
                   spec={
                     editingRealisticCatalogItem.imageOverride ??
@@ -2212,16 +2212,16 @@ export const AdminPage: React.FC = () => {
                     )
                   }
                   placeholder="Ej. Servidor Rack Industrial…"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
               <button
                 type="button"
                 onClick={() => setEditingRealisticCatalogItem(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>
@@ -2305,8 +2305,8 @@ export const AdminPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Asignar icono realista a «
                 {getRoleDisplayLabel(
@@ -2355,7 +2355,7 @@ export const AdminPage: React.FC = () => {
                     className={`flex flex-col items-center gap-2 rounded-xl border p-3 text-center text-xs transition ${
                       active
                         ? 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/30'
-                        : 'border-slate-200 hover:border-sky-400 dark:border-slate-800'
+                        : 'border-slate-200 hover:border-sky-400 dark:border-[#223042]'
                     }`}
                   >
                     <RealisticDeviceIllustration
@@ -2370,7 +2370,7 @@ export const AdminPage: React.FC = () => {
               })}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-[#223042]">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 font-bold text-white hover:bg-sky-500">
                 <ImagePlus className="h-4 w-4" />
                 <span>Subir imagen directa para este tipo…</span>
@@ -2415,7 +2415,7 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setEditingRealisticRole(null)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   Cerrar
                 </button>
@@ -2556,7 +2556,7 @@ export const AdminPage: React.FC = () => {
       />
 
       {/* Historial */}
-      <section id="admin-sec-history" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
+      <section id="admin-sec-history" className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-amber-500" />
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -2567,7 +2567,7 @@ export const AdminPage: React.FC = () => {
           {recentLogs.map((log) => (
             <div
               key={log.id}
-              className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200/70 px-3 py-1.5 text-xs sm:flex-row sm:items-center dark:border-slate-800/80"
+              className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200/70 px-3 py-1.5 text-xs sm:flex-row sm:items-center dark:border-[#223042]"
             >
               <span className="text-slate-800 dark:text-slate-200">{log.summary}</span>
               <span className="shrink-0 font-mono text-[11px] text-slate-500">

@@ -96,7 +96,7 @@ export const SupportPage: React.FC = () => {
 
       {/* Tarjetas de los 2 Manuales Oficiales en PDF incluidos en local */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-white p-5 shadow-sm dark:bg-[#111921]">
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-white p-5 shadow-sm dark:bg-[#121a24]">
           <div className="flex items-start gap-3">
             <span className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-500">
               <BookOpen className="h-5 w-5" />
@@ -113,12 +113,12 @@ export const SupportPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-3 text-xs dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-3 text-xs dark:border-[#223042]">
             <a
               href="./manuales/Manual_Basico_Usuario_PSPnet_Manager.pdf"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
             >
               <FileText className="h-3.5 w-3.5 text-emerald-500" />
               <span>Abrir PDF</span>
@@ -134,7 +134,7 @@ export const SupportPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-sky-500/35 bg-white p-5 shadow-sm dark:bg-[#111921]">
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-sky-500/35 bg-white p-5 shadow-sm dark:bg-[#121a24]">
           <div className="flex items-start gap-3">
             <span className="rounded-xl bg-sky-500/15 p-2.5 text-sky-500">
               <ShieldCheck className="h-5 w-5" />
@@ -151,12 +151,12 @@ export const SupportPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-3 text-xs dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-3 text-xs dark:border-[#223042]">
             <a
               href="./manuales/Manual_Tecnico_Arquitectura_PSPnet_Manager.pdf"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:border-sky-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
             >
               <FileText className="h-3.5 w-3.5 text-sky-500" />
               <span>Abrir PDF</span>
@@ -174,7 +174,7 @@ export const SupportPage: React.FC = () => {
       </section>
 
       {/* Buscador Instantáneo dentro de Soporte + Filtros por Categoría y Tipo */}
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800/90 dark:bg-[#111921]">
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-emerald-500" />
@@ -184,7 +184,7 @@ export const SupportPage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar en Soporte (ej. sincronización, fusionar parques, offline, armarios, v1, Ctrl+K, IP duplicada…)"
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pr-9 pl-10 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pr-9 pl-10 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
             {searchQuery && (
               <button
@@ -198,7 +198,7 @@ export const SupportPage: React.FC = () => {
             )}
           </div>
 
-          <div className="inline-flex self-start rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+          <div className="inline-flex self-start rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230]">
             {(
               [
                 { id: 'all', label: `Todo (${filteredGuides.length + filteredFaqs.length})` },
@@ -230,7 +230,7 @@ export const SupportPage: React.FC = () => {
             className={`rounded-xl border px-3 py-1 font-bold transition ${
               activeCategory === 'all'
                 ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-300'
             }`}
           >
             Todas las áreas
@@ -244,7 +244,7 @@ export const SupportPage: React.FC = () => {
                 className={`rounded-xl border px-3 py-1 font-semibold transition ${
                   activeCategory === catKey
                     ? 'border-emerald-500 bg-emerald-500/15 font-bold text-emerald-800 dark:text-emerald-300'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-300'
                 }`}
               >
                 {SUPPORT_CATEGORY_LABELS[catKey]}
@@ -255,7 +255,7 @@ export const SupportPage: React.FC = () => {
       </section>
 
       {filteredGuides.length === 0 && filteredFaqs.length === 0 && (
-        <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs dark:border-slate-800 dark:bg-[#111921]">
+        <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs dark:border-[#223042] dark:bg-[#121a24]">
           <HelpCircle className="mx-auto h-9 w-9 text-slate-400" />
           <h2 className="mt-2.5 text-sm font-bold text-slate-900 dark:text-white">
             Sin coincidencias para «{searchQuery}»
@@ -281,7 +281,7 @@ export const SupportPage: React.FC = () => {
               {filteredGuides.map((guide) => (
                 <article
                   key={guide.id}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800/90 dark:bg-[#111921]"
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#223042] dark:bg-[#121a24]"
                 >
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -296,7 +296,7 @@ export const SupportPage: React.FC = () => {
 
                       <Link
                         to={guide.route}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                       >
                         <span>{guide.routeLabel}</span>
                         <ArrowUpRight className="h-3 w-3" />
@@ -307,7 +307,7 @@ export const SupportPage: React.FC = () => {
                       {guide.summary}
                     </p>
 
-                    <ol className="space-y-2 border-t border-slate-200/80 pt-3 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                    <ol className="space-y-2 border-t border-slate-200/80 pt-3 text-xs text-slate-700 dark:border-[#223042] dark:text-slate-300">
                       {guide.steps.map((step, sIdx) => (
                         <li key={sIdx} className="flex items-start gap-2">
                           <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 font-mono text-[10px] font-extrabold text-emerald-800 dark:text-emerald-300">
@@ -364,7 +364,7 @@ export const SupportPage: React.FC = () => {
                 return (
                   <div
                     key={faq.id}
-                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white transition dark:border-slate-800/90 dark:bg-[#111921]"
+                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white transition dark:border-[#223042] dark:bg-[#121a24]"
                   >
                     <button
                       type="button"
@@ -388,7 +388,7 @@ export const SupportPage: React.FC = () => {
                     </button>
 
                     {isOpen && (
-                      <div className="border-t border-slate-200/80 bg-slate-50/60 px-5 py-3.5 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
+                      <div className="border-t border-slate-200/80 bg-slate-50/60 px-5 py-3.5 text-xs leading-relaxed text-slate-700 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-300">
                         {faq.answer}
                       </div>
                     )}

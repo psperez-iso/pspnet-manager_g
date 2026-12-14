@@ -19,7 +19,7 @@ const AppShell: React.FC = () => {
 
   if (!ready) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-700 dark:bg-[#0b1116] dark:text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-700 dark:bg-[#0b1118] dark:text-slate-300">
         <p className="text-sm font-medium">Inicializando base de datos local IndexedDB…</p>
       </div>
     );
@@ -27,8 +27,8 @@ const AppShell: React.FC = () => {
 
   if (initError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-[#0b1116]">
-        <div className="max-w-lg rounded-2xl border border-red-500/30 bg-white p-6 shadow-lg dark:bg-[#111921]">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-[#0b1118]">
+        <div className="max-w-lg rounded-2xl border border-red-500/30 bg-white p-6 shadow-lg dark:bg-[#121a24]">
           <h1 className="text-lg font-bold text-red-600 dark:text-red-400">
             No se pudo acceder a IndexedDB
           </h1>

@@ -322,8 +322,8 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
       aria-modal="true"
       aria-labelledby="inv-export-title"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div>
             <h2
               id="inv-export-title"
@@ -346,7 +346,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
 
         <div className="mt-4 space-y-4 text-xs">
           {/* Selección de alcance */}
-          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <span className="block font-bold text-slate-800 dark:text-slate-200">
               1. Alcance de los datos a extraer
             </span>
@@ -381,7 +381,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
                 disabled={scope !== 'single_installation'}
                 value={targetInstId}
                 onChange={(e) => setTargetInstId(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs disabled:opacity-50 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 {installations.map((inst) => (
                   <option key={inst.id} value={inst.id}>
@@ -406,7 +406,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
           </div>
 
           {/* Selección de columnas */}
-          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-center justify-between">
               <span className="font-bold text-slate-800 dark:text-slate-200">
                 2. Columnas a incluir ({selectedCols.length})
@@ -439,11 +439,11 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
           </div>
 
           {/* Botones de descarga */}
-          <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4 dark:border-[#223042]">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+              className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               Cerrar
             </button>

@@ -31,8 +31,8 @@ export const IconRestoreChoiceModal: React.FC<IconRestoreChoiceModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
           <div className="flex items-center gap-2.5">
             <span className="rounded-xl bg-amber-500/15 p-2 text-amber-500">
               <RotateCcw className="h-5 w-5" />
@@ -68,7 +68,7 @@ export const IconRestoreChoiceModal: React.FC<IconRestoreChoiceModalProps> = ({
             <button
               type="button"
               onClick={onRestoreKeepDeleted}
-              className="flex flex-col rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-left transition hover:border-emerald-500 hover:bg-emerald-500/10 dark:border-slate-700 dark:bg-slate-900"
+              className="flex flex-col rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-left transition hover:border-emerald-500 hover:bg-emerald-500/10 dark:border-[#2a3a4e] dark:bg-[#182230]"
             >
               <span className="font-bold text-slate-900 dark:text-white">
                 1. Restaurar configuración SIN recuperar iconos eliminados
@@ -93,11 +93,11 @@ export const IconRestoreChoiceModal: React.FC<IconRestoreChoiceModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-5 flex justify-end border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+        <div className="mt-5 flex justify-end border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-slate-300 px-4 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            className="rounded-xl border border-slate-300 px-4 py-1.5 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
           >
             Cancelar
           </button>

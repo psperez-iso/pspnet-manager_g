@@ -135,8 +135,8 @@ export const SelectiveInstallationMergeModal: React.FC<
       role="dialog"
       aria-modal="true"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-800">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-5 dark:border-[#223042]">
           <div className="flex items-start gap-3">
             <span className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-500">
               <GitMerge className="h-5 w-5" />
@@ -175,7 +175,7 @@ export const SelectiveInstallationMergeModal: React.FC<
             </div>
           ) : report ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] dark:bg-[#182230] px-3.5 py-2.5">
                 <div className="space-y-0.5">
                   <span className="block font-bold text-slate-900 dark:text-white">
                     {report.changedOrNewCount} instalación(es) con novedades o diferencias en este JSON (de {report.totalInJson} totales)
@@ -202,7 +202,7 @@ export const SelectiveInstallationMergeModal: React.FC<
                   <button
                     type="button"
                     onClick={() => setSelectedIds(new Set())}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                   >
                     <Square className="h-3.5 w-3.5" />
                     <span>Desmarcar</span>
@@ -226,7 +226,7 @@ export const SelectiveInstallationMergeModal: React.FC<
               )}
 
               {visibleEntries.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 py-10 text-center dark:border-slate-800">
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 py-10 text-center dark:border-[#223042]">
                   <CheckCircle2 className="h-8 w-8 text-emerald-500" />
                   <p className="mt-2 font-bold text-slate-900 dark:text-white">
                     Todas las instalaciones de este JSON coinciden al 100 % con tus datos locales
@@ -242,7 +242,7 @@ export const SelectiveInstallationMergeModal: React.FC<
                         className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 transition ${
                           checked
                             ? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30'
-                            : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/50'
+                            : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-[#223042] dark:bg-[#182230]'
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -259,7 +259,7 @@ export const SelectiveInstallationMergeModal: React.FC<
                                 {entry.name}{' '}
                                 {entry.code ? `(${entry.code})` : ''}
                               </span>
-                              <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] font-semibold text-slate-700 dark:bg-[#212e40] dark:text-slate-300">
                                 {INSTALLATION_TYPE_LABELS[entry.type]}
                               </span>
 
@@ -281,7 +281,7 @@ export const SelectiveInstallationMergeModal: React.FC<
                                     : 'MODIFICADA (LOCAL MÁS RECIENTE)'}
                                 </span>
                               ) : (
-                                <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                                <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] font-semibold text-slate-600 dark:bg-[#212e40] dark:text-slate-400">
                                   IDÉNTICA
                                 </span>
                               )}
@@ -308,7 +308,7 @@ export const SelectiveInstallationMergeModal: React.FC<
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
           <span className="font-semibold text-slate-600 dark:text-slate-300">
             Seleccionadas para fusionar: <strong>{selectedIds.size}</strong>
           </span>
@@ -316,7 +316,7 @@ export const SelectiveInstallationMergeModal: React.FC<
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               Cancelar
             </button>

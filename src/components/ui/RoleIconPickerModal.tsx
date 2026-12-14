@@ -91,8 +91,8 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
       aria-modal="true"
       aria-labelledby="icon-picker-modal-title"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
               {renderIconBySpec(selectedIcon, 'h-5 w-5')}
@@ -135,13 +135,13 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
                   value={labelInput}
                   onChange={(e) => setLabelInput(e.target.value)}
                   style={textColor ? { color: textColor } : undefined}
-                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
                 <button
                   type="button"
                   onClick={() => setLabelInput((DEVICE_ROLE_LABELS as Record<string, string>)[role] || role)}
                   title="Restaurar nombre original"
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -175,7 +175,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
                     className={`flex flex-col items-center justify-center rounded-xl border p-2.5 transition ${
                       isSelected
                         ? 'border-emerald-500 bg-emerald-500/20 text-emerald-600 ring-2 ring-emerald-500/40 dark:text-emerald-300'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-emerald-500/10 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-emerald-500/10 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200'
                     }`}
                   >
                     {renderIconBySpec(key, 'h-5 w-5')}
@@ -184,7 +184,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
               })}
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 p-2.5 text-xs dark:border-slate-700">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 p-2.5 text-xs dark:border-[#2a3a4e]">
               <span className="text-slate-600 dark:text-slate-400">
                 ¿Prefieres usar tu propio símbolo o foto?
               </span>
@@ -203,7 +203,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
           </div>
 
           {/* Color del texto con selector de todos los colores en uso en la app */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Color del texto del elemento (elige cualquier color activo en la app o personalizado)
             </span>
@@ -222,7 +222,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-[#223042]">
             <button
               type="button"
               disabled={readOnly}
@@ -244,7 +244,7 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               Cancelar
             </button>

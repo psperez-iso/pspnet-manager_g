@@ -126,9 +126,9 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
       role="dialog"
       aria-modal="true"
     >
-      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
+      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
         {/* Cabecera */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Informe Comparativo de Discrepancias (Campo a Campo)
@@ -162,14 +162,14 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar equipo, IP, aero, campo…"
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
           <select
             value={parkFilter}
             onChange={(e) => setParkFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           >
             <option value="all">
               Todas las instalaciones ({distinctParks.length})
@@ -184,7 +184,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           >
             <option value="all">
               Todas las categorías ({distinctCategories.length})
@@ -207,7 +207,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
                   | 'modified'
               )
             }
-            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           >
             <option value="all">Todos los estados ({items.length})</option>
             <option value="modified">Difieren / Modificados</option>
@@ -217,7 +217,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
         </div>
 
         {/* Tabla principal interactiva */}
-        <div className="mt-3 flex-1 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="mt-3 flex-1 overflow-auto rounded-xl border border-slate-200 dark:border-[#223042]">
           {filteredItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-xs text-slate-500">
               <CheckCircle2 className="h-7 w-7 text-emerald-500" />
@@ -227,7 +227,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
             </div>
           ) : (
             <table className="w-full min-w-[920px] border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-100 text-[10.5px] font-bold tracking-wider text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
+              <thead className="sticky top-0 z-10 bg-slate-100 text-[10.5px] font-bold tracking-wider text-slate-600 uppercase dark:bg-[#182230] dark:text-slate-400">
                 <tr>
                   <th className="w-8 px-2.5 py-2.5" />
                   <th className="px-3 py-2.5">Instalación / Parque</th>
@@ -257,7 +257,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
                         onClick={() => toggleExpandRow(row.id)}
                         className={`cursor-pointer transition ${
                           isExpanded
-                            ? 'bg-sky-500/[0.08]'
+                            ? 'bg-sky-500/[0.08] dark:bg-[#182230]'
                             : 'hover:bg-slate-50/90 dark:hover:bg-slate-900/50'
                         }`}
                       >
@@ -347,9 +347,9 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
 
                       {/* Panel desplegable con comparativa exacta «Valor en App Web vs Valor en Archivo JSON» */}
                       {isExpanded && (
-                        <tr className="bg-slate-50/90 dark:bg-[#0c131a]">
+                        <tr className="bg-slate-50/90 dark:bg-[#182230]">
                           <td colSpan={readOnly ? 6 : 7} className="px-6 py-4">
-                            <div className="space-y-3 rounded-xl border border-sky-500/35 bg-white p-4 shadow-sm dark:bg-[#111921]">
+                            <div className="space-y-3 rounded-xl border border-sky-500/35 bg-white p-4 shadow-sm dark:bg-[#121a24]">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="font-bold text-slate-900 dark:text-white">
                                   Comparativa detallada de propiedades — «
@@ -379,9 +379,9 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
                                   )}
                               </div>
 
-                              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-[#223042]">
                                 <table className="w-full border-collapse text-left text-[11px]">
-                                  <thead className="bg-slate-100 text-[10px] font-bold text-slate-600 uppercase dark:bg-slate-900 dark:text-slate-400">
+                                  <thead className="bg-slate-100 text-[10px] font-bold text-slate-600 uppercase dark:bg-[#182230] dark:text-slate-400">
                                     <tr>
                                       <th className="w-52 px-3 py-2">
                                         Campo / Propiedad
@@ -400,7 +400,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
                                         key={fd.fieldKey}
                                         className={
                                           fd.isDifferent
-                                            ? 'bg-amber-500/[0.07]'
+                                            ? 'bg-amber-500/[0.07] dark:bg-[#182230]'
                                             : 'opacity-70'
                                         }
                                       >
@@ -449,7 +449,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
               <button
                 type="button"
                 onClick={() => setPendingSingleItem(null)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
               >
                 Cancelar
               </button>
@@ -465,7 +465,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
         )}
 
         {/* Pie de acciones globales */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-[#223042]">
           <span className="text-slate-500">
             Mostrando {filteredItems.length} de {items.length} discrepancia(s).
           </span>
@@ -499,7 +499,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
             >
               Cerrar
             </button>

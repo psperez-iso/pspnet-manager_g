@@ -151,8 +151,8 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
   };
 
   return (
-    <section className="rounded-2xl border border-emerald-500/30 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
-      <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+    <section className="rounded-2xl border border-emerald-500/30 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#121a24]">
+      <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
         <div className="flex items-center gap-2.5">
           <div className="rounded-lg bg-emerald-500/15 p-2 text-emerald-600 dark:text-emerald-400">
             <NetworkIcon className="h-4 w-4" />
@@ -193,7 +193,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. LAN_SC_ALJ o VLAN ENEL"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
@@ -212,7 +212,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               value={cidr}
               onChange={(e) => setCidr(e.target.value)}
               placeholder="Ej. 172.16.208.0/24 o 10.205.33.0/28"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
@@ -230,7 +230,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               value={defaultGateway}
               onChange={(e) => setDefaultGateway(e.target.value)}
               placeholder="Ej. 172.16.208.254"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
@@ -251,7 +251,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
                 value={vlanId}
                 onChange={(e) => setVlanId(e.target.value)}
                 placeholder="Ej. 208"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -269,7 +269,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
                 value={zoneOrVrf}
                 onChange={(e) => setZoneOrVrf(e.target.value)}
                 placeholder="PLANT / EXP / TSO"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
           </div>
@@ -288,7 +288,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               value={subsystem}
               onChange={(e) => setSubsystem(e.target.value)}
               placeholder="Ej. Plant SCADA, Trackers, Meters"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
@@ -306,7 +306,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               value={vlanTag}
               onChange={(e) => setVlanTag(e.target.value)}
               placeholder="Ej. SUBST_IEDs o ISOTROL"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
@@ -345,13 +345,13 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Observaciones de red…"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
         </div>
 
         {liveCidrPreview && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-2 text-[11px] text-slate-700 dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-emerald-500/20 bg-emerald-500/5 dark:bg-[#182230] px-3.5 py-2 text-[11px] text-slate-700 dark:text-slate-300">
             <span>
               CIDR canónico:{' '}
               <strong className="font-mono">{liveCidrPreview.canonicalCidr}</strong>
@@ -388,7 +388,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
             <button
               type="button"
               onClick={resetForm}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               Cancelar edición
             </button>
@@ -415,7 +415,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
             return (
               <div
                 key={net.id}
-                className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60"
+                className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -427,7 +427,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
                     <span className="font-bold text-slate-900 dark:text-white">
                       {net.name}
                     </span>
-                    <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                    <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:bg-[#212e40] dark:text-slate-200">
                       {net.cidr}
                     </span>
                     {net.vlanId !== undefined && (
@@ -436,7 +436,7 @@ export const NetworksManagerPanel: React.FC<NetworksManagerPanelProps> = ({
                       </span>
                     )}
                     {net.zoneOrVrf && (
-                      <span className="rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                      <span className="rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-[#2a3a4e] dark:text-slate-300">
                         {net.zoneOrVrf}
                       </span>
                     )}

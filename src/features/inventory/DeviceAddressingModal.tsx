@@ -404,9 +404,9 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
       aria-modal="true"
       aria-labelledby="addr-modal-title"
     >
-      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
         {/* Cabecera */}
-        <div className="flex items-start justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+        <div className="flex items-start justify-between border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div>
             <h2
               id="addr-modal-title"
@@ -427,7 +427,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 showLegend
                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                  : 'border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+                  : 'border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-200 dark:hover:bg-slate-800'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -447,7 +447,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
 
         {/* LEYENDA EXPLICATIVA COMPLETA DE CAMPOS DE IPs E INTERFACES */}
         {showLegend && (
-          <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+          <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] dark:bg-[#182230] p-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
             <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
               <HelpCircle className="h-4 w-4" />
               <span>Guía rápida: ¿Qué significa cada campo y para qué sirve?</span>
@@ -544,14 +544,14 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
         )}
 
         {/* Pestañas */}
-        <div className="mt-4 flex gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+        <div className="mt-4 flex gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
           <button
             type="button"
             onClick={() => setActiveTab('ips')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
               activeTab === 'ips'
                 ? 'bg-emerald-500 text-slate-950'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#182230] dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
             <NetworkIcon className="h-4 w-4" />
@@ -564,7 +564,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
               activeTab === 'interfaces'
                 ? 'bg-emerald-500 text-slate-950'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#182230] dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
             <Cable className="h-4 w-4" />
@@ -592,7 +592,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
           <div className="mt-4 space-y-5">
             <form
               onSubmit={handleSaveIp}
-              className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50"
+              className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#223042] dark:bg-[#182230]"
             >
               <h3 className="text-xs font-bold tracking-wider text-slate-700 uppercase dark:text-slate-300">
                 {editingIp ? 'Editar dirección IP' : 'Añadir dirección IPv4'}
@@ -611,7 +611,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={ipCategory}
                     onChange={(e) => setIpCategory(e.target.value as IpCategory)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     {IP_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
@@ -636,7 +636,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={ipAddress}
                     onChange={(e) => setIpAddress(e.target.value)}
                     placeholder="Ej. 10.205.33.7 o 172.16.208.11"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -655,7 +655,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={prefixOrMask}
                     onChange={(e) => setPrefixOrMask(e.target.value)}
                     placeholder="Ej. 28, /26 o 255.255.255.0"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                   {parsedPreviewPrefix !== null && (
                     <span className="mt-0.5 block font-mono text-[10px] text-slate-500">
@@ -679,7 +679,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={gateway}
                     onChange={(e) => setGateway(e.target.value)}
                     placeholder="IP manual o elige equipo abajo"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                   {gatewayCandidates.length > 0 && (
                     <select
@@ -689,7 +689,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                       onChange={(e) => {
                         if (e.target.value) setGateway(e.target.value);
                       }}
-                      className="mt-1 w-full rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-200"
+                      className="mt-1 w-full rounded-lg border border-emerald-500/30 bg-emerald-500/5 dark:bg-[#182230] px-2 py-1 text-[11px] text-slate-800 dark:text-slate-200"
                     >
                       <option value="">
                         ↳ Elegir Router / Firewall existente…
@@ -718,7 +718,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={selectedInterfaceId}
                     onChange={(e) => setSelectedInterfaceId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     <option value="">Sin interfaz específica (asociación lógica)</option>
                     {interfaces.map((iface) => (
@@ -741,7 +741,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={selectedNetworkId}
                     onChange={(e) => handleSelectNetworkPreset(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     <option value="">Auto-detectar por rango CIDR o ninguna</option>
                     {networks.map((n) => (
@@ -768,7 +768,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={ipVlanId}
                     onChange={(e) => setIpVlanId(e.target.value)}
                     placeholder="Ej. 208"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -789,7 +789,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                         value={vrfScope}
                         onChange={(e) => setVrfScope(e.target.value)}
                         placeholder={ipCategory === 'nat_corporate' ? 'EXP' : 'TSO'}
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
 
@@ -805,7 +805,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                         disabled={readOnly}
                         value={linkedLocalIpId}
                         onChange={(e) => setLinkedLocalIpId(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       >
                         <option value="">Sin vínculo explícito</option>
                         {localCandidateIps.map((cand) => (
@@ -832,7 +832,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={ipNotes}
                     onChange={(e) => setIpNotes(e.target.value)}
                     placeholder="Ej. Acceso EXP / DCOM OPC / Reserva…"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
               </div>
@@ -842,7 +842,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   <button
                     type="button"
                     onClick={resetIpForm}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300"
                   >
                     Cancelar edición
                   </button>
@@ -867,7 +867,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                 {detailedIps.map((item) => (
                   <div
                     key={item.ip.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60"
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="space-y-1">
@@ -882,11 +882,11 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                           <span className="font-mono text-[11px] text-slate-500">
                             ({item.subnetMask})
                           </span>
-                          <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                          <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-800 dark:bg-[#212e40] dark:text-slate-200">
                             {IP_CATEGORY_LABELS[item.ip.category]}
                           </span>
                           {item.ip.vrfScope && (
-                            <span className="rounded border border-slate-300 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:border-slate-700 dark:text-slate-300">
+                            <span className="rounded border border-slate-300 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300">
                               {item.ip.vrfScope}
                             </span>
                           )}
@@ -957,7 +957,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                                     onClick={() =>
                                       void handleJumpToDuplicatePeer(peer.deviceId)
                                     }
-                                    className="inline-flex items-center gap-1 rounded-md border border-red-500/40 bg-white px-2 py-0.5 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:bg-slate-900 dark:text-red-300"
+                                    className="inline-flex items-center gap-1 rounded-md border border-red-500/40 bg-white px-2 py-0.5 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:bg-[#182230] dark:text-red-300"
                                   >
                                     <span>
                                       {peer.deviceName}
@@ -1003,7 +1003,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
         {/* TAB 2: PUERTOS E INTERFACES CON ESTADO DE VALIDACIÓN Y COLORES DE AVISO */}
         {activeTab === 'interfaces' && (
           <div className="mt-4 space-y-5">
-            <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3.5 text-xs">
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-sky-500/25 bg-sky-500/5 dark:bg-[#182230] p-3.5 text-xs">
               <div className="flex items-center gap-2">
                 <Layers className="h-4 w-4 text-sky-500" />
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -1017,7 +1017,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   value={bulkPrefix}
                   onChange={(e) => setBulkPrefix(e.target.value)}
                   aria-label="Prefijo de puerto"
-                  className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
                 <span>del</span>
                 <input
@@ -1028,7 +1028,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   value={bulkStart}
                   onChange={(e) => setBulkStart(Number(e.target.value))}
                   aria-label="Puerto inicial"
-                  className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
                 <span>al</span>
                 <input
@@ -1039,7 +1039,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   value={bulkEnd}
                   onChange={(e) => setBulkEnd(Number(e.target.value))}
                   aria-label="Puerto final"
-                  className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 />
                 <button
                   type="button"
@@ -1054,7 +1054,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
 
             <form
               onSubmit={handleSaveIface}
-              className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50"
+              className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#223042] dark:bg-[#182230]"
             >
               <h3 className="text-xs font-bold tracking-wider text-slate-700 uppercase dark:text-slate-300">
                 {editingIface
@@ -1078,7 +1078,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={ifaceName}
                     onChange={(e) => setIfaceName(e.target.value)}
                     placeholder="Ej. ETH1, ETH15, VLAN208"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1094,7 +1094,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={ifaceKind}
                     onChange={(e) => setIfaceKind(e.target.value as InterfaceKind)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     {INTERFACE_KINDS.map((k) => (
                       <option key={k} value={k}>
@@ -1120,7 +1120,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                         e.target.value as ConnectionValidationState
                       )
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     {CONNECTION_STATES.map((st) => (
                       <option key={st} value={st}>
@@ -1146,7 +1146,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={portNumber}
                     onChange={(e) => setPortNumber(e.target.value)}
                     placeholder="Ej. 2"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1162,7 +1162,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     disabled={readOnly}
                     value={vlanMode}
                     onChange={(e) => setVlanMode(e.target.value as VlanMode | '')}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   >
                     <option value="">No aplica</option>
                     {VLAN_MODES.map((m) => (
@@ -1189,7 +1189,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={nativeVlanId}
                     onChange={(e) => setNativeVlanId(e.target.value)}
                     placeholder="Ej. 208"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1207,7 +1207,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={protocolLabel}
                     onChange={(e) => setProtocolLabel(e.target.value)}
                     placeholder="Ej. DLMS / IEC-104"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
 
@@ -1225,7 +1225,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     value={ifaceNotes}
                     onChange={(e) => setIfaceNotes(e.target.value)}
                     placeholder="Ej. Cable hacia SW ETH 15"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                 </div>
               </div>
@@ -1235,7 +1235,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   <button
                     type="button"
                     onClick={resetIfaceForm}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300"
                   >
                     Cancelar edición
                   </button>
@@ -1261,10 +1261,10 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                   const st = iface.validationState ?? 'confirmed';
                   const stateBorder =
                     st === 'suggested'
-                      ? 'border-amber-500/50 bg-amber-500/[0.06]'
+                      ? 'border-amber-500/50 bg-amber-500/[0.06] dark:bg-[#182230]'
                       : st === 'pending_validation'
-                        ? 'border-purple-500/50 bg-purple-500/[0.06]'
-                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60';
+                        ? 'border-purple-500/50 bg-purple-500/[0.06] dark:bg-[#182230]'
+                        : 'border-slate-200 bg-white dark:border-[#223042] dark:bg-[#182230]';
 
                   return (
                     <div
@@ -1289,7 +1289,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                           >
                             {CONNECTION_STATE_LABELS[st]}
                           </span>
-                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-[#212e40] dark:text-slate-300">
                             {INTERFACE_KIND_LABELS[iface.kind]}
                           </span>
                           {iface.nativeVlanId !== undefined && (

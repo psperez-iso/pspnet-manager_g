@@ -111,8 +111,8 @@ export const TurbineChecklistPickerModal: React.FC<
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-[#223042]">
           <div className="flex items-center gap-2.5">
             <span className="rounded-xl bg-emerald-500/15 p-2 text-emerald-500">
               {renderIconBySpec('wind_turbine', 'h-5 w-5')}
@@ -159,7 +159,7 @@ export const TurbineChecklistPickerModal: React.FC<
           </div>
         </div>
 
-        <div className="mt-3 grid max-h-[46vh] grid-cols-3 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-5 dark:border-slate-800 dark:bg-slate-900/50">
+        <div className="mt-3 grid max-h-[46vh] grid-cols-3 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-5 dark:border-[#223042] dark:bg-[#182230]">
           {allTurbineCodes.map((code) => {
             const up = code.toUpperCase();
             const isLocked = lockedUpperSet.has(up);
@@ -175,10 +175,10 @@ export const TurbineChecklistPickerModal: React.FC<
                 }
                 className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-xs transition ${
                   isLocked
-                    ? 'cursor-not-allowed border-slate-300 bg-slate-200/70 text-slate-400 opacity-65 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-500'
+                    ? 'cursor-not-allowed border-slate-300 bg-slate-200/70 text-slate-400 opacity-65 dark:border-[#2a3a4e] dark:bg-[#212e40] dark:text-slate-500'
                     : isChecked
                       ? 'cursor-pointer border-emerald-500 bg-emerald-500/15 font-bold text-emerald-800 dark:text-emerald-200'
-                      : 'cursor-pointer border-slate-200 bg-white text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'
+                      : 'cursor-pointer border-slate-200 bg-white text-slate-700 hover:border-emerald-400 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200'
                 }`}
               >
                 <div className="flex items-center gap-1.5">
@@ -197,11 +197,11 @@ export const TurbineChecklistPickerModal: React.FC<
           })}
         </div>
 
-        <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-[#223042]">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
           >
             Cancelar
           </button>

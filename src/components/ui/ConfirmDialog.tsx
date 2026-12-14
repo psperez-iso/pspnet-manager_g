@@ -49,7 +49,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex items-start gap-3">
           <div
             className={`rounded-xl p-2.5 ${
@@ -78,14 +78,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </div>
 
         {requireChallengeCode && (
-          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 p-3.5 dark:bg-red-950/20">
+          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 p-3.5 dark:bg-[#182230]">
             <p className="text-xs text-slate-700 dark:text-slate-300">
               Por seguridad, introduce el siguiente número de verificación para confirmar la acción:
             </p>
             <div className="mt-2 flex items-center justify-between gap-3">
               <span
                 data-testid="challenge-code-display"
-                className="select-none rounded-lg border border-red-500/40 bg-white px-3.5 py-1.5 font-mono text-lg font-extrabold tracking-widest text-red-600 dark:bg-slate-900 dark:text-red-400"
+                className="select-none rounded-lg border border-red-500/40 bg-white px-3.5 py-1.5 font-mono text-lg font-extrabold tracking-widest text-red-600 dark:bg-[#182230] dark:text-red-400"
               >
                 {challengeCode}
               </span>
@@ -98,7 +98,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 onChange={(e) => setTypedCode(e.target.value)}
                 placeholder="Escribe el número…"
                 aria-label="Código numérico de confirmación"
-                className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-red-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-red-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
           </div>
@@ -108,7 +108,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:border-[#2a3a4e] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             {cancelLabel}
           </button>

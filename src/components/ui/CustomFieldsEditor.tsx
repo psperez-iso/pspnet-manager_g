@@ -64,7 +64,7 @@ export const CustomFieldsEditor: React.FC<CustomFieldsEditorProps> = ({
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#223042] dark:bg-[#182230]">
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <div>
           <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -96,7 +96,7 @@ export const CustomFieldsEditor: React.FC<CustomFieldsEditorProps> = ({
                 onChange={(e) => handleUpdateRow(row.id, 'key', e.target.value)}
                 placeholder={`Nombre del campo #${idx + 1}`}
                 aria-label={`Nombre del campo personalizado ${idx + 1}`}
-                className="w-2/5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-2/5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
               <input
                 type="text"
@@ -105,7 +105,7 @@ export const CustomFieldsEditor: React.FC<CustomFieldsEditorProps> = ({
                 onChange={(e) => handleUpdateRow(row.id, 'value', e.target.value)}
                 placeholder="Valor"
                 aria-label={`Valor del campo personalizado ${idx + 1}`}
-                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
               <button
                 type="button"

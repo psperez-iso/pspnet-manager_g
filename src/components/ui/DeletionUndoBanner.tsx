@@ -63,7 +63,7 @@ export const DeletionUndoBanner: React.FC = () => {
   return (
     <div
       role="status"
-      className={`fixed right-4 bottom-4 z-50 flex max-w-md items-center gap-3 rounded-2xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-white shadow-2xl transition-opacity duration-1000 dark:border-emerald-400/40 dark:bg-[#15202b] ${
+      className={`fixed right-4 bottom-4 z-50 flex max-w-md items-center gap-3 rounded-2xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-xs text-white shadow-2xl transition-opacity duration-1000 dark:border-emerald-400/40 dark:bg-[#121a24] ${
         fadingOut ? 'opacity-0' : 'opacity-100'
       }`}
     >

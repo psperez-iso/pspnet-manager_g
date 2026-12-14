@@ -398,8 +398,8 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-[#223042]">
           <div className="flex items-center gap-2.5">
             {(activeKind === 'installations' || activeKind === 'wind_parks') && (
               <Wind className="h-5 w-5 text-emerald-500" />
@@ -438,7 +438,7 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 placeholder="Filtrar…"
-                className="rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               />
             </div>
 
@@ -568,7 +568,7 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-slate-800">
+                  <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-[#223042]">
                     <th className="py-2 pr-3">Parque</th>
                     <th className="px-3 py-2">Nº Máquina</th>
                     <th className="px-3 py-2">Tecnólogo</th>
@@ -703,7 +703,7 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
                   return (
                     <div
                       key={grp.id}
-                      className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800"
+                      className="rounded-xl border border-slate-200 p-3.5 dark:border-[#223042]"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -734,7 +734,7 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
                                   onEditDevice(m);
                                 }
                               }}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                             >
                               <span>{m.name}</span>
                             </button>
@@ -752,7 +752,7 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-slate-800">
+                  <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-[#223042]">
                     <th className="py-2 pr-3">IP / Prefijo</th>
                     <th className="px-3 py-2">Gateway</th>
                     <th className="px-3 py-2">Categoría</th>
@@ -835,7 +835,7 @@ export const InventorySummaryModals: React.FC<InventorySummaryModalsProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-slate-800">
+                  <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-[#223042]">
                     <th className="py-2 pr-3">Nombre de Red</th>
                     <th className="px-3 py-2">Rango CIDR</th>
                     <th className="px-3 py-2">VLAN</th>

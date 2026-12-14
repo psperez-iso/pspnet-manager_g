@@ -2631,9 +2631,9 @@ const TopologyCanvasInner: React.FC<{
   return (
     <div className="space-y-3">
       {/* BARRA PRINCIPAL: VISUALIZACIÓN / EDICIÓN + 3 MODOS INDEPENDIENTES (CON ARMARIOS / SIN ARMARIOS / SIMPLE) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#111921]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
+          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-[#2a3a4e] dark:bg-[#182230]">
             <button
               type="button"
               onClick={() => {
@@ -2665,7 +2665,7 @@ const TopologyCanvasInner: React.FC<{
           </div>
 
           {/* Conmutador de los 3 modos 100% independientes entre sí */}
-          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
+          <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-[#2a3a4e] dark:bg-[#182230]">
             <button
               type="button"
               disabled={!hasCabinetsAvailable}
@@ -2681,9 +2681,9 @@ const TopologyCanvasInner: React.FC<{
               }}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 !hasCabinetsAvailable
-                  ? 'cursor-not-allowed bg-slate-300/60 text-slate-400 opacity-50 dark:bg-slate-950/80 dark:text-slate-600'
+                  ? 'cursor-not-allowed bg-slate-300/60 text-slate-400 opacity-50 dark:bg-[#182230] dark:text-slate-600'
                   : activeViewMode === 'with_cabinets'
-                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-[#212e40] dark:text-white'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
@@ -2703,7 +2703,7 @@ const TopologyCanvasInner: React.FC<{
               onClick={() => void handleSwitchIndependentMode('without_cabinets')}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 activeViewMode === 'without_cabinets'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-[#212e40] dark:text-white'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
@@ -2745,7 +2745,7 @@ const TopologyCanvasInner: React.FC<{
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shadow-sm transition ${
                 isCurrentModeLocked
                   ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200'
               }`}
             >
               {isCurrentModeLocked ? (
@@ -2771,10 +2771,10 @@ const TopologyCanvasInner: React.FC<{
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Localizar equipo o IP…"
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           />
           {matchingDevices.length > 0 && (
-            <div className="absolute top-10 left-0 z-30 w-full rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-[#111921]">
+            <div className="absolute top-10 left-0 z-30 w-full rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-[#2a3a4e] dark:bg-[#121a24]">
               {matchingDevices.map((dev) => (
                 <button
                   key={dev.id}
@@ -2804,7 +2804,7 @@ const TopologyCanvasInner: React.FC<{
               className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
                 diagram.auxTableConfig.visible
                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                  : 'border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-300'
+                  : 'border-slate-300 text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300'
               }`}
             >
               <Table2 className="h-3.5 w-3.5" />
@@ -2837,7 +2837,7 @@ const TopologyCanvasInner: React.FC<{
           </div>
 
           {pdfChoiceMenuOpen && (
-            <div className="absolute top-10 right-0 z-40 w-60 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-[#131d27]">
+            <div className="absolute top-10 right-0 z-40 w-60 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-[#2a3a4e] dark:bg-[#182230]">
               <button
                 type="button"
                 onClick={() => void handleExportSinglePagePdf('light')}
@@ -2865,7 +2865,7 @@ const TopologyCanvasInner: React.FC<{
 
       {/* BARRA DEL MODO EDICIÓN CON OPCIÓN DE VALIDACIÓN / BLOQUEO INDEPENDIENTE POR MODO */}
       {canEdit && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/[0.06] dark:bg-[#182230] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             {/* Botón de Validación / Bloqueo independiente para el modo actual */}
             <button
@@ -2993,7 +2993,7 @@ const TopologyCanvasInner: React.FC<{
               type="button"
               disabled={devices.length === 0 || isCurrentModeLocked}
               onClick={() => setAutoOrderDialogOpen(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 disabled:opacity-40 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
               <span>Auto-ordenar</span>
@@ -3030,7 +3030,7 @@ const TopologyCanvasInner: React.FC<{
               className={`rounded-lg border p-1.5 disabled:opacity-40 ${
                 boxSelectMode
                   ? 'border-purple-500 bg-purple-500/20 text-purple-800 dark:text-purple-200'
-                  : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  : 'border-slate-300 bg-white text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300'
               }`}
             >
               <MousePointerSquareDashed className="h-3.5 w-3.5" />
@@ -3043,7 +3043,7 @@ const TopologyCanvasInner: React.FC<{
               }
               onClick={() => void handleUndo()}
               title="Deshacer en esquema (Ctrl+Z)"
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <Undo2 className="h-3.5 w-3.5" />
             </button>
@@ -3057,7 +3057,7 @@ const TopologyCanvasInner: React.FC<{
               }
               onClick={() => void handleRedo()}
               title="Rehacer en esquema (Ctrl+Y)"
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <Redo2 className="h-3.5 w-3.5" />
             </button>
@@ -3066,7 +3066,7 @@ const TopologyCanvasInner: React.FC<{
               type="button"
               onClick={handleCopySelection}
               title="Copiar (Ctrl+C)"
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -3076,7 +3076,7 @@ const TopologyCanvasInner: React.FC<{
               disabled={!clipboard || isCurrentModeLocked}
               onClick={() => void handlePasteSelection()}
               title="Pegar (Ctrl+V)"
-              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 disabled:opacity-40 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
             </button>
@@ -3114,7 +3114,7 @@ const TopologyCanvasInner: React.FC<{
 
       {/* CHECKS INDEPENDIENTES DEL MODO ACTUAL (jamás cambian a otro modo ni afectan a los otros 2) */}
       {diagram && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs dark:border-slate-800 dark:bg-[#111921]/80">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs dark:border-[#223042] dark:bg-[#121a24]">
           <div className="flex flex-wrap items-center gap-3.5">
             <span className="font-semibold text-slate-500 dark:text-slate-400">
               Capas de este modo ({activeViewMode === 'simple' ? 'Simple' : activeViewMode === 'without_cabinets' ? 'Sin armarios' : 'Con armarios'}):
@@ -3243,14 +3243,14 @@ const TopologyCanvasInner: React.FC<{
       )}
 
       {showBusAdder && canMoveTopology && diagram && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 dark:bg-[#182230] p-3 text-xs">
           <span className="font-semibold text-slate-800 dark:text-slate-200">
             Insertar barra horizontal de segmento VLAN:
           </span>
           <select
             value={selectedBusNetId}
             onChange={(e) => setSelectedBusNetId(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
           >
             <option value="">Segmento genérico</option>
             {networks.map((n) => (
@@ -3292,7 +3292,7 @@ const TopologyCanvasInner: React.FC<{
       />
 
       {devices.length === 0 ? (
-        <section className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#111921]">
+        <section className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-[#223042] dark:bg-[#121a24]">
           <div className="rounded-2xl bg-emerald-500/15 p-4 text-emerald-500">
             <Server className="h-9 w-9" />
           </div>
@@ -3319,7 +3319,7 @@ const TopologyCanvasInner: React.FC<{
             )}
             <Link
               to={`/inventario?installationId=${installationId}`}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-[#2a3a4e] dark:text-slate-200"
             >
               <span>Ir al Inventario de la planta</span>
             </Link>
@@ -3328,7 +3328,7 @@ const TopologyCanvasInner: React.FC<{
       ) : (
         <div
           ref={canvasWrapperRef}
-          className="pspnet-diagram-canvas relative h-[68vh] min-h-[530px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-slate-800 dark:bg-[#090e13]"
+          className="pspnet-diagram-canvas relative h-[68vh] min-h-[530px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-[#223042] dark:bg-[#0b1118]"
         >
           <ReactFlow
             nodes={nodes}
@@ -3433,7 +3433,7 @@ const TopologyCanvasInner: React.FC<{
           </ReactFlow>
 
           {hoveredDevice && (
-            <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-xs rounded-xl border border-slate-300 bg-white/95 p-3 text-xs shadow-lg backdrop-blur-sm dark:border-slate-700 dark:bg-[#111921]/95">
+            <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-xs rounded-xl border border-slate-300 bg-white/95 p-3 text-xs shadow-lg dark:border-[#2a3a4e] dark:bg-[#121a24]">
               <span className="block font-bold text-slate-900 dark:text-white">
                 {hoveredDevice.name}
               </span>
@@ -3586,7 +3586,7 @@ const TopologyCanvasInner: React.FC<{
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Ajustar alineación del esquema
             </h3>
@@ -3597,14 +3597,14 @@ const TopologyCanvasInner: React.FC<{
               <button
                 type="button"
                 onClick={() => setSnapAdjustDialogOpen(false)}
-                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => void executeSnapAlign(false)}
-                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-800 dark:border-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-800 dark:border-[#2a3a4e] dark:text-slate-200"
               >
                 No, sólo alinear dispositivos
               </button>
@@ -3626,7 +3626,7 @@ const TopologyCanvasInner: React.FC<{
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111921]">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#223042] dark:bg-[#121a24]">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Auto-ordenar modo actual ({activeViewMode === 'simple' ? 'Simple' : activeViewMode === 'with_cabinets' ? 'Con Armarios' : 'Sin Armarios'})
             </h3>
@@ -3656,11 +3656,11 @@ const TopologyCanvasInner: React.FC<{
                 3. Reordenar posiciones respetando los puntos manuales ya fijados
               </button>
             </div>
-            <div className="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-[#223042]">
               <button
                 type="button"
                 onClick={() => setAutoOrderDialogOpen(false)}
-                className="rounded-xl border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>
@@ -3797,7 +3797,7 @@ export const DiagramsOverviewPage: React.FC = () => {
               onChange={(e) =>
                 setSearchParams({ installationId: e.target.value })
               }
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-[#111921] dark:text-white"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
             >
               {installations.map((inst) => (
                 <option key={inst.id} value={inst.id}>
@@ -3810,7 +3810,7 @@ export const DiagramsOverviewPage: React.FC = () => {
       </div>
 
       {!activeInstallation ? (
-        <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-800 dark:bg-[#111921]">
+        <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-[#223042] dark:bg-[#121a24]">
           <Wind className="mx-auto h-9 w-9 text-emerald-500" />
           <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
             No hay instalaciones disponibles para abrir un esquema

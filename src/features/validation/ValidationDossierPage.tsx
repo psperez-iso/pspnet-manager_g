@@ -255,7 +255,7 @@ export const ValidationDossierPage: React.FC = () => {
       </div>
 
       {installations.length === 0 ? (
-        <section className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#111921]">
+        <section className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-[#223042] dark:bg-[#121a24]">
           <ShieldCheck className="h-10 w-10 text-emerald-500" />
           <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
             Todavía no hay instalaciones registradas
@@ -267,7 +267,7 @@ export const ValidationDossierPage: React.FC = () => {
         </section>
       ) : (
         <>
-          <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800/90 dark:bg-[#111921]">
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-[#223042] dark:bg-[#121a24]">
             <div className="flex min-w-[260px] flex-1 flex-wrap items-center gap-3">
               {audit && (
                 <InstallationTypeBadge
@@ -286,7 +286,7 @@ export const ValidationDossierPage: React.FC = () => {
                   id="val-inst-select"
                   value={selectedInstId}
                   onChange={(e) => handleSelectInstallation(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
                   {installations.map((inst) => (
                     <option key={inst.id} value={inst.id}>
@@ -310,7 +310,7 @@ export const ValidationDossierPage: React.FC = () => {
                     </span>
                   </span>
                 ) : (
-                  <span className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+                  <span className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-400">
                     Sin versión oficial aún
                   </span>
                 )}
@@ -336,7 +336,7 @@ export const ValidationDossierPage: React.FC = () => {
             audit.referenceValidatedVersion &&
             audit.changesSinceValidatedVersion &&
             !audit.changesSinceValidatedVersion.identicalToLive && (
-              <section className="space-y-3 rounded-2xl border border-amber-500/50 bg-amber-500/[0.08] p-5 text-xs shadow-sm">
+              <section className="space-y-3 rounded-2xl border border-amber-500/50 bg-amber-500/[0.08] dark:bg-[#182230] p-5 text-xs shadow-sm">
                 <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
                   <div className="flex items-start gap-2.5">
                     <span className="rounded-xl bg-amber-500/20 p-2 text-amber-600 dark:text-amber-300">
@@ -371,7 +371,7 @@ export const ValidationDossierPage: React.FC = () => {
                         onClick={() =>
                           setVersionToRestore(audit.referenceValidatedVersion!)
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         <span>
@@ -402,7 +402,7 @@ export const ValidationDossierPage: React.FC = () => {
                   )}
                 </div>
 
-                <ul className="list-disc space-y-1 rounded-xl border border-amber-500/35 bg-white/90 py-2.5 pr-4 pl-7 text-xs font-medium text-slate-800 dark:bg-[#111921]/90 dark:text-slate-200">
+                <ul className="list-disc space-y-1 rounded-xl border border-amber-500/35 bg-white/90 py-2.5 pr-4 pl-7 text-xs font-medium text-slate-800 dark:bg-[#121a24] dark:text-slate-200">
                   {audit.changesSinceValidatedVersion.lines.map((ln, idx) => (
                     <li key={idx}>{ln}</li>
                   ))}
@@ -413,8 +413,8 @@ export const ValidationDossierPage: React.FC = () => {
           {audit && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
               <div className="space-y-6 xl:col-span-7">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4 dark:border-slate-800">
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4 dark:border-[#223042]">
                     <div className="flex items-center gap-2.5">
                       <ShieldCheck className="h-5 w-5 text-emerald-500" />
                       <div>
@@ -459,12 +459,12 @@ export const ValidationDossierPage: React.FC = () => {
                           key={chk.id}
                           className={`rounded-xl border p-3.5 ${
                             chk.status === 'ok'
-                              ? 'border-emerald-500/30 bg-emerald-500/[0.04]'
+                              ? 'border-emerald-500/30 bg-emerald-500/[0.04] dark:bg-[#182230]'
                               : chk.status === 'acknowledged'
-                                ? 'border-teal-500/40 bg-teal-500/[0.06]'
+                                ? 'border-teal-500/40 bg-teal-500/[0.06] dark:bg-[#182230]'
                                 : chk.status === 'warning'
-                                  ? 'border-amber-500/40 bg-amber-500/[0.06]'
-                                  : 'border-red-500/45 bg-red-500/[0.07]'
+                                  ? 'border-amber-500/40 bg-amber-500/[0.06] dark:bg-[#182230]'
+                                  : 'border-red-500/45 bg-red-500/[0.07] dark:bg-[#182230]'
                           }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -508,7 +508,7 @@ export const ValidationDossierPage: React.FC = () => {
                                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
                                     isBlockAck
                                       ? 'border-teal-500/50 bg-teal-500/15 text-teal-900 hover:bg-teal-500/25 dark:text-teal-200'
-                                      : 'border-slate-300 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                      : 'border-slate-300 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200'
                                   }`}
                                 >
                                   <BadgeCheck className="h-3.5 w-3.5" />
@@ -523,7 +523,7 @@ export const ValidationDossierPage: React.FC = () => {
                               {chk.actionRoute && chk.status !== 'ok' && (
                                 <Link
                                   to={chk.actionRoute}
-                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
                                 >
                                   <span>{chk.actionLabel ?? 'Revisar'}</span>
                                   <ArrowUpRight className="h-3 w-3" />
@@ -533,7 +533,7 @@ export const ValidationDossierPage: React.FC = () => {
                           </div>
 
                           {chk.detailEntries.length > 0 && (
-                            <div className="mt-2.5 space-y-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                            <div className="mt-2.5 space-y-1.5 border-t border-slate-200/70 pt-2.5 dark:border-[#223042]">
                               {chk.detailEntries.map((det) => {
                                 const isAck = Boolean(det.acknowledgedAt);
                                 return (
@@ -541,8 +541,8 @@ export const ValidationDossierPage: React.FC = () => {
                                     key={det.key}
                                     className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
                                       isAck
-                                        ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-700 dark:text-slate-200'
-                                        : 'border-slate-200/80 bg-white/80 text-slate-800 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200'
+                                        ? 'border-teal-500/35 bg-teal-500/[0.08] dark:bg-[#182230] text-slate-700 dark:text-slate-200'
+                                        : 'border-slate-200/80 bg-white/80 text-slate-800 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-200'
                                     }`}
                                   >
                                     <div className="flex min-w-0 flex-1 items-start gap-1.5">
@@ -580,7 +580,7 @@ export const ValidationDossierPage: React.FC = () => {
                                         }
                                         className={`shrink-0 rounded-md border px-2 py-0.5 text-[10.5px] font-bold transition ${
                                           isAck
-                                            ? 'border-teal-500/40 bg-white text-teal-800 hover:bg-teal-50 dark:bg-slate-950 dark:text-teal-300'
+                                            ? 'border-teal-500/40 bg-white text-teal-800 hover:bg-teal-50 dark:bg-[#182230] dark:text-teal-300'
                                             : 'border-emerald-500/45 bg-emerald-500/10 text-emerald-900 hover:bg-emerald-500/20 dark:text-emerald-200'
                                         }`}
                                       >
@@ -601,7 +601,7 @@ export const ValidationDossierPage: React.FC = () => {
 
                   <form
                     onSubmit={handleIssueOfficialVersion}
-                    className="mt-5 space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.05] p-4 text-xs"
+                    className="mt-5 space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.05] dark:bg-[#182230] p-4 text-xs"
                   >
                     <span className="block font-bold text-slate-900 dark:text-white">
                       Emitir Nueva Versión Validada Oficial (v{nextVerNumber}):
@@ -621,7 +621,7 @@ export const ValidationDossierPage: React.FC = () => {
                         value={versionSummaryInput}
                         onChange={(e) => setVersionSummaryInput(e.target.value)}
                         placeholder="Ej. Validación As-Built ingeniería de red y direccionamiento IP…"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       />
                     </div>
 
@@ -664,8 +664,8 @@ export const ValidationDossierPage: React.FC = () => {
               </div>
 
               <div className="space-y-6 xl:col-span-5">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800/90 dark:bg-[#111921]">
-                  <div className="flex items-center gap-2.5 border-b border-slate-200 pb-4 dark:border-slate-800">
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
+                  <div className="flex items-center gap-2.5 border-b border-slate-200 pb-4 dark:border-[#223042]">
                     <History className="h-5 w-5 text-sky-500" />
                     <div>
                       <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -694,14 +694,14 @@ export const ValidationDossierPage: React.FC = () => {
                             key={ver.id}
                             className={`space-y-2.5 rounded-xl border p-3.5 transition ${
                               isActive
-                                ? 'border-emerald-500/45 bg-emerald-500/[0.06]'
-                                : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/50'
+                                ? 'border-emerald-500/45 bg-emerald-500/[0.06] dark:bg-[#182230]'
+                                : 'border-slate-200 bg-slate-50/70 dark:border-[#223042] dark:bg-[#182230]'
                             }`}
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="rounded-lg bg-slate-900 px-2 py-0.5 font-mono text-xs font-extrabold text-white dark:bg-slate-800">
+                                  <span className="rounded-lg bg-slate-900 px-2 py-0.5 font-mono text-xs font-extrabold text-white dark:bg-[#212e40]">
                                     v{ver.versionNumber}
                                   </span>
                                   {isActive && (
@@ -733,14 +733,14 @@ export const ValidationDossierPage: React.FC = () => {
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-[#223042]">
                               <button
                                 type="button"
                                 onClick={() => void handleCompareWithLive(ver)}
                                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
                                   isComparing
                                     ? 'border-sky-500 bg-sky-600 text-white'
-                                    : 'border-slate-300 bg-white text-slate-700 hover:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:border-sky-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200'
                                 }`}
                               >
                                 <GitCompare className="h-3 w-3" />
@@ -782,7 +782,7 @@ export const ValidationDossierPage: React.FC = () => {
                             </div>
 
                             {isComparing && activeComparison && (
-                              <div className="rounded-xl border border-sky-500/40 bg-white p-3 text-[11px] dark:bg-slate-950">
+                              <div className="rounded-xl border border-sky-500/40 bg-white p-3 text-[11px] dark:bg-[#182230]">
                                 {activeComparison.identicalToLive ? (
                                   <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
                                     <CheckCircle2 className="h-3.5 w-3.5" />

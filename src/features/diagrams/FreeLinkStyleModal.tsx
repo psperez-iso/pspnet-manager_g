@@ -92,8 +92,8 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#111921]">
-        <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
           <div className="flex items-center gap-2">
             <Palette className="h-5 w-5 text-sky-500" />
             <div>
@@ -131,11 +131,11 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Ej. WAN, Fibra Operador, MPLS, VSAT…"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
           </div>
 
-          <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-center justify-between">
               <span className="font-bold text-slate-800 dark:text-slate-200">
                 Color en este esquema{' '}
@@ -160,7 +160,7 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
                   onDiagramUpdated(upd);
                   onFeedback('Restaurado');
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Restaurar predeterminado</span>
@@ -188,7 +188,7 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
                 onChange={(e) =>
                   setDashStyle(e.target.value as EdgeLineDashStyle | 'auto')
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="auto">Continuo estándar</option>
                 <option value="solid">Continuo (──────)</option>
@@ -205,7 +205,7 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
                 disabled={readOnly}
                 value={strokeWidth}
                 onChange={(e) => setStrokeWidth(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
               >
                 <option value="auto">Normal (2.1 px)</option>
                 <option value="1.5">Fino (1.5 px)</option>
@@ -227,7 +227,7 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
             <span>Animación de flujo en movimiento</span>
           </label>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-[#223042]">
             <button
               type="button"
               disabled={readOnly}
@@ -242,7 +242,7 @@ export const FreeLinkStyleModal: React.FC<FreeLinkStyleModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-[#2a3a4e] dark:text-slate-300"
               >
                 Cancelar
               </button>

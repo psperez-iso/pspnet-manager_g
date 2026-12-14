@@ -315,11 +315,11 @@ export const DocumentExportsPage: React.FC = () => {
     return (
       <div
         key={card.id}
-        className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-sm transition hover:shadow-md dark:bg-[#111921] ${card.accentBorder}`}
+        className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-sm transition hover:shadow-md dark:bg-[#121a24] ${card.accentBorder}`}
       >
         <div className="space-y-2.5">
           <div className="flex items-start gap-3">
-            <div className="rounded-xl bg-slate-100 p-2.5 dark:bg-slate-900">
+            <div className="rounded-xl bg-slate-100 p-2.5 dark:bg-[#182230]">
               {card.icon}
             </div>
             <div>
@@ -333,7 +333,7 @@ export const DocumentExportsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3.5 text-xs dark:border-slate-800">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3.5 text-xs dark:border-[#223042]">
           {card.supportsXlsx && (
             <button
               type="button"
@@ -410,7 +410,7 @@ export const DocumentExportsPage: React.FC = () => {
       </div>
 
       {installations.length === 0 ? (
-        <section className="flex min-h-[280px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#111921]">
+        <section className="flex min-h-[280px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-[#223042] dark:bg-[#121a24]">
           <Archive className="h-10 w-10 text-emerald-500" />
           <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
             Sin datos todavía para exportar
@@ -428,7 +428,7 @@ export const DocumentExportsPage: React.FC = () => {
       ) : (
         <>
           {/* BARRA SUPERIOR DE CONTROL GLOBAL (ALCANCE FLEXIBLE + ESTILO EXCEL + BOTÓN MAESTRO .ZIP) */}
-          <section className="space-y-4 rounded-2xl border border-emerald-500/35 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#111921]">
+          <section className="space-y-4 rounded-2xl border border-emerald-500/35 bg-white p-5 shadow-sm dark:border-emerald-500/25 dark:bg-[#121a24]">
             <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
               {/* 1. Selector de Alcance */}
               <div className="space-y-1.5">
@@ -437,7 +437,7 @@ export const DocumentExportsPage: React.FC = () => {
                   seleccionada{effectiveSelectedCount === 1 ? '' : 's'})
                 </span>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="inline-flex rounded-xl border border-slate-300 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                  <div className="inline-flex rounded-xl border border-slate-300 bg-slate-50 p-0.5 dark:border-[#2a3a4e] dark:bg-[#182230]">
                     <button
                       type="button"
                       onClick={() => setScopeMode('all')}
@@ -483,7 +483,7 @@ export const DocumentExportsPage: React.FC = () => {
                       aria-label="Seleccionar instalación única"
                       value={singleInstallationId}
                       onChange={(e) => setSingleInstallationId(e.target.value)}
-                      className="min-w-[230px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="min-w-[230px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     >
                       {installations.map((inst) => (
                         <option key={inst.id} value={inst.id}>
@@ -500,7 +500,7 @@ export const DocumentExportsPage: React.FC = () => {
                 <span className="block text-[11px] font-extrabold tracking-wider text-slate-500 uppercase dark:text-slate-400">
                   2. Formato de los libros Excel (.xlsx)
                 </span>
-                <div className="inline-flex rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+                <div className="inline-flex rounded-xl border border-slate-300 bg-slate-50 p-0.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230]">
                   <button
                     type="button"
                     onClick={() => setExcelStyleMode('executive')}
@@ -550,7 +550,7 @@ export const DocumentExportsPage: React.FC = () => {
 
             {/* Panel desplegable de selección múltiple a la carta con filtros rápidos por Tipología y SET de evacuación */}
             {scopeMode === 'custom' && (
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-300">
@@ -566,7 +566,7 @@ export const DocumentExportsPage: React.FC = () => {
                           e.target.value as InstallationType | 'all'
                         )
                       }
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                     >
                       <option value="all">Todas las tipologías</option>
                       {[...INSTALLATION_TYPES]
@@ -588,7 +588,7 @@ export const DocumentExportsPage: React.FC = () => {
                         aria-label="Filtrar selección por SET de evacuación"
                         value={quickEvacSetFilter}
                         onChange={(e) => setQuickEvacSetFilter(e.target.value)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                       >
                         <option value="all">Cualquier SET de evacuación</option>
                         {substationsForFilter.map((sub) => (
@@ -614,7 +614,7 @@ export const DocumentExportsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setCustomSelectedIds(new Set())}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
                     >
                       <Square className="h-3.5 w-3.5" />
                       <span>Desmarcar todas</span>
@@ -631,7 +631,7 @@ export const DocumentExportsPage: React.FC = () => {
                         className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 transition ${
                           checked
                             ? 'border-emerald-500 bg-emerald-500/15 font-bold text-slate-900 dark:text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-[#223042] dark:bg-[#182230] dark:text-slate-300'
                         }`}
                       >
                         <input
