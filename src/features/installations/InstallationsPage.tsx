@@ -1011,12 +1011,7 @@ export const InstallationsPage: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                {summaries
-                  .slice(
-                    (Math.min(Math.max(1, instPage), Math.max(1, Math.ceil(summaries.length / instPageSize))) - 1) * instPageSize,
-                    Math.min(Math.max(1, instPage), Math.max(1, Math.ceil(summaries.length / instPageSize))) * instPageSize
-                  )
-                  .map((item) => {
+                setSelectedIds(new Set(summaries.map((s) => s.installation.id)))
               }
               className="font-semibold text-emerald-700 underline dark:text-emerald-300"
             >
@@ -1100,14 +1095,6 @@ export const InstallationsPage: React.FC = () => {
               </label>
             ))}
           </div>
-          <TablePaginationBar
-            totalItems={summaries.length}
-            page={instPage}
-            pageSize={instPageSize}
-            itemNoun="instalaciones"
-            onPageChange={setInstPage}
-            onPageSizeChange={setInstPageSize}
-          />
         </section>
       )}
 
@@ -1256,7 +1243,12 @@ export const InstallationsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
-                {summaries.map((item) => {
+                {summaries
+                  .slice(
+                    (Math.min(Math.max(1, instPage), Math.max(1, Math.ceil(summaries.length / instPageSize))) - 1) * instPageSize,
+                    Math.min(Math.max(1, instPage), Math.max(1, Math.ceil(summaries.length / instPageSize))) * instPageSize
+                  )
+                  .map((item) => {
                   const inst = item.installation;
                   return (
                     <tr
@@ -1333,6 +1325,15 @@ export const InstallationsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          <TablePaginationBar
+            totalItems={summaries.length}
+            page={instPage}
+            pageSize={instPageSize}
+            itemNoun="instalaciones"
+            onPageChange={setInstPage}
+            onPageSizeChange={setInstPageSize}
+          />
         )}
       </section>
 
