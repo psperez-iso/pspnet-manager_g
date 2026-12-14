@@ -197,6 +197,8 @@ const AUTO_CLUSTER_THRESHOLD = 4;
 
 const TopologyCanvasInner: React.FC<{
   installationId: string;
+  focusDeviceId?: string;
+  onFocusDeviceConsumed?: () => void;
   readOnly: boolean;
   hoverDelayMs: number;
   theme: 'dark' | 'light';
@@ -204,6 +206,8 @@ const TopologyCanvasInner: React.FC<{
   showTechnicalIds: boolean;
 }> = ({
   installationId,
+  focusDeviceId,
+  onFocusDeviceConsumed,
   readOnly,
   hoverDelayMs,
   theme,

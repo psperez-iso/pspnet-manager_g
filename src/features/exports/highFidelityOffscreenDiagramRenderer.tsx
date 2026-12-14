@@ -262,9 +262,9 @@ const OffscreenHighFidelityScene: React.FC<
           const ty = t.y + shiftY + t.h / 2;
           const midY = (sy + ty) / 2 + ((idx % 3) - 1) * 8;
 
-          const customEdge = edgeLayouts[conn.id];
+          const customEdgeStyle = edgeLayouts[conn.id]?.styleOverride;
           const strokeCol =
-            customEdge?.colorOverride ||
+            customEdgeStyle?.strokeColor ||
             (conn.mediumType === 'fiber'
               ? '#ec4899'
               : conn.mediumType === 'serial'
@@ -276,15 +276,15 @@ const OffscreenHighFidelityScene: React.FC<
                     : '#10b981');
 
           const dashArray =
-            customEdge?.dashStyle === 'dashed'
+            customEdgeStyle?.dashStyle === 'dashed'
               ? '7 5'
-              : customEdge?.dashStyle === 'dotted'
+              : customEdgeStyle?.dashStyle === 'dotted'
                 ? '2.5 4'
                 : conn.validationState !== 'confirmed'
                   ? '6 4'
                   : undefined;
 
-          const strokeW = customEdge?.strokeWidth ?? 2.3;
+          const strokeW = customEdgeStyle?.strokeWidth ?? 2.3;
           const badgeTxt = [
             conn.sourcePortLabel,
             conn.targetPortLabel ? `↔ ${conn.targetPortLabel}` : '',
@@ -341,11 +341,18 @@ const OffscreenHighFidelityScene: React.FC<
           const pA = resolveEndpointCenter(fl.sourceId);
           const pB = resolveEndpointCenter(fl.targetId);
           if (!pA || !pB) return null;
-          const col = fl.colorHex || defaultFreeLinkColor;
+          const flModeStyle = fl.styleByMode?.[mode];
+          const col =
+            flModeStyle?.strokeColor ||
+            (fl.mediumType === 'fiber'
+              ? '#ec4899'
+              : fl.mediumType === 'serial'
+                ? '#64748b'
+                : defaultFreeLinkColor);
           const dash =
-            fl.dashStyle === 'dashed'
+            flModeStyle?.dashStyle === 'dashed'
               ? '8 5'
-              : fl.dashStyle === 'dotted'
+              : flModeStyle?.dashStyle === 'dotted'
                 ? '3 4'
                 : undefined;
           const midY = (pA.cy + pB.cy) / 2;
@@ -355,7 +362,7 @@ const OffscreenHighFidelityScene: React.FC<
                 d={`M ${pA.cx} ${pA.cy} L ${pA.cx} ${midY} L ${pB.cx} ${midY} L ${pB.cx} ${pB.cy}`}
                 fill="none"
                 stroke={col}
-                strokeWidth={fl.strokeWidth ?? 2.4}
+                strokeWidth={flModeStyle?.strokeWidth ?? 2.4}
                 strokeDasharray={dash}
               />
               {fl.label && (
@@ -811,6 +818,8 @@ export async function renderHighFidelityOffscreenDiagramPng(
     BoxCoord & { label: string; resolvedSpec: string; id: string }
   >();
   for (const fn of diagram?.freeRealisticNodes ?? []) {
+    if (fn.visibleInModes?.[mode] === false) continue;
+
     const isTechLogo =
       fn.iconSpec.startsWith('tlogo_') ||
       fn.iconSpec.startsWith('custom_tlogo_') ||
@@ -832,11 +841,10 @@ export async function renderHighFidelityOffscreenDiagramPng(
         fn.iconSpec;
 
     const pos =
-      mode === 'with_cabinets'
-        ? { x: fn.xWithCabinets ?? fn.x, y: fn.yWithCabinets ?? fn.y }
-        : mode === 'without_cabinets'
-          ? { x: fn.xNoCabinets ?? fn.x, y: fn.yNoCabinets ?? fn.y }
-          : { x: fn.x, y: fn.y };
+      fn.positionsByMode?.[mode] ??
+      fn.positionsByMode?.simple ??
+      fn.positionsByMode?.with_cabinets ??
+      fn.positionsByMode?.without_cabinets ?? { x: 80, y: 80 };
 
     freeBoxes.set(fn.id, {
       id: fn.id,
@@ -844,7 +852,7 @@ export async function renderHighFidelityOffscreenDiagramPng(
       y: pos.y,
       w: 150,
       h: 92,
-      label: fn.label,
+      label: fn.showLabel ? fn.label : '',
       resolvedSpec,
     });
   }
@@ -858,7 +866,7 @@ export async function renderHighFidelityOffscreenDiagramPng(
     w: b.width,
     h: 30,
     label: b.label,
-    colorHex: b.colorHex,
+    colorHex: b.color,
   }));
 
   let minX = Infinity;
