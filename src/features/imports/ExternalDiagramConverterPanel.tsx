@@ -342,11 +342,9 @@ export const ExternalDiagramConverterPanel: React.FC<
         if (ip.id !== ipId) return ip;
         const merged = { ...ip, ...patch };
         if (patch.maskDisplay !== undefined) {
-          try {
-            const p = parsePrefixOrMask(patch.maskDisplay);
+          const p = parsePrefixOrMask(patch.maskDisplay);
+          if (p !== null) {
             merged.prefixLength = p;
-          } catch {
-            // Conservar prefijo actual mientras escribe
           }
         }
         return merged;

@@ -416,11 +416,8 @@ function resolvePrefixFromMaskOrSubnetToken(
     const p = Number(cidrMatch[1]);
     if (p >= 8 && p <= 32) return p;
   }
-  try {
-    return parsePrefixOrMask(clean);
-  } catch {
-    return fallbackPrefix;
-  }
+  const parsed = parsePrefixOrMask(clean);
+  return parsed !== null ? parsed : fallbackPrefix;
 }
 
 /**
@@ -803,6 +800,7 @@ function extractNetworksFromSheetRows(
         if (p >= 8 && p <= 30) {
           // Verificar que no sea una fila de dispositivo individual con IP host (ej. 172.16.172.11) en otra columna
           const ipInt = parseIpv4ToInt(m[1]);
+          if (ipInt === null) continue;
           const netSpec = computeNetworkFromIpAndPrefix(ipInt, p);
           if (netSpec.networkAddress === m[1]) {
             cidrCol = c;
@@ -816,11 +814,7 @@ function extractNetworksFromSheetRows(
 
     if (cidrCol === -1) continue;
 
-    // Si la fila también tiene una IP de host distinta que NO es Gateway ni rango (ej. IP equipment en tabla de equipos), no es fila pura de subred
-    const otherIps = row
-      .filter((_, idx) => idx !== cidrCol)
-      .filter((cell) => isValidIpv4(cell));
-    // En tablas de subredes suele haber Gateway, Range Start y Range End (1 a 3 IPs), mientras que en equipos hay columna Device + Location
+    // Evitar duplicar rangos CIDR ya registrados en la misma o anterior hoja
     const canonicalCidr = `${foundIp}/${foundPrefix}`;
     if (networksMap.has(canonicalCidr)) continue;
 
@@ -1933,8 +1927,8 @@ function parseDiagramTextBlockIntoEntity(
   if (cidrMatch && isValidIpv4(cidrMatch[1])) {
     const ipAddr = cidrMatch[1];
     const prefix = Number(cidrMatch[2]);
-    if (prefix >= 8 && prefix <= 30) {
-      const ipInt = parseIpv4ToInt(ipAddr);
+    const ipInt = parseIpv4ToInt(ipAddr);
+    if (prefix >= 8 && prefix <= 30 && ipInt !== null) {
       const spec = computeNetworkFromIpAndPrefix(ipInt, prefix);
       const labelPart = sanitizeText(
         fullText.replace(cidrMatch[0], '').replace(/\s+/g, ' ')
@@ -2076,19 +2070,18 @@ function harmonizeDeviceIpPrefixesWithDetectedNetworks(
   devices: ExternalDraftDeviceEntry[],
   networksMap: Map<string, ExternalDraftNetworkEntry>
 ): void {
-  const parsedNets = Array.from(networksMap.values()).map((n) => {
+  const parsedNets = Array.from(networksMap.values()).flatMap((n) => {
     const [addr] = n.cidr.split('/');
-    const spec = computeNetworkFromIpAndPrefix(
-      parseIpv4ToInt(addr),
-      n.prefixLength
-    );
-    return { entry: n, spec };
+    const addrInt = parseIpv4ToInt(addr);
+    if (addrInt === null) return [];
+    const spec = computeNetworkFromIpAndPrefix(addrInt, n.prefixLength);
+    return [{ entry: n, spec }];
   });
 
   for (const dev of devices) {
     for (const ip of dev.ips) {
-      if (!isValidIpv4(ip.address)) continue;
       const ipInt = parseIpv4ToInt(ip.address);
+      if (ipInt === null) continue;
       for (const { entry, spec } of parsedNets) {
         if (ipInt >= spec.networkInt && ipInt <= spec.broadcastInt) {
           ip.prefixLength = entry.prefixLength;

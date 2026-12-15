@@ -1,7 +1,6 @@
 import ExcelJS from 'exceljs';
 import {
   computeNetworkFromIpAndPrefix,
-  isValidIpv4,
   parseIpv4ToInt,
 } from '../../domain/ipv4/ipv4Engine';
 import {
@@ -603,11 +602,9 @@ export async function importDraftDirectlyToInstallation(params: {
       for (const net of draft.networks) {
         if (!net.selected) continue;
         const [addr] = net.cidr.split('/');
-        if (!isValidIpv4(addr)) continue;
-        const spec = computeNetworkFromIpAndPrefix(
-          parseIpv4ToInt(addr),
-          net.prefixLength
-        );
+        const addrInt = parseIpv4ToInt(addr);
+        if (addrInt === null) continue;
+        const spec = computeNetworkFromIpAndPrefix(addrInt, net.prefixLength);
         const canonicalCidr = `${spec.networkAddress}/${net.prefixLength}`;
         if (netByCidr.has(canonicalCidr)) continue;
 
@@ -676,13 +673,13 @@ export async function importDraftDirectlyToInstallation(params: {
 
         let firstLocalIpId: string | undefined;
         for (const ipDraft of dDraft.ips) {
-          if (
-            !isValidIpv4(ipDraft.address) ||
-            existingIpAddrs.has(ipDraft.address)
-          ) {
+          if (existingIpAddrs.has(ipDraft.address)) {
             continue;
           }
           const ipInt = parseIpv4ToInt(ipDraft.address);
+          if (ipInt === null) {
+            continue;
+          }
           let matchedNetId: string | undefined;
           for (const net of netByCidr.values()) {
             if (ipInt >= net.networkInt && ipInt <= net.broadcastInt) {
