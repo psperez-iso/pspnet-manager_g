@@ -176,8 +176,7 @@ export async function runLocalCanvasOcrOnImageFile(
     }
 
     return {
-      recognizedText: recognizedLines.slice(0, 120).join('
-'),
+      recognizedText: recognizedLines.slice(0, 120).join('\n'),
       previewDataUrl,
     };
   } catch {
