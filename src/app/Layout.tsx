@@ -48,7 +48,7 @@ const MIDDLE_NAV_ITEMS = [
   { to: '/inventario', label: 'Inventario', icon: Server },
   { to: '/esquemas', label: 'Esquemas', icon: Network },
   { to: '/aerogeneradores', label: 'Aerogeneradores', icon: WindTurbineIcon },
-  { to: '/importaciones', label: 'Cargar Plantilla', icon: FileSpreadsheet },
+  { to: '/importaciones', label: 'Plantillas Inteligentes', icon: FileSpreadsheet },
 ] as const;
 
 const SUPPORT_CHILD_ITEMS = [
@@ -385,7 +385,7 @@ export const Layout: React.FC = () => {
             )}
           </div>
 
-          {/* 3..6. Inventario, Esquemas, Aerogeneradores, Cargar Plantilla */}
+          {/* 3..6. Inventario, Esquemas, Aerogeneradores, Plantillas Inteligentes */}
           {MIDDLE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}

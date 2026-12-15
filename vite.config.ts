@@ -22,7 +22,7 @@ function pspnetOfflinePwaPlugin(): Plugin {
       }
 
       const precacheListJson = JSON.stringify(Array.from(assetPaths), null, 2);
-      const buildVersionTag = `pspnet-offline-v0.7.13-${Object.keys(bundle).length}`;
+      const buildVersionTag = `pspnet-offline-v0.8.1-${Object.keys(bundle).length}`;
 
       const swSource = [
         `const CACHE_NAME = ${JSON.stringify(buildVersionTag)};`,

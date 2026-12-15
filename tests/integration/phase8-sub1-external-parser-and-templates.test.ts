@@ -1,0 +1,340 @@
+import * as XLSX from 'xlsx';
+import { describe, expect, it } from 'vitest';
+import { initializeDatabase, PSPnetDatabase } from '../../src/storage/db';
+import { InstallationRepository } from '../../src/storage/repositories/installationRepository';
+import { buildLocalZipArchiveBytes } from '../../src/utils/localZipArchive';
+import {
+  inspectExternalDocumentStructure,
+  normalizeCanonicalInstallationName,
+  parseExternalDocumentToDraft,
+  splitDraftDeviceIpsIndividually,
+} from '../../src/features/imports/externalDiagramParser';
+import {
+  buildFilledInstallationTemplateFromDraft,
+  buildFilledNetworkTemplateFromDraft,
+  importDraftDirectlyToInstallation,
+} from '../../src/features/imports/smartTemplateConverterService';
+import {
+  buildInstallationsDiffPlan,
+  buildNetworkSmartDiffPlan,
+  detectTemplateKindFromSheet,
+} from '../../src/features/imports/smartTemplatesService';
+
+describe('Fase 8 Sublote 8.1 — Plantillas Inteligentes: Analizador Multi-Formato y Generador de Plantillas Oficiales Rellenas', () => {
+  it('normaliza prefijos canónicos PE / PFV / SET según la tecnología de la instalación', () => {
+    expect(normalizeCanonicalInstallationName('PV ALJARAFE', 'pv')).toBe(
+      'PFV ALJARAFE'
+    );
+    expect(
+      normalizeCanonicalInstallationName('P.E. Peña Forcada', 'wind')
+    ).toBe('PE Peña Forcada');
+    expect(
+      normalizeCanonicalInstallationName('Subestación Guadaira', 'substation')
+    ).toBe('SET Guadaira');
+  });
+
+  it('analiza un libro Excel externo multi-pestaña (con subtabla de subredes y subtabla de equipos + NAT EXP/TSO) y genera plantillas oficiales válidas sin errores', async () => {
+    const wb = XLSX.utils.book_new();
+
+    const coverRows = [
+      ['Doc. No:', 'GRE.001'],
+      ['Document Name: IP Address Map - ALJARAFE'],
+      ['PROJECT: PV ALJARAFE'],
+    ];
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet(coverRows),
+      'COVER'
+    );
+
+    const dataRows = [
+      ['Legend', 'By supplier'],
+      [],
+      ['Subsystem', 'SUBNET NAME', 'Subnet', 'Gateway', 'VLAN ID'],
+      [
+        'Plant SCADA Network',
+        'LAN_SC_ALJ',
+        '172.16.208.0/24',
+        '172.16.208.254',
+        '208',
+      ],
+      [
+        'SUBSTATION',
+        'SUBST_IEDs',
+        '172.16.172.0/22',
+        '172.16.172.254',
+        '172',
+      ],
+      [],
+      [
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        'EXP',
+        '',
+        'TSO/LCR - Telecontrol',
+        '',
+      ],
+      [
+        'Rev',
+        'Location',
+        'Device',
+        'IP equipment',
+        'SUBNET NAME',
+        'Supplier',
+        'Gateway',
+        'Subnet',
+        'IP Address',
+        'Mask',
+        'IP Address',
+        'Mask',
+      ],
+      [
+        '0',
+        'S/S-UCS_IEDs-Cabinet',
+        'Substation control Unit -A',
+        '172.16.172.12',
+        'SUBST_IEDs',
+        'GE/SIEMSA',
+        '172.16.172.254',
+        '172.16.172.0/22',
+        '10.61.231.173',
+        '/26',
+        '10.61.195.71',
+        '/27',
+      ],
+      [
+        '1',
+        'S/S-SCADA-Cabinet',
+        'SCADA A',
+        '172.16.208.11',
+        'LAN_SC_ALJ',
+        'SDI',
+        '172.16.208.254',
+        '255.255.255.0',
+        '10.61.231.168',
+        '/26',
+        '',
+        '',
+      ],
+      [
+        '1',
+        'CT1',
+        'CT1 SWITCH',
+        '172.16.208.21',
+        'LAN_SC_ALJ',
+        'Moxa',
+        '172.16.208.254',
+        '255.255.255.0',
+        '10.61.231.150',
+        '/26',
+        '',
+        '',
+      ],
+      [
+        '1',
+        'S/S-SCADA-Cabinet',
+        'RESERVED',
+        '172.16.208.18',
+        'LAN_SC_ALJ',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
+    ];
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet(dataRows),
+      'IP Equipment List Template'
+    );
+
+    const xlsxArray = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const bytes = new Uint8Array(xlsxArray);
+
+    const inspection = await inspectExternalDocumentStructure(
+      'Plantilla_Direccionamiento_AljarafePS_v6.xlsx',
+      bytes
+    );
+    expect(inspection.format).toBe('excel');
+    expect(inspection.sections).toHaveLength(2);
+    expect(inspection.sections[0].selectedByDefault).toBe(false); // COVER desmarcada
+    expect(inspection.sections[1].selectedByDefault).toBe(true);
+
+    const draft = await parseExternalDocumentToDraft({
+      fileName: 'Plantilla_Direccionamiento_AljarafePS_v6.xlsx',
+      bytes,
+      selectedSectionIds: ['IP Equipment List Template'],
+    });
+
+    expect(draft.installationKind).toBe('pv');
+    expect(draft.installationName).toBe('PFV ALJARAFE');
+    expect(draft.installationNameDetected).toBe(true);
+    expect(draft.networks.length).toBeGreaterThanOrEqual(2);
+    expect(draft.devices).toHaveLength(3); // RESERVED omitido
+    expect(draft.detectedCtCount).toBe(1);
+
+    // Generar Plantilla Oficial de Instalación Solar FV y validar con el motor oficial de la app
+    const testDb = new PSPnetDatabase(`test-p8-excel-${Date.now()}`);
+    await initializeDatabase(testDb);
+
+    const filledInst = await buildFilledInstallationTemplateFromDraft(draft);
+    const parsedInstWb = XLSX.read(filledInst.bytes, { type: 'array' });
+    const instSheetName = parsedInstWb.SheetNames[0];
+    const instJson = XLSX.utils.sheet_to_json<Record<string, string>>(
+      parsedInstWb.Sheets[instSheetName],
+      { defval: '', raw: false }
+    );
+    const detectedInstKind = detectTemplateKindFromSheet(
+      instSheetName,
+      Object.keys(instJson[0])
+    );
+    expect(detectedInstKind).toEqual({ family: 'installations', kind: 'pv' });
+
+    const instPlan = await buildInstallationsDiffPlan(instJson, 'pv', testDb);
+    expect(instPlan.entries).toHaveLength(1);
+    expect(instPlan.entries[0].validationErrors).toEqual([]);
+
+    // Generar Plantilla Oficial de Red y validar con buildNetworkSmartDiffPlan
+    const filledNet = await buildFilledNetworkTemplateFromDraft(draft);
+    const parsedNetWb = XLSX.read(filledNet.bytes, { type: 'array' });
+    const netSheetName = parsedNetWb.SheetNames[0];
+    const netJson = XLSX.utils.sheet_to_json<Record<string, string>>(
+      parsedNetWb.Sheets[netSheetName],
+      { defval: '', raw: false }
+    );
+    const netPlan = await buildNetworkSmartDiffPlan({
+      rows: netJson,
+      newInstallationName: draft.installationName,
+      database: testDb,
+    });
+    expect(netPlan.entries).toHaveLength(3);
+    for (const entry of netPlan.entries) {
+      expect(entry.validationErrors).toEqual([]);
+    }
+  });
+
+  it('extrae páginas XML de Visio (.vsdx), agrupa armarios espacialmente, permite separar individualmente un equipo multi-IP y vuelca a una instalación existente', async () => {
+    const encoder = new TextEncoder();
+    const pagesXml = `<?xml version="1.0" encoding="utf-8"?>
+      <Pages>
+        <Page ID="1" Name="Página-1" NameU="Page-1"/>
+        <Page ID="2" Name="Página-2" NameU="Page-2"/>
+      </Pages>`;
+
+    const page1Xml = `<?xml version="1.0" encoding="utf-8"?>
+      <PageContents>
+        <Shapes>
+          <Shape ID="10" NameU="Title"><Cell N="PinX" V="8.4"/><Cell N="PinY" V="0.7"/><Text>PE PEÑA FORCADA</Text></Shape>
+          <Shape ID="11" NameU="Cab1"><Cell N="PinX" V="3.2"/><Cell N="PinY" V="4.3"/><Text>ARMARIO EGPE</Text></Shape>
+          <Shape ID="12" NameU="Cab2"><Cell N="PinX" V="7.8"/><Cell N="PinY" V="5.4"/><Text>ARMARIO ISOTROL</Text></Shape>
+          <Shape ID="13" NameU="Ethernet.1"><Cell N="PinX" V="5.0"/><Cell N="PinY" V="3.4"/><Text>SWITCH PEÑA FORCADA 10.205.19.64 /28</Text></Shape>
+          <Shape ID="14" NameU="Server.1"><Cell N="PinX" V="3.5"/><Cell N="PinY" V="3.6"/><Text>UCS
+10.205.19.75</Text></Shape>
+          <Shape ID="15" NameU="Server.2"><Cell N="PinX" V="7.6"/><Cell N="PinY" V="4.7"/><Text>RTU Isotrol
+Física: 10.205.19.78
+MV Core: 10.205.19.74
+iRMC: 10.205.19.72</Text></Shape>
+          <Shape ID="16" NameU="Port1"><Cell N="PinX" V="4.8"/><Cell N="PinY" V="3.5"/><Text>ETH06</Text></Shape>
+        </Shapes>
+      </PageContents>`;
+
+    const page2Xml = `<?xml version="1.0" encoding="utf-8"?>
+      <PageContents>
+        <Shapes>
+          <Shape ID="20" NameU="Other"><Cell N="PinX" V="2.0"/><Cell N="PinY" V="2.0"/><Text>SWITCH OTRO PARQUE 10.205.99.1</Text></Shape>
+        </Shapes>
+      </PageContents>`;
+
+    const vsdxBytes = buildLocalZipArchiveBytes([
+      { path: 'visio/pages/pages.xml', data: encoder.encode(pagesXml) },
+      { path: 'visio/pages/page1.xml', data: encoder.encode(page1Xml) },
+      { path: 'visio/pages/page2.xml', data: encoder.encode(page2Xml) },
+    ]);
+
+    const inspection = await inspectExternalDocumentStructure(
+      'EGPE_EPF_EsquemaDeRed_R04.vsdx',
+      vsdxBytes
+    );
+    expect(inspection.format).toBe('visio_vsdx');
+    expect(inspection.sections).toHaveLength(2);
+
+    // Analizar exclusivamente Página-1 (sin mezclar Página-2)
+    let draft = await parseExternalDocumentToDraft({
+      fileName: 'EGPE_EPF_EsquemaDeRed_R04.vsdx',
+      bytes: vsdxBytes,
+      selectedSectionIds: ['page1.xml'],
+    });
+
+    expect(draft.installationName).toBe('PE PEÑA FORCADA');
+    expect(draft.cabinets.map((c) => c.name)).toContain('ARMARIO EGPE');
+    expect(draft.cabinets.map((c) => c.name)).toContain('ARMARIO ISOTROL');
+
+    const rtuDev = draft.devices.find((d) => d.name === 'RTU Isotrol');
+    expect(rtuDev).toBeDefined();
+    expect(rtuDev!.ips).toHaveLength(3);
+    expect(rtuDev!.canSplitIndividually).toBe(true);
+
+    // Separar INDIVIDUALMENTE solo la RTU Isotrol en Física, MV Core e iRMC
+    const countBefore = draft.devices.length;
+    draft = splitDraftDeviceIpsIndividually(draft, rtuDev!.id);
+    expect(draft.devices.length).toBe(countBefore + 2);
+    expect(
+      draft.devices.some(
+        (d) => d.name === 'RTU Isotrol (iRMC)' && d.role === 'bmc_irmc'
+      )
+    ).toBe(true);
+    expect(
+      draft.devices.some(
+        (d) => d.name === 'RTU Isotrol (MV Core)' && d.role === 'vm'
+      )
+    ).toBe(true);
+
+    // Volcar directamente a una instalación previamente creada
+    const testDb = new PSPnetDatabase(`test-p8-vsdx-${Date.now()}`);
+    await initializeDatabase(testDb);
+    const instRepo = new InstallationRepository(testDb);
+    const createdInst = await instRepo.create({
+      name: 'PE Peña Forcada',
+      code: 'EPF',
+      type: 'wind',
+      location: 'A Coruña',
+      status: 'draft',
+      turbineCount: 10,
+      turbineTechnologists: ['Gamesa'],
+      notes: '',
+      customFields: {},
+    });
+
+    const res = await importDraftDirectlyToInstallation({
+      draft,
+      installationId: createdInst.id,
+      createDetectedLinks: true,
+      database: testDb,
+    });
+
+    expect(res.cabinetsCreated).toBe(2);
+    expect(res.networksCreated).toBe(1);
+    expect(res.devicesCreated).toBeGreaterThanOrEqual(4);
+    expect(res.ipsCreated).toBe(4);
+  });
+
+  it('emite aviso explícito de margen de error OCR cuando el archivo es una imagen', async () => {
+    const fakeJpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const inspection = await inspectExternalDocumentStructure(
+      'Plano_Campo_Foto.jpg',
+      fakeJpg
+    );
+    expect(inspection.format).toBe('image');
+    expect(inspection.requiresOcrWarning).toBe(true);
+    expect(inspection.warnings[0]).toMatch(/puede cometer errores/i);
+  });
+});

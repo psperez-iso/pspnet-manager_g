@@ -46,6 +46,7 @@ import {
 import { TurbineChecklistPickerModal } from '../installations/TurbineChecklistPickerModal';
 import { renderIconBySpec } from '../../components/ui/DeviceIconBadge';
 import { FloatingTopNotice } from '../../components/ui/FloatingTopNotice';
+import { ExternalDiagramConverterPanel } from './ExternalDiagramConverterPanel';
 import { generateChallengeCode } from '../../utils/id';
 import { normalizeForSearch } from '../../utils/sanitize';
 import { useAppContext } from '../../app/AppContext';
@@ -675,7 +676,7 @@ export const ImportsPage: React.FC = () => {
       <div className="flex flex-col justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Importaciones y Plantillas Inteligentes Excel
+            Plantillas Inteligentes
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Todas las plantillas permiten descargarse vacías o rellenas con los datos actuales de la app, e incluyen control previo anti-duplicados, validación de campos y sincronización diferencial.
@@ -781,6 +782,17 @@ export const ImportsPage: React.FC = () => {
           if (errorMsg) setErrorMsg(null);
           else setFeedback(null);
         }}
+      />
+
+      {/* NUEVO APARTADO FASE 8: CONVERTIR ESQUEMA / VISIO / PDF / IMAGEN / EXCEL EXTERNO A PLANTILLA INTELIGENTE */}
+      <ExternalDiagramConverterPanel
+        installations={installations}
+        readOnly={readOnly}
+        onFeedback={(msg) => {
+          setErrorMsg(null);
+          setFeedback(msg);
+        }}
+        onError={(err) => setErrorMsg(err)}
       />
 
       {/* PASO DE CARGA DE PLANTILLA */}
