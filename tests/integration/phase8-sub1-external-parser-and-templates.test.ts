@@ -12,6 +12,7 @@ import {
 import {
   buildFilledInstallationTemplateFromDraft,
   buildFilledNetworkTemplateFromDraft,
+  CREATE_NEW_INSTALLATION_TARGET,
   importDraftDirectlyToInstallation,
 } from '../../src/features/imports/smartTemplateConverterService';
 import {
@@ -336,5 +337,52 @@ iRMC: 10.205.19.72</Text></Shape>
     expect(inspection.format).toBe('image');
     expect(inspection.requiresOcrWarning).toBe(true);
     expect(inspection.warnings[0]).toMatch(/puede cometer errores/i);
+  });
+
+  it('permite crear automáticamente la instalación nueva (PE / PFV / SET) y cargar sus equipos e IPs directamente aunque la base de datos tenga 0 instalaciones previas', async () => {
+    const emptyDb = new PSPnetDatabase(`test-p8-direct-new-${Date.now()}`);
+    await initializeDatabase(emptyDb);
+    expect(await emptyDb.installations.count()).toBe(0);
+
+    const encoder = new TextEncoder();
+    const page1Xml = `<?xml version="1.0" encoding="utf-8"?>
+      <PageContents>
+        <Shapes>
+          <Shape ID="1" NameU="Title"><Cell N="PinX" V="5.0"/><Cell N="PinY" V="0.5"/><Text>PE Saso Plano</Text></Shape>
+          <Shape ID="2" NameU="Cab"><Cell N="PinX" V="3.0"/><Cell N="PinY" V="4.0"/><Text>ARMARIO CONTROL</Text></Shape>
+          <Shape ID="3" NameU="Router"><Cell N="PinX" V="3.1"/><Cell N="PinY" V="3.8"/><Text>Router 2911
+10.205.33.1</Text></Shape>
+          <Shape ID="4" NameU="Switch"><Cell N="PinX" V="3.4"/><Cell N="PinY" V="3.2"/><Text>Switch 2960
+10.205.33.8
+10.223.78.100</Text></Shape>
+        </Shapes>
+      </PageContents>`;
+
+    const vsdxBytes = buildLocalZipArchiveBytes([
+      { path: 'visio/pages/page1.xml', data: encoder.encode(page1Xml) },
+    ]);
+
+    const draft = await parseExternalDocumentToDraft({
+      fileName: 'Saso_Plano.vsdx',
+      bytes: vsdxBytes,
+    });
+
+    const res = await importDraftDirectlyToInstallation({
+      draft,
+      installationId: CREATE_NEW_INSTALLATION_TARGET,
+      database: emptyDb,
+    });
+
+    expect(res.installationCreated).toBe(true);
+    expect(res.installationName).toBe('PE Saso Plano');
+    expect(res.cabinetsCreated).toBe(1);
+    expect(res.devicesCreated).toBe(2);
+    expect(res.ipsCreated).toBe(3);
+
+    const instsInDb = await emptyDb.installations.toArray();
+    expect(instsInDb).toHaveLength(1);
+    expect(instsInDb[0].name).toBe('PE Saso Plano');
+    const diagsInDb = await emptyDb.diagrams.toArray();
+    expect(diagsInDb).toHaveLength(1);
   });
 });

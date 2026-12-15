@@ -784,19 +784,22 @@ export const ImportsPage: React.FC = () => {
         }}
       />
 
-      {/* NUEVO APARTADO FASE 8: CONVERTIR ESQUEMA / VISIO / PDF / IMAGEN / EXCEL EXTERNO A PLANTILLA INTELIGENTE */}
-      <ExternalDiagramConverterPanel
-        installations={installations}
-        readOnly={readOnly}
-        onFeedback={(msg) => {
-          setErrorMsg(null);
-          setFeedback(msg);
-        }}
-        onError={(err) => setErrorMsg(err)}
-      />
+      {/* RECUADRO 1: CARGA DE PLANTILLAS INTELIGENTES OFICIALES (CON ICONO, TÍTULO Y SUBTÍTULO) */}
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
+        <div className="flex items-center gap-2.5 border-b border-slate-200/80 pb-3.5 dark:border-[#223042]">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+            <FileSpreadsheet className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Cargar Plantilla Inteligente Oficial en la App
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+              Sube una Plantilla Oficial de Red, Instalaciones o Aerogeneradores (.xlsx / .csv) para validar campos obligatorios, controlar duplicados y aplicar cambios diferenciales.
+            </p>
+          </div>
+        </div>
 
-      {/* PASO DE CARGA DE PLANTILLA */}
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#223042] dark:bg-[#121a24]">
         <div className="grid grid-cols-1 gap-4 text-xs md:grid-cols-3">
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300">
@@ -1006,6 +1009,17 @@ export const ImportsPage: React.FC = () => {
           </div>
         </section>
       )}
+
+      {/* RECUADRO 2 (DEBAJO): IMPORTAR O CONVERTIR DESDE ESQUEMA / DOCUMENTO EXTERNO (VISIO, PDF, EXCEL LIBRE O IMAGEN) */}
+      <ExternalDiagramConverterPanel
+        installations={installations}
+        readOnly={readOnly}
+        onFeedback={(msg) => {
+          setErrorMsg(null);
+          setFeedback(msg);
+        }}
+        onError={(err) => setErrorMsg(err)}
+      />
 
       {/* VENTANA EMERGENTE UNIFICADA DE DESCARGA (VACÍA O RELLENA DE DESPLEGABLE) */}
       {downloadModalTarget && (

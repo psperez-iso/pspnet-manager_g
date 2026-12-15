@@ -55,6 +55,7 @@ import {
   type ExternalDraftIpEntry,
 } from './externalDiagramParser';
 import {
+  CREATE_NEW_INSTALLATION_TARGET,
   downloadFilledInstallationTemplateFromDraft,
   downloadFilledNetworkTemplateFromDraft,
   downloadFilledTurbinesTemplateFromDraft,
@@ -190,14 +191,14 @@ export const ExternalDiagramConverterPanel: React.FC<
       setMergeCandidateIds(new Set());
       setActiveTab('devices');
 
-      // Si el nombre coincide con alguna instalación ya creada en la app, preseleccionarla como destino opcional
+      // Si el nombre coincide con alguna instalación ya creada en la app, preseleccionarla; si no (o si aún hay 0 instalaciones), preseleccionar Crear nueva instalación
       const matchedInst = installations.find(
         (i) =>
           builtDraft.installationName &&
           i.name.toLowerCase() === builtDraft.installationName.toLowerCase()
       );
       setDirectTargetInstallationId(
-        matchedInst?.id ?? installations[0]?.id ?? ''
+        matchedInst?.id ?? CREATE_NEW_INSTALLATION_TARGET
       );
       setReviewModalOpen(true);
     } catch (err) {
@@ -454,33 +455,25 @@ export const ExternalDiagramConverterPanel: React.FC<
 
   const handleDirectImportToInstallation = async () => {
     if (readOnly) return;
-    if (!directTargetInstallationId) {
-      onError(
-        'Selecciona primero una instalación ya creada en el desplegable inferior (o descarga las plantillas Excel para cargarla).'
-      );
-      return;
-    }
     const ready = ensureInstallationConfirmed();
     if (!ready) return;
     setBusy(true);
     try {
       const res = await importDraftDirectlyToInstallation({
         draft: ready,
-        installationId: directTargetInstallationId,
+        installationId:
+          directTargetInstallationId || CREATE_NEW_INSTALLATION_TARGET,
         createDetectedLinks: includeLinksOnDirectImport,
       });
-      const targetInst = installations.find(
-        (i) => i.id === directTargetInstallationId
-      );
       onFeedback(
-        `Volcado completado en «${targetInst?.name ?? 'Instalación'}»: ${res.devicesCreated} equipos, ${res.ipsCreated} IPs, ${res.cabinetsCreated} armarios, ${res.networksCreated} subredes${res.linksCreated > 0 ? ` y ${res.linksCreated} enlaces` : ''}.`
+        `${res.installationCreated ? `Instalación creada «${res.installationName}» y datos cargados` : `Datos cargados en «${res.installationName}»`}: ${res.devicesCreated} equipos, ${res.ipsCreated} IPs, ${res.cabinetsCreated} armarios, ${res.networksCreated} subredes${res.linksCreated > 0 ? ` y ${res.linksCreated} enlaces` : ''}.`
       );
       setReviewModalOpen(false);
     } catch (err) {
       onError(
         err instanceof Error
           ? err.message
-          : 'Error al volcar los equipos e IPs en la instalación.'
+          : 'Error al cargar los equipos e IPs en la aplicación.'
       );
     } finally {
       setBusy(false);
@@ -518,18 +511,22 @@ export const ExternalDiagramConverterPanel: React.FC<
       <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-emerald-500" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Convertir Esquema o Documento Externo a Plantilla Inteligente
-            </h2>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Importar desde Esquema o Documento Externo (Visio, PDF, Excel libre o Imagen)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                Analiza planos o tablas en <strong>Visio (.vsdx / .vsd)</strong>,{' '}
+                <strong>Excel de otra estructura (.xlsx / .xls / .csv)</strong>,{' '}
+                <strong>PDF</strong> o <strong>Imagen (.jpg / .png)</strong> para revisar y corregir
+                sus datos y <strong>cargarlos directamente en la app</strong> (creando la instalación o en una existente),
+                o bien <strong>descargar sus Plantillas Inteligentes Oficiales rellenas (.xlsx)</strong>.
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            Sube un plano o tabla de ingeniería en <strong>Visio (.vsdx / .vsd)</strong>,{' '}
-            <strong>Excel externo de cualquier estructura (.xlsx / .xls / .csv)</strong>,{' '}
-            <strong>PDF</strong> o <strong>Imagen (.jpg / .png)</strong> para revisarlo,
-            corregir datos y obtener las <strong>Plantillas Inteligentes Oficiales rellenas</strong>{' '}
-            (o volcar los equipos e IPs a una instalación existente).
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -555,7 +552,7 @@ export const ExternalDiagramConverterPanel: React.FC<
             ) : (
               <Upload className="h-4 w-4" />
             )}
-            <span>Subir Esquema / Excel Externo / Visio / PDF / Imagen</span>
+            <span>Analizar Esquema o Documento Externo…</span>
           </button>
 
           {draft && (
@@ -678,7 +675,7 @@ export const ExternalDiagramConverterPanel: React.FC<
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Secciones analizadas: <strong>{draft.analyzedSections.join(', ')}</strong> ·{' '}
-                    Revisa, corrige o confirma los datos entendidos por la app antes de generar las Plantillas Oficiales.
+                    Revisa, corrige o confirma los datos entendidos por la app para cargarlos directamente o descargar las Plantillas Oficiales.
                   </p>
                 </div>
               </div>
@@ -1613,76 +1610,35 @@ export const ExternalDiagramConverterPanel: React.FC<
               )}
             </div>
 
-            {/* PIE DEL MODAL: DESCARGA DE PLANTILLAS OFICIALES RELLENAS + OPCIÓN DE VOLCADO DIRECTO */}
-            <div className="space-y-3 border-t border-slate-200 bg-slate-50/90 px-5 py-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-100">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  <span>
-                    1. Generar Plantillas Inteligentes Oficiales rellenas (.xlsx):
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadInstallationTemplate()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-bold text-slate-800 shadow-sm transition hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-100"
-                  >
-                    <Download className="h-3.5 w-3.5 text-emerald-500" />
-                    <span>
-                      Descargar Plantilla Instalación (
-                      {draft.installationKind === 'pv'
-                        ? 'Solar FV'
-                        : draft.installationKind === 'substation'
-                          ? 'SET'
-                          : 'Eólica'}
-                      )
-                    </span>
-                  </button>
-
-                  {draft.turbines.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadTurbinesTemplate()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 font-bold text-sky-900 transition hover:bg-sky-500/20 dark:text-sky-200"
-                    >
-                      <Download className="h-3.5 w-3.5 text-sky-500" />
-                      <span>Descargar Plantilla Aeros (.xlsx)</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadNetworkTemplate()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 font-extrabold text-slate-950 shadow-sm transition hover:bg-emerald-400"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>
-                      Descargar Plantilla de Red Rellena ({selectedDevicesCount}{' '}
-                      equipos)
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Opción rápida complementaria: Volcar directamente a una instalación creada previamente */}
-              {installations.length > 0 && !readOnly && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 dark:border-[#223042]">
+            {/* PIE DEL MODAL: 1) CARGAR DATOS DIRECTAMENTE EN LA APP (SIEMPRE DISPONIBLE) + 2) DESCARGAR PLANTILLAS OFICIALES RELLENAS */}
+            <div className="space-y-3 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
+              {!readOnly && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      2. O volcar directamente a una instalación existente en la app:
-                    </span>
+                    <div className="flex items-center gap-1.5 font-extrabold text-slate-900 dark:text-white">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                      <span>1. Cargar datos directamente en la App:</span>
+                    </div>
+
                     <select
-                      value={directTargetInstallationId}
+                      aria-label="Destino de carga directa en la aplicación"
+                      value={
+                        directTargetInstallationId ||
+                        CREATE_NEW_INSTALLATION_TARGET
+                      }
                       onChange={(e) =>
                         setDirectTargetInstallationId(e.target.value)
                       }
                       className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
                     >
+                      <option value={CREATE_NEW_INSTALLATION_TARGET}>
+                        + Crear nueva instalación «
+                        {draft.installationName.trim() || expectedPrefixBadge}» y
+                        cargar datos
+                      </option>
                       {installations.map((inst) => (
                         <option key={inst.id} value={inst.id}>
-                          {inst.name}
+                          Cargar en instalación existente: {inst.name}
                         </option>
                       ))}
                     </select>
@@ -1704,15 +1660,78 @@ export const ExternalDiagramConverterPanel: React.FC<
 
                   <button
                     type="button"
-                    disabled={busy || selectedDevicesCount === 0}
+                    disabled={
+                      busy ||
+                      (selectedDevicesCount === 0 &&
+                        draft.cabinets.filter((c) => c.selected).length === 0 &&
+                        draft.networks.filter((n) => n.selected).length === 0 &&
+                        directTargetInstallationId !==
+                          CREATE_NEW_INSTALLATION_TARGET)
+                    }
                     onClick={() => void handleDirectImportToInstallation()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-sky-500 disabled:opacity-45"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-45"
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Volcar equipos e IPs a la instalación</span>
+                    <Check className="h-4 w-4" />
+                    <span>
+                      {directTargetInstallationId ===
+                        CREATE_NEW_INSTALLATION_TARGET ||
+                      !directTargetInstallationId
+                        ? `Crear instalación y cargar (${selectedDevicesCount} equipos)`
+                        : `Cargar equipos e IPs en la instalación (${selectedDevicesCount})`}
+                    </span>
                   </button>
                 </div>
               )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 dark:border-[#223042]">
+                <div className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
+                  <FileSpreadsheet className="h-4 w-4 text-sky-500" />
+                  <span>
+                    2. O descargar como Plantillas Inteligentes Oficiales rellenas (.xlsx):
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadInstallationTemplate()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-800 shadow-sm transition hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-100"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-500" />
+                    <span>
+                      Plantilla Instalación (
+                      {draft.installationKind === 'pv'
+                        ? 'Solar FV'
+                        : draft.installationKind === 'substation'
+                          ? 'SET'
+                          : 'Eólica'}
+                      )
+                    </span>
+                  </button>
+
+                  {draft.turbines.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadTurbinesTemplate()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 font-bold text-sky-900 transition hover:bg-sky-500/20 dark:text-sky-200"
+                    >
+                      <Download className="h-3.5 w-3.5 text-sky-500" />
+                      <span>Plantilla Aeros (.xlsx)</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadNetworkTemplate()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-600 px-3.5 py-1.5 font-bold text-white shadow-sm transition hover:bg-sky-500"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>
+                      Plantilla de Red Rellena ({selectedDevicesCount} equipos)
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

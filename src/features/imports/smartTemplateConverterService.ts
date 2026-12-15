@@ -4,8 +4,10 @@ import {
   parseIpv4ToInt,
 } from '../../domain/ipv4/ipv4Engine';
 import {
+  DEFAULT_AUX_TABLE_COLUMNS,
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
   DEVICE_ROLE_LABELS,
+  INSTALLATION_TYPE_LABELS,
   SELECTABLE_DEVICE_ROLES,
   WIND_TECHNOLOGISTS,
   type DeviceRole,
@@ -13,10 +15,13 @@ import {
 import type {
   Connection,
   Device,
+  Diagram,
   Group,
+  Installation,
   IpAddress,
   Network,
   NetworkInterface,
+  WindTurbine,
 } from '../../domain/models/entities';
 import { db, type PSPnetDatabase } from '../../storage/db';
 import { appActionUndoService } from '../../storage/appActionUndoService';
@@ -24,6 +29,10 @@ import {
   getSnapshotTransactionTables,
   markPendingReviewIfValidated,
 } from '../../storage/repositories/versioningHelper';
+import {
+  formatCanonicalTurbineCode,
+  syncInstallationToWindTurbines,
+} from '../../storage/repositories/windFarmSyncHelper';
 import { generateId, nowIso } from '../../utils/id';
 import { triggerBinaryDownload } from '../../utils/localZipArchive';
 import { normalizeForSearch, sanitizeText } from '../../utils/sanitize';
@@ -483,12 +492,24 @@ export async function downloadFilledTurbinesTemplateFromDraft(
  * creando armarios, subredes CIDR, dispositivos, todas sus IPs (locales, NAT, gestión, telecontrol)
  * y opcionalmente los enlaces/bocas detectados en el plano.
  */
+export const CREATE_NEW_INSTALLATION_TARGET = '__create_new__';
+
+/**
+ * Volcado atómico directo desde el borrador revisado hacia IndexedDB (con punto único en «Deshacer cambio»):
+ * - Si `installationId` es `CREATE_NEW_INSTALLATION_TARGET` (o no se pasa), crea automáticamente la nueva
+ *   Instalación con su prefijo normativo (`PE`, `PFV` o `SET`), su esquema principal y sus aerogeneradores base,
+ *   seguido de todos los armarios, subredes CIDR, dispositivos, direcciones IPv4 y enlaces opcionales.
+ * - Si se indica el `id` de una instalación existente, incorpora en ella los armarios, subredes, equipos, IPs y enlaces.
+ */
 export async function importDraftDirectlyToInstallation(params: {
   draft: ExternalConversionDraft;
-  installationId: string;
+  installationId?: string;
   createDetectedLinks?: boolean;
   database?: PSPnetDatabase;
 }): Promise<{
+  installationId: string;
+  installationName: string;
+  installationCreated: boolean;
   cabinetsCreated: number;
   networksCreated: number;
   devicesCreated: number;
@@ -502,14 +523,44 @@ export async function importDraftDirectlyToInstallation(params: {
     database = db,
   } = params;
 
-  const inst = await database.installations.get(installationId);
-  if (!inst) {
+  database.assertWritable();
+
+  const shouldCreateNew =
+    !installationId || installationId === CREATE_NEW_INSTALLATION_TARGET;
+
+  const existingInst = !shouldCreateNew
+    ? await database.installations.get(installationId)
+    : undefined;
+
+  if (!shouldCreateNew && !existingInst) {
     throw new Error('La instalación destino seleccionada no existe.');
   }
 
+  const canonicalNewName = normalizeCanonicalInstallationName(
+    draft.installationName || 'Nueva Instalacion',
+    draft.installationKind
+  );
+
+  // Si pidió crear nueva pero ya existe una con exactamente el mismo nombre normalizado, reutilizarla de forma segura
+  let matchedBySameName: Installation | undefined;
+  if (shouldCreateNew && canonicalNewName) {
+    const allInsts = await database.installations.toArray();
+    matchedBySameName = allInsts.find(
+      (i) => normalizeForSearch(i.name) === normalizeForSearch(canonicalNewName)
+    );
+  }
+
+  const targetExisting = existingInst ?? matchedBySameName;
+  const effectiveInstallationId = targetExisting?.id ?? generateId();
+  const effectiveInstallationName =
+    targetExisting?.name ?? (canonicalNewName || 'PE Nueva Instalacion');
+  const installationCreated = !targetExisting;
+
   if (database === db) {
     await appActionUndoService.captureBeforeAction(
-      `Importación de esquema externo «${draft.sourceFileName}» en «${inst.name}»`
+      installationCreated
+        ? `Alta de «${effectiveInstallationName}» y carga de esquema externo «${draft.sourceFileName}»`
+        : `Carga de esquema externo «${draft.sourceFileName}» en «${effectiveInstallationName}»`
     );
   }
 
@@ -524,23 +575,177 @@ export async function importDraftDirectlyToInstallation(params: {
     'rw',
     getSnapshotTransactionTables(database),
     async () => {
+      if (installationCreated) {
+        const selectedDraftTurbines = draft.turbines.filter((t) => t.selected);
+        const windTurbineCount =
+          draft.installationKind === 'wind'
+            ? Math.max(
+                1,
+                draft.detectedTurbineCount ??
+                  (selectedDraftTurbines.length || 1)
+              )
+            : undefined;
+        const windTech =
+          draft.installationKind === 'wind'
+            ? [draft.detectedTechnologist || WIND_TECHNOLOGISTS[0]]
+            : undefined;
+
+        const newInst: Installation = {
+          id: effectiveInstallationId,
+          name: effectiveInstallationName,
+          code: draft.installationCode.trim() || undefined,
+          type: draft.installationKind,
+          location: sanitizeText(draft.installationLocation),
+          status: 'in_preparation',
+          nominalPowerMw: draft.nominalPowerMw,
+          releasedPowerMw:
+            draft.installationKind !== 'substation'
+              ? draft.releasedPowerMw
+              : undefined,
+          turbineCount: windTurbineCount,
+          turbineTechnologists: windTech,
+          isHeaderSubstation:
+            draft.installationKind === 'substation'
+              ? draft.isHeaderSubstation !== false
+              : undefined,
+          pvConfig:
+            draft.installationKind === 'pv'
+              ? {
+                  ctCount: draft.detectedCtCount,
+                  invertersCount: draft.detectedInverterCount,
+                  trackersCount: draft.detectedTrackerCount,
+                }
+              : undefined,
+          customFields: {},
+          notes: `Creada desde documento externo «${draft.sourceFileName}».`,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+
+        const primaryDiagram: Diagram = {
+          id: generateId(),
+          installationId: effectiveInstallationId,
+          name: `Esquema principal — ${newInst.name}`,
+          isPrimary: true,
+          viewport: { x: 0, y: 0, zoom: 0.85 },
+          viewMode: 'with_cabinets',
+          autoAdjustRouting: true,
+          nodeLayouts: {},
+          nodeLayoutsNoCabinets: {},
+          nodeLayoutsSimple: {},
+          busSegments: [],
+          edgeLayouts: {},
+          edgeLayoutsNoCabinets: {},
+          edgeLayoutsSimple: {},
+          auxTableConfig: {
+            visible: false,
+            x: 40,
+            y: 40,
+            width: 640,
+            height: 270,
+            columns: [...DEFAULT_AUX_TABLE_COLUMNS],
+          },
+          layerFlags: {
+            showDeviceNames: true,
+            showDeviceIps: true,
+            showLineLabels: true,
+            showVlans: true,
+            showInterfaces: true,
+            showSuggestedLinks: true,
+            showNatIps: true,
+            showUnconnectedDevices: true,
+          },
+          layerFlagsNoCabinets: {
+            showDeviceNames: true,
+            showDeviceIps: true,
+            showLineLabels: true,
+            showVlans: true,
+            showInterfaces: true,
+            showSuggestedLinks: true,
+            showNatIps: true,
+            showUnconnectedDevices: true,
+          },
+          layerFlagsSimple: {
+            simpleMode: true,
+            showDeviceNames: false,
+            showDeviceIps: false,
+            showLineLabels: false,
+            showVlans: false,
+            showInterfaces: false,
+            showSuggestedLinks: true,
+            showNatIps: false,
+            showUnconnectedDevices: true,
+          },
+          lockedModes: {},
+          unconfiguredInLockedModes: {},
+          createdAt: ts,
+          updatedAt: ts,
+        };
+
+        await database.installations.add(newInst);
+        await database.diagrams.add(primaryDiagram);
+
+        if (selectedDraftTurbines.length > 0 && newInst.type === 'wind') {
+          const totalHint = Math.max(
+            selectedDraftTurbines.length,
+            windTurbineCount ?? 1
+          );
+          for (const tb of selectedDraftTurbines) {
+            const wt: WindTurbine = {
+              id: generateId(),
+              installationId: effectiveInstallationId,
+              turbineNumber: formatCanonicalTurbineCode(
+                tb.turbineNumber,
+                totalHint
+              ),
+              technologist:
+                tb.technologist ||
+                draft.detectedTechnologist ||
+                WIND_TECHNOLOGISTS[0],
+              model: tb.model || '',
+              plcType: tb.plcType || '',
+              swVersion: '',
+              alarmsVersion: '',
+              avifaunaMode: 'none',
+              hasChiroptera: false,
+              notes: tb.notes || '',
+              createdAt: ts,
+              updatedAt: ts,
+            };
+            await database.windTurbines.add(wt);
+          }
+        } else {
+          await syncInstallationToWindTurbines(database, newInst);
+        }
+
+        await database.changeLogs.add({
+          id: generateId(),
+          timestamp: ts,
+          installationId: effectiveInstallationId,
+          operation: 'create',
+          entityType: 'installation',
+          entityId: effectiveInstallationId,
+          summary: `Alta de instalación «${newInst.name}» (${INSTALLATION_TYPE_LABELS[newInst.type]}) desde análisis de esquema externo.`,
+        });
+      }
+
       const [existingGroups, existingNets, existingDevs, existingIps] =
         await Promise.all([
           database.groups
             .where('installationId')
-            .equals(installationId)
+            .equals(effectiveInstallationId)
             .toArray(),
           database.networks
             .where('installationId')
-            .equals(installationId)
+            .equals(effectiveInstallationId)
             .toArray(),
           database.devices
             .where('installationId')
-            .equals(installationId)
+            .equals(effectiveInstallationId)
             .toArray(),
           database.ipAddresses
             .where('installationId')
-            .equals(installationId)
+            .equals(effectiveInstallationId)
             .toArray(),
         ]);
 
@@ -571,7 +776,7 @@ export async function importDraftDirectlyToInstallation(params: {
           sortIdx += 1;
           const newGrp: Group = {
             id: generateId(),
-            installationId,
+            installationId: effectiveInstallationId,
             name: cabName,
             type: gType,
             collapsed: false,
@@ -604,7 +809,7 @@ export async function importDraftDirectlyToInstallation(params: {
 
         const newNet: Network = {
           id: generateId(),
-          installationId,
+          installationId: effectiveInstallationId,
           name: net.name || canonicalCidr,
           subsystem: net.subsystem,
           cidr: canonicalCidr,
@@ -641,7 +846,7 @@ export async function importDraftDirectlyToInstallation(params: {
         if (!targetDev) {
           targetDev = {
             id: generateId(),
-            installationId,
+            installationId: effectiveInstallationId,
             groupId: grp?.id,
             name: sanitizeText(dDraft.name),
             role: dDraft.role,
@@ -684,7 +889,7 @@ export async function importDraftDirectlyToInstallation(params: {
 
           const newIp: IpAddress = {
             id: generateId(),
-            installationId,
+            installationId: effectiveInstallationId,
             deviceId: targetDev.id,
             linkedLocalIpId:
               ipDraft.category === 'nat_corporate' ||
@@ -729,7 +934,7 @@ export async function importDraftDirectlyToInstallation(params: {
             const iface: NetworkInterface = {
               id: generateId(),
               deviceId: srcDev.id,
-              installationId,
+              installationId: effectiveInstallationId,
               name: lnk.sourcePortLabel,
               kind: 'physical',
               portLabel: lnk.sourcePortLabel,
@@ -744,7 +949,7 @@ export async function importDraftDirectlyToInstallation(params: {
 
           const conn: Connection = {
             id: generateId(),
-            installationId,
+            installationId: effectiveInstallationId,
             sourceDeviceId: srcDev.id,
             sourceInterfaceId: srcIfaceId,
             sourcePortLabel: lnk.sourcePortLabel,
@@ -761,21 +966,30 @@ export async function importDraftDirectlyToInstallation(params: {
         }
       }
 
-      const logSummary = `Importado esquema externo «${draft.sourceFileName}»: ${devicesCreated} equipos, ${ipsCreated} IPs, ${cabinetsCreated} armarios y ${networksCreated} redes.`;
-      await markPendingReviewIfValidated(database, installationId, logSummary);
+      const logSummary = `Importado esquema externo «${draft.sourceFileName}» en «${effectiveInstallationName}»: ${devicesCreated} equipos, ${ipsCreated} IPs, ${cabinetsCreated} armarios y ${networksCreated} redes.`;
+      if (!installationCreated) {
+        await markPendingReviewIfValidated(
+          database,
+          effectiveInstallationId,
+          logSummary
+        );
+      }
       await database.changeLogs.add({
         id: generateId(),
         timestamp: ts,
-        installationId,
+        installationId: effectiveInstallationId,
         operation: 'update',
         entityType: 'installation',
-        entityId: installationId,
+        entityId: effectiveInstallationId,
         summary: logSummary,
       });
     }
   );
 
   return {
+    installationId: effectiveInstallationId,
+    installationName: effectiveInstallationName,
+    installationCreated,
     cabinetsCreated,
     networksCreated,
     devicesCreated,
