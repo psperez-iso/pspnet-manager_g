@@ -307,7 +307,7 @@ iRMC: 10.205.19.72</Text></Shape>
       code: 'EPF',
       type: 'wind',
       location: 'A Coruña',
-      status: 'draft',
+      status: 'in_preparation',
       turbineCount: 10,
       turbineTechnologists: ['Gamesa'],
       notes: '',
@@ -316,7 +316,7 @@ iRMC: 10.205.19.72</Text></Shape>
 
     const res = await importDraftDirectlyToInstallation({
       draft,
-      installationId: createdInst.id,
+      installationId: createdInst.installation.id,
       createDetectedLinks: true,
       database: testDb,
     });

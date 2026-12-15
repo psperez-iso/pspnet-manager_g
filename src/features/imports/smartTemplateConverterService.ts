@@ -20,7 +20,10 @@ import type {
 } from '../../domain/models/entities';
 import { db, type PSPnetDatabase } from '../../storage/db';
 import { appActionUndoService } from '../../storage/appActionUndoService';
-import { markPendingReviewIfValidated } from '../../storage/repositories/versioningHelper';
+import {
+  getSnapshotTransactionTables,
+  markPendingReviewIfValidated,
+} from '../../storage/repositories/versioningHelper';
 import { generateId, nowIso } from '../../utils/id';
 import { triggerBinaryDownload } from '../../utils/localZipArchive';
 import { normalizeForSearch, sanitizeText } from '../../utils/sanitize';
@@ -519,16 +522,7 @@ export async function importDraftDirectlyToInstallation(params: {
 
   await database.transaction(
     'rw',
-    [
-      database.installations,
-      database.groups,
-      database.networks,
-      database.devices,
-      database.interfaces,
-      database.ipAddresses,
-      database.connections,
-      database.changeLogs,
-    ],
+    getSnapshotTransactionTables(database),
     async () => {
       const [existingGroups, existingNets, existingDevs, existingIps] =
         await Promise.all([
@@ -737,7 +731,7 @@ export async function importDraftDirectlyToInstallation(params: {
               deviceId: srcDev.id,
               installationId,
               name: lnk.sourcePortLabel,
-              kind: 'ethernet',
+              kind: 'physical',
               portLabel: lnk.sourcePortLabel,
               hidden: false,
               notes: '',
@@ -767,15 +761,16 @@ export async function importDraftDirectlyToInstallation(params: {
         }
       }
 
-      await markPendingReviewIfValidated(database, installationId);
+      const logSummary = `Importado esquema externo «${draft.sourceFileName}»: ${devicesCreated} equipos, ${ipsCreated} IPs, ${cabinetsCreated} armarios y ${networksCreated} redes.`;
+      await markPendingReviewIfValidated(database, installationId, logSummary);
       await database.changeLogs.add({
         id: generateId(),
         timestamp: ts,
         installationId,
-        operation: 'import',
+        operation: 'update',
         entityType: 'installation',
         entityId: installationId,
-        summary: `Importado esquema externo «${draft.sourceFileName}»: ${devicesCreated} equipos, ${ipsCreated} IPs, ${cabinetsCreated} armarios y ${networksCreated} redes.`,
+        summary: logSummary,
       });
     }
   );

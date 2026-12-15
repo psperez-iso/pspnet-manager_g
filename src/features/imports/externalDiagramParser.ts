@@ -227,7 +227,7 @@ export function normalizeCanonicalInstallationName(
 
   let clean = sanitizeText(rawName)
     .replace(
-      /^(?:P\.?\s*E\.?|PPEE|PARQUE\s+EOLICO|PLANTA\s+EOLICA|P\.?\s*F\.?\s*V\.?|P\.?\s*S\.?|PV|FV|PLANTA\s+SOLAR|PLANTA\s+FOTOVOLTAICA|PARQUE\s+SOLAR|S\.?\s*E\.?\s*T\.?|SUBESTACION)\b[\s.:_-]*/i,
+      /^(?:P\.?\s*E\.?|PPEE|PARQUE\s+E[OÓ]LICO|PLANTA\s+E[OÓ]LICA|P\.?\s*F\.?\s*V\.?|P\.?\s*S\.?|PV|FV|PLANTA\s+SOLAR|PLANTA\s+FOTOVOLTAICA|PARQUE\s+SOLAR|S\.?\s*E\.?\s*T\.?|SUBESTACI[OÓ]N)(?=[\s.:_-]|$)[\s.:_-]*/i,
       ''
     )
     .replace(/,\s*P\.?\s*E\.?\b/gi, '')
@@ -1510,7 +1510,7 @@ function extractShapesFromVsdxPageXml(xmlStr: string): VsdxShapeNode[] {
 
     const getCellNum = (cellName: string): number => {
       const cm = body.match(
-        new RegExp(`<Cell\b[^>]*\bN="${cellName}"[^>]*\bV="([^"]+)"`, 'i')
+        new RegExp(`<Cell\\b[^>]*\\bN="${cellName}"[^>]*\\bV="([^"]+)"`, 'i')
       );
       return cm ? Number(cm[1]) || 0 : 0;
     };
@@ -2172,7 +2172,7 @@ function countSplitGroupsForDeviceIps(ips: ExternalDraftIpEntry[]): number {
   const mgmtCount = ips.filter((i) => i.category === 'management').length;
   const hasSubRoleLabels = ips.some((i) =>
     /\b(fisica|core|tomcat|irmc|idrac|ilo|hyper)\b/i.test(
-      i.functionalLabel ?? ''
+      normalizeForSearch(i.functionalLabel ?? '')
     )
   );
   if (hasSubRoleLabels || mgmtCount > 0 || localCount > 1 || corpCount > 1) {
@@ -2200,7 +2200,7 @@ export function splitDraftDeviceIpsIndividually(
   const buckets = new Map<string, ExternalDraftIpEntry[]>();
   const hasNamedFunctionalTags = target.ips.some((ip) =>
     /\b(fisica|core|tomcat|irmc|idrac|ilo|hyper)\b/i.test(
-      ip.functionalLabel ?? ''
+      normalizeForSearch(ip.functionalLabel ?? '')
     )
   );
 
