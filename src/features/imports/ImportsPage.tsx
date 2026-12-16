@@ -16,10 +16,18 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEVICE_ROLE_LABELS,
   INSTALLATION_TYPES,
   INSTALLATION_TYPE_LABELS,
+  SELECTABLE_DEVICE_ROLES,
+  type DeviceRole,
   type InstallationType,
 } from '../../domain/models/catalogs';
+import {
+  computeNetworkFromIpAndPrefix,
+  isValidIpv4,
+  parsePrefixOrMask,
+} from '../../domain/ipv4/ipv4Engine';
 import { db } from '../../storage/db';
 import { installationRepository } from '../../storage/repositories/installationRepository';
 import { normalizeTurbineUniqueKey } from '../../storage/repositories/windFarmSyncHelper';

@@ -18,6 +18,7 @@ import {
   importDraftDirectlyToInstallation,
 } from '../../src/features/imports/smartTemplateConverterService';
 import {
+  applyNetworkSmartDiffPlan,
   buildInstallationsDiffPlan,
   buildNetworkSmartDiffPlan,
   detectTemplateKindFromSheet,
