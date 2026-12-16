@@ -19,7 +19,7 @@ import {
   type ConnectionValidationState,
   type DeviceRole,
 } from '../../domain/models/catalogs';
-import type { Device, Installation } from '../../domain/models/entities';
+import type { Device, Installation, IpAddress, Network } from '../../domain/models/entities';
 import { groupRepository } from '../../storage/repositories/groupRepository';
 import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
@@ -230,21 +230,21 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   );
 
   const editingDeviceIps = useLiveQuery(
-    () =>
+    async (): Promise<IpAddress[]> =>
       editingDevice
         ? db.ipAddresses.where('deviceId').equals(editingDevice.id).toArray()
-        : Promise.resolve([]),
+        : [],
     [editingDevice?.id],
-    []
+    [] as IpAddress[]
   );
 
   const installationNetworks = useLiveQuery(
-    () =>
+    async (): Promise<Network[]> =>
       installationId
         ? db.networks.where('installationId').equals(installationId).toArray()
-        : Promise.resolve([]),
+        : [],
     [installationId],
-    []
+    [] as Network[]
   );
 
   const existingVendors = useLiveQuery(

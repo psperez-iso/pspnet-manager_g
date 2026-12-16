@@ -16,6 +16,8 @@ import type {
   DiagramCabinetViewMode,
   EdgeLineDashStyle,
   EdgeVisualStyleOverride,
+  IpAddress,
+  Network,
 } from '../../domain/models/entities';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
 import { db } from '../../storage/db';
@@ -188,21 +190,21 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
   );
 
   const installationIps = useLiveQuery(
-    () =>
+    async (): Promise<IpAddress[]> =>
       installationId
         ? db.ipAddresses.where('installationId').equals(installationId).toArray()
-        : Promise.resolve([]),
+        : [],
     [installationId],
-    []
+    [] as IpAddress[]
   );
 
   const installationNetworks = useLiveQuery(
-    () =>
+    async (): Promise<Network[]> =>
       installationId
         ? db.networks.where('installationId').equals(installationId).toArray()
-        : Promise.resolve([]),
+        : [],
     [installationId],
-    []
+    [] as Network[]
   );
 
   const sourceDeviceIps = installationIps.filter(
