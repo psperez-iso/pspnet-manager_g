@@ -215,15 +215,6 @@ export const ImportsPage: React.FC = () => {
         setInstTemplateKind(detected.kind);
       } else if (detected.family === 'turbines') {
         setImportSection('wind_turbines');
-        const cleanFile = normalizeForSearch(
-          file.name.replace(/\.(xlsx|xls|csv)$/i, '').replace(/_/g, ' ')
-        );
-        const foundWind = windInstallations.find(
-          (inst) =>
-            cleanFile.includes(normalizeForSearch(inst.name)) &&
-            normalizeForSearch(inst.name).length >= 3
-        );
-
       } else {
         setImportSection('network_template');
         const cleanFile = normalizeForSearch(
