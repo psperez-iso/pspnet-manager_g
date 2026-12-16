@@ -22,6 +22,7 @@ import {
   buildInstallationsDiffPlan,
   buildNetworkSmartDiffPlan,
   detectTemplateKindFromSheet,
+  upgradeLegacyTemplateWorkbookAndLegend,
 } from '../../src/features/imports/smartTemplatesService';
 
 describe('Fase 8 Sublote 8.1 — Plantillas Inteligentes: Analizador Multi-Formato y Generador de Plantillas Oficiales Rellenas', () => {
@@ -584,5 +585,77 @@ iRMC: 10.205.19.72</Text></Shape>
 
     expect(vlanConn.sourceIpId).toBe(corpIp.id);
     expect(vlanConn.associatedVlanId).toBe(205);
+  });
+
+  it('v0.8.10: «Actualizar versión de Plantillas» detecta si un Excel oficial ya está actualizado (sin aplicar cambios) y respeta las columnas propias de Instalaciones SET', async () => {
+    const db810 = new PSPnetDatabase(`test-v0810-${Date.now()}`);
+    await initializeDatabase(db810);
+
+    // 1. Construir una plantilla SET oficial completa ya actualizada (con sus 6 columnas, _Catalogos y Leyenda >= 9 filas)
+    const wbSetUpToDate = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wbSetUpToDate,
+      XLSX.utils.aoa_to_sheet([
+        ['Nombre*', 'Siglas', 'Nominal Mw', 'Ubicación', 'Cabecera*', 'Observaciones'],
+        ['SET Promotores', 'SPRO', '150', 'Zaragoza', 'SI', ''],
+      ]),
+      'Instalaciones_SET'
+    );
+    XLSX.utils.book_append_sheet(
+      wbSetUpToDate,
+      XLSX.utils.aoa_to_sheet([['SI'], ['NO']]),
+      '_Catalogos'
+    );
+    XLSX.utils.book_append_sheet(
+      wbSetUpToDate,
+      XLSX.utils.aoa_to_sheet(
+        Array.from({ length: 12 }, (_, idx) => [`Fila leyenda ${idx + 1}`, 'Detalle'])
+      ),
+      'Leyenda_y_Manual'
+    );
+    const upToDateBytes = XLSX.write(wbSetUpToDate, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    const resSame = await upgradeLegacyTemplateWorkbookAndLegend(
+      upToDateBytes,
+      'Plantilla_Instalaciones_SET_Vacia.xlsx',
+      db810
+    );
+    expect(resSame.status).toBe('already_up_to_date');
+    expect(resSame.templateLabel).toContain('SET');
+    expect(resSame.outFileName).toBeUndefined();
+
+    // 2. Construir una plantilla Eólica antigua (sin columna «SET Asociada») -> debe detectar que le falta y actualizarla
+    const wbOldWind = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wbOldWind,
+      XLSX.utils.aoa_to_sheet([
+        ['Nombre*', 'Siglas', 'Nominal Mw', 'Liberada Mw', 'Ubicación', 'Nº Aeros*', 'Tecnólogo*'],
+        ['PE Saso Plano', 'ESP', '50', '48.5', 'Zaragoza', '16', 'Gamesa'],
+      ]),
+      'Instalaciones_Eolica'
+    );
+    const oldWindBytes = XLSX.write(wbOldWind, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    // Mock URL.createObjectURL / revokeObjectURL en entorno Node de test si no existe
+    const origCreate = globalThis.URL.createObjectURL;
+    const origRevoke = globalThis.URL.revokeObjectURL;
+    if (!origCreate) {
+      globalThis.URL.createObjectURL = () => 'blob:mock';
+      globalThis.URL.revokeObjectURL = () => {};
+    }
+    try {
+      const resUpgraded = await upgradeLegacyTemplateWorkbookAndLegend(
+        oldWindBytes,
+        'Plantilla_Eolica_Antigua.xlsx',
+        db810
+      );
+      expect(resUpgraded.status).toBe('upgraded');
+      expect(resUpgraded.outFileName).toBe('Plantilla_Eolica_Antigua_Actualizada.xlsx');
+    } finally {
+      if (!origCreate) {
+        globalThis.URL.createObjectURL = origCreate;
+        globalThis.URL.revokeObjectURL = origRevoke;
+      }
+    }
   });
 });

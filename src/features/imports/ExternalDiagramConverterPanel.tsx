@@ -1184,96 +1184,6 @@ export const ExternalDiagramConverterPanel: React.FC<
 
             {/* Cuerpo scrollable del Modal */}
             <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-              {/* 1. CONTROL INTERACTIVO DE IPS DUPLICADAS CON NOMBRES DIFERENTES (EJ. ARCHIVOS .VSD) */}
-              {duplicateIpConflictGroups.length > 0 && (
-                <div className="space-y-2.5 rounded-2xl border border-amber-500/60 bg-amber-500/10 p-4 text-amber-950 dark:text-amber-100">
-                  <div className="flex items-center gap-2 font-extrabold">
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-                    <span>
-                      Detectados dispositivos con la misma dirección IP y nombres distintos ({duplicateIpConflictGroups.length}) — Elige qué hacer en cada caso:
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {duplicateIpConflictGroups.map((grp) => (
-                      <div
-                        key={grp.ipAddress}
-                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
-                          grp.resolvedAsKeepBoth
-                            ? 'border-emerald-500/45 bg-emerald-500/10'
-                            : 'border-amber-500/45 bg-white/90 dark:bg-[#182230]'
-                        }`}
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded bg-amber-500/25 px-2 py-0.5 font-mono text-[11px] font-extrabold">
-                              IP {grp.ipAddress}
-                            </span>
-                            <span className="font-semibold">
-                              Aparece en:{' '}
-                              {grp.devices.map((d) => `«${d.name}»`).join(' y ')}
-                            </span>
-                            {grp.resolvedAsKeepBoth && (
-                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                                Aprobado conservar ambos
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                            En esquemas Visio (.vsd) suele aparecer el mismo equipo tanto en el dibujo como en la tabla resumen con nombres ligeramente distintos. Puedes quedarte con uno, fusionar sus IPs en uno solo, editar su nombre abajo o conservar ambos.
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {grp.devices.map((devOpt) => (
-                            <button
-                              key={devOpt.id}
-                              type="button"
-                              onClick={() =>
-                                handleKeepOnlyOneDeviceInIpConflict(
-                                  grp.ipAddress,
-                                  devOpt.id
-                                )
-                              }
-                              className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
-                            >
-                              Solo «{devOpt.name}»
-                            </button>
-                          ))}
-
-                          {grp.devices.length === 2 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleMergeConflictDevicesIntoOne(
-                                  grp.devices[0].id,
-                                  grp.devices[1].id
-                                )
-                              }
-                              className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-500"
-                            >
-                              Fusionar en «{grp.devices[0].name}»
-                            </button>
-                          )}
-
-                          {!grp.resolvedAsKeepBoth && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleKeepBothForDuplicateIp(grp.ipAddress)
-                              }
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
-                            >
-                              Conservar los dos
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* 2. AVISOS OCR / FORMATO */}
               {(draft.requiresOcrWarning ||
                 draft.warnings.length > 0 ||
@@ -2213,9 +2123,100 @@ export const ExternalDiagramConverterPanel: React.FC<
                 )}
               </div>
 
-              {/* TAB 1: DISPOSITIVOS CON COLUMNA AMPLIA Y CÓMODA DE DIRECCIONES IPV4 (1 LÍNEA HORIZONTAL POR IP) + OPCIÓN NAT Y DISPOSITIVO NAT */}
+              {/* TAB 1: DISPOSITIVOS CON CONTROL DE IPS DUPLICADAS (.VSD) + COLUMNA AMPLIA IPV4 + NAT */}
               {activeTab === 'devices' && (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#223042]">
+                <div className="space-y-3">
+                  {/* 1. CONTROL INTERACTIVO DE IPS DUPLICADAS CON NOMBRES DIFERENTES (EJ. ARCHIVOS .VSD) */}
+              {duplicateIpConflictGroups.length > 0 && (
+                <div className="space-y-2.5 rounded-2xl border border-amber-500/60 bg-amber-500/10 p-4 text-amber-950 dark:text-amber-100">
+                  <div className="flex items-center gap-2 font-extrabold">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                    <span>
+                      Detectados dispositivos con la misma dirección IP y nombres distintos ({duplicateIpConflictGroups.length}) — Elige qué hacer en cada caso:
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {duplicateIpConflictGroups.map((grp) => (
+                      <div
+                        key={grp.ipAddress}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
+                          grp.resolvedAsKeepBoth
+                            ? 'border-emerald-500/45 bg-emerald-500/10'
+                            : 'border-amber-500/45 bg-white/90 dark:bg-[#182230]'
+                        }`}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded bg-amber-500/25 px-2 py-0.5 font-mono text-[11px] font-extrabold">
+                              IP {grp.ipAddress}
+                            </span>
+                            <span className="font-semibold">
+                              Aparece en:{' '}
+                              {grp.devices.map((d) => `«${d.name}»`).join(' y ')}
+                            </span>
+                            {grp.resolvedAsKeepBoth && (
+                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                Aprobado conservar ambos
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                            En esquemas Visio (.vsd) suele aparecer el mismo equipo tanto en el dibujo como en la tabla resumen con nombres ligeramente distintos. Puedes quedarte con uno, fusionar sus IPs en uno solo, editar su nombre abajo o conservar ambos.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {grp.devices.map((devOpt) => (
+                            <button
+                              key={devOpt.id}
+                              type="button"
+                              onClick={() =>
+                                handleKeepOnlyOneDeviceInIpConflict(
+                                  grp.ipAddress,
+                                  devOpt.id
+                                )
+                              }
+                              className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                            >
+                              Solo «{devOpt.name}»
+                            </button>
+                          ))}
+
+                          {grp.devices.length === 2 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleMergeConflictDevicesIntoOne(
+                                  grp.devices[0].id,
+                                  grp.devices[1].id
+                                )
+                              }
+                              className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-500"
+                            >
+                              Fusionar en «{grp.devices[0].name}»
+                            </button>
+                          )}
+
+                          {!grp.resolvedAsKeepBoth && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleKeepBothForDuplicateIp(grp.ipAddress)
+                              }
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
+                            >
+                              Conservar los dos
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#223042]">
                   <table className="w-full min-w-[1260px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[10.5px] font-extrabold tracking-wider text-slate-500 uppercase dark:border-[#223042] dark:bg-[#182230] dark:text-slate-400">
@@ -2613,6 +2614,7 @@ export const ExternalDiagramConverterPanel: React.FC<
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
 

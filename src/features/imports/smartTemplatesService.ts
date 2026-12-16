@@ -3692,11 +3692,25 @@ export async function applyNetworkSmartDiffPlan(params: {
   };
 }
 
+export interface TemplateUpgradeOutcome {
+  status: 'upgraded' | 'already_up_to_date';
+  templateLabel: string;
+  outFileName?: string;
+}
+
+/**
+ * Revisa cualquiera de las 5 Plantillas Oficiales de PSPnet Manager (Red, Instalaciones Eólica,
+ * Instalaciones Solar FV, Instalaciones SET y Aerogeneradores):
+ * - Si ya contiene todas las columnas vigentes de esta versión, tiene su pestaña `Leyenda_y_Manual`
+ *   completa y no presenta máscaras/IPs sin puntos, devuelve `status: 'already_up_to_date'` sin descargar ni alterar nada.
+ * - Si proviene de una versión anterior o le faltan columnas/leyenda o tiene máscaras numéricas sin puntos,
+ *   migra el libro respetando todas sus filas y descarga el `_Actualizada.xlsx` con su leyenda íntegra.
+ */
 export async function upgradeLegacyTemplateWorkbookAndLegend(
   rawBuffer: ArrayBuffer,
   originalFileName: string,
   database: PSPnetDatabase = db
-): Promise<string> {
+): Promise<TemplateUpgradeOutcome> {
   const parsedIn = XLSX.read(rawBuffer, { type: 'array' });
   const dataSheetName =
     parsedIn.SheetNames.find((sn) => {
@@ -3714,23 +3728,35 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
   }
 
   const wsIn = parsedIn.Sheets[dataSheetName];
+  const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(wsIn, {
+    header: 1,
+    defval: '',
+  });
+  const firstHeaderRow = (headerMatrix[0] ?? []).map((c) =>
+    sanitizeText(String(c ?? ''))
+  );
   const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsIn, {
     defval: '',
     raw: false,
   });
   const headersIn =
-    rawRows.length > 0
-      ? Object.keys(rawRows[0])
-      : (
-          XLSX.utils.sheet_to_json<unknown[]>(wsIn, { header: 1 })[0] ?? []
-        ).map((c) => String(c ?? ''));
+    firstHeaderRow.filter(Boolean).length > 0
+      ? firstHeaderRow.filter(Boolean)
+      : rawRows.length > 0
+        ? Object.keys(rawRows[0])
+        : [];
 
+  let hadDotStrippedMask = false;
   const normalizedRows: Array<Record<string, string>> = rawRows.map((r) => {
     const cleanRec: Record<string, string> = {};
     for (const [k, v] of Object.entries(r)) {
       let s = sanitizeText(String(v ?? ''));
       if (s && /\b(ip|mask|mascara|gw|gateway)\b/i.test(k)) {
-        s = recoverExcelDotStrippedIpv4(s);
+        const recovered = recoverExcelDotStrippedIpv4(s);
+        if (recovered !== s) {
+          hadDotStrippedMask = true;
+        }
+        s = recovered;
       }
       cleanRec[k] = s;
     }
@@ -3738,6 +3764,138 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
   });
 
   const detected = detectTemplateKindFromSheet(dataSheetName, headersIn);
+  const normHeadersSet = new Set(
+    headersIn.map((h) => normalizeExcelHeaderKey(h))
+  );
+
+  // Inspeccionar si ya existe la pestaña `Leyenda_y_Manual` con todas sus filas de leyenda y la hoja `_Catalogos`
+  const legendSheetName = parsedIn.SheetNames.find((sn) => {
+    const n = normalizeForSearch(sn);
+    return n.includes('leyenda') || n.includes('manual');
+  });
+  const hasCatalogSheet = parsedIn.SheetNames.some((sn) =>
+    normalizeForSearch(sn).includes('catalogo')
+  );
+  const legendRowCount = legendSheetName
+    ? XLSX.utils
+        .sheet_to_json<unknown[]>(parsedIn.Sheets[legendSheetName], {
+          header: 1,
+          blankrows: false,
+        })
+        .filter((r) => (r ?? []).some((cell) => String(cell ?? '').trim() !== ''))
+        .length
+    : 0;
+
+  const checkAllRequiredCols = (reqCols: string[]): boolean =>
+    reqCols.every((rc) => normHeadersSet.has(normalizeExcelHeaderKey(rc)));
+
+  let requiredCols: string[] = [];
+  let minExpectedLegendNonBlankRows = 10;
+  let templateLabel = 'Plantilla de Red';
+
+  if (detected.family === 'network') {
+    templateLabel = 'Plantilla de Red';
+    requiredCols = [
+      'Dispositivo*',
+      'Tipo*',
+      'Proveedor',
+      'Modelo',
+      'Nº Serie',
+      'Armario',
+      'IP CORP',
+      'Mask',
+      'Gateway',
+      'IP Local',
+      'Mask Local',
+      'GW Local',
+      'Boca ETH',
+      'Conectado a',
+      'Boca ETH Destino',
+      'Unificado en Equipo',
+      'NAT (SI/NO)',
+      'Dispositivo NAT',
+      'Observaciones',
+    ];
+    minExpectedLegendNonBlankRows = 22;
+  } else if (detected.family === 'installations') {
+    if (detected.kind === 'wind') {
+      templateLabel = 'Plantilla de Instalaciones Eólicas';
+      requiredCols = [
+        'Nombre*',
+        'Siglas',
+        'Nominal Mw',
+        'Liberada Mw',
+        'Ubicación',
+        'SET Asociada',
+        'Nº Aeros*',
+        'Tecnólogo*',
+        'Avifauna M',
+        'Avifauna A',
+        'Quirópteros',
+        'Observaciones',
+      ];
+      minExpectedLegendNonBlankRows = 16;
+    } else if (detected.kind === 'pv') {
+      templateLabel = 'Plantilla de Instalaciones Solar FV';
+      requiredCols = [
+        'Nombre*',
+        'Siglas',
+        'Nominal Mw',
+        'Liberada Mw',
+        'Ubicación',
+        'SET Asociada',
+        'Nº CTs',
+        'Nº Trackers',
+        'Observaciones',
+      ];
+      minExpectedLegendNonBlankRows = 12;
+    } else {
+      templateLabel = 'Plantilla de Subestaciones (SET)';
+      requiredCols = [
+        'Nombre*',
+        'Siglas',
+        'Nominal Mw',
+        'Ubicación',
+        'Cabecera',
+        'Observaciones',
+      ];
+      minExpectedLegendNonBlankRows = 9;
+    }
+  } else {
+    templateLabel = 'Plantilla de Aerogeneradores';
+    requiredCols = [
+      'Nº Máquina*',
+      'Tecnólogo',
+      'Modelo',
+      'Tipo de PLC',
+      'Versión SW',
+      'Versión Alarmas',
+      'Avifauna',
+      'Tecnólogo Avifauna',
+      'Quirópteros',
+      'Tecnólogo Quirópteros',
+      'Observaciones',
+    ];
+    minExpectedLegendNonBlankRows = 14;
+  }
+
+  const hasAllCurrentCols = checkAllRequiredCols(requiredCols);
+  const hasCompleteLegend =
+    Boolean(legendSheetName) && legendRowCount >= minExpectedLegendNonBlankRows;
+
+  // Si ya está 100% actualizada, no aplicar ningún cambio ni descargar archivo duplicado
+  if (
+    hasAllCurrentCols &&
+    hasCompleteLegend &&
+    hasCatalogSheet &&
+    !hadDotStrippedMask
+  ) {
+    return {
+      status: 'already_up_to_date',
+      templateLabel,
+    };
+  }
+
   const wbOut = new ExcelJS.Workbook();
   wbOut.creator = 'PSPnet Manager';
   const baseSlug = originalFileName.replace(/\.(xlsx|xls|csv)$/i, '');
@@ -3928,6 +4086,24 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
         });
       }
 
+      const maxR = Math.max(300, ws.rowCount + 50);
+      for (let r = 2; r <= maxR; r += 1) {
+        if (existingSubstations.length > 0) {
+          ws.getCell(r, 6).dataValidation = {
+            type: 'list',
+            allowBlank: true,
+            formulae: [`'_Catalogos'!$B$1:$B$${existingSubstations.length}`],
+            showErrorMessage: false,
+          };
+        }
+        ws.getCell(r, 8).dataValidation = {
+          type: 'list',
+          allowBlank: false,
+          formulae: [`'_Catalogos'!$A$1:$A$${sortedTechs.length}`],
+          showErrorMessage: false,
+        };
+      }
+
       buildStyledLegendAndManualSheet(wbOut, {
         title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Eólicas',
         subtitleNotice:
@@ -3952,7 +4128,7 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
           { stepTitle: 'Generación integral de máquinas', detail: 'Al confirmar la importación, cada parque nuevo se crea en estado «En preparación» con todos sus aerogeneradores individuales, tecnólogos y modos de Avifauna/Quirópteros sincronizados.' },
         ],
       });
-    } else {
+    } else if (kind === 'pv') {
       const ws = wbOut.addWorksheet('Instalaciones_Solar_FV');
       const headers = [
         'Nombre*',
@@ -3971,6 +4147,13 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
         width: idx === 0 || idx === 5 ? 26 : 16,
       }));
       styleHeaderRow(ws, headers.length);
+
+      const wsCat = wbOut.addWorksheet('_Catalogos');
+      wsCat.state = 'veryHidden';
+      existingSubstations.forEach((s, idx) => {
+        wsCat.getCell(idx + 1, 1).value = s.name;
+      });
+
       for (const row of normalizedRows) {
         ws.addRow({
           c0: getCellByAliases(row, ['nombre', 'planta']),
@@ -3984,6 +4167,19 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
           c8: getCellByAliases(row, ['observaciones', 'notas']),
         });
       }
+
+      const maxR = Math.max(300, ws.rowCount + 50);
+      if (existingSubstations.length > 0) {
+        for (let r = 2; r <= maxR; r += 1) {
+          ws.getCell(r, 6).dataValidation = {
+            type: 'list',
+            allowBlank: true,
+            formulae: [`'_Catalogos'!$A$1:$A$${existingSubstations.length}`],
+            showErrorMessage: false,
+          };
+        }
+      }
+
       buildStyledLegendAndManualSheet(wbOut, {
         title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Fotovoltaicas (Solar FV)',
         subtitleNotice:
@@ -4004,13 +4200,216 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
           { stepTitle: 'Validación y Anti-Duplicados', detail: 'El análisis previo verifica que los MW, CTs y Trackers sean numéricos válidos y bloquea nombres duplicados permitiendo corregirlos antes de importar.' },
         ],
       });
+    } else {
+      // RAMA EXCLUSIVA PARA SUBESTACIONES (SET) — Respetando sus 6 columnas exactas (Cabecera* SI/NO y sin Liberada Mw)
+      const ws = wbOut.addWorksheet('Instalaciones_SET');
+      const headers = [
+        'Nombre*',
+        'Siglas',
+        'Nominal Mw',
+        'Ubicación',
+        'Cabecera*',
+        'Observaciones',
+      ];
+      ws.columns = [
+        { header: headers[0], key: 'name', width: 28 },
+        { header: headers[1], key: 'code', width: 12 },
+        { header: headers[2], key: 'nomMw', width: 14 },
+        { header: headers[3], key: 'loc', width: 22 },
+        { header: headers[4], key: 'headerSet', width: 14 },
+        { header: headers[5], key: 'notes', width: 30 },
+      ];
+      styleHeaderRow(ws, headers.length);
+
+      const wsCat = wbOut.addWorksheet('_Catalogos');
+      wsCat.state = 'veryHidden';
+      wsCat.getCell(1, 1).value = 'SI';
+      wsCat.getCell(2, 1).value = 'NO';
+
+      for (const row of normalizedRows) {
+        const cabRaw = getCellByAliases(row, ['cabecera']).toUpperCase();
+        ws.addRow({
+          name: getCellByAliases(row, ['nombre', 'subestacion', 'set']),
+          code: getCellByAliases(row, ['siglas', 'codigo']),
+          nomMw: getCellByAliases(row, ['nominal mw', 'potencia nominal']),
+          loc: getCellByAliases(row, ['ubicacion', 'localizacion']),
+          headerSet:
+            cabRaw === 'NO' || cabRaw === 'FALSE'
+              ? 'NO'
+              : cabRaw === 'SI' || cabRaw === 'SÍ' || cabRaw === 'TRUE'
+                ? 'SI'
+                : 'NO',
+          notes: getCellByAliases(row, ['observaciones', 'notas']),
+        });
+      }
+
+      const maxR = Math.max(300, ws.rowCount + 50);
+      for (let r = 2; r <= maxR; r += 1) {
+        ws.getCell(r, 3).dataValidation = {
+          type: 'decimal',
+          operator: 'greaterThanOrEqual',
+          allowBlank: true,
+          formulae: [0],
+          showErrorMessage: true,
+        };
+        ws.getCell(r, 5).dataValidation = {
+          type: 'list',
+          allowBlank: false,
+          formulae: ["'_Catalogos'!$A$1:$A$2"],
+          showErrorMessage: true,
+        };
+      }
+
+      buildStyledLegendAndManualSheet(wbOut, {
+        title: 'Manual de Uso y Leyenda — Plantilla de Subestaciones Eléctricas (SET)',
+        subtitleNotice:
+          'Esta pestaña es informativa y se ignora al cargar. La tipología «Subestación eléctrica» se asigna automáticamente (sin campo Potencia Liberada).',
+        fields: [
+          { field: 'Nombre*', requirement: 'SÍ (Único)', description: 'Nombre oficial y único de la subestación eléctrica.', example: 'SET Promotores 220kV' },
+          { field: 'Siglas', requirement: 'Opcional', description: 'Código o siglas cortas de la subestación.', example: 'SET-PRO' },
+          { field: 'Nominal Mw', requirement: 'Opcional (Numérico)', description: 'Potencia nominal de transformación en MW (sólo números).', example: '150' },
+          { field: 'Ubicación', requirement: 'Opcional', description: 'Municipio, provincia o nudo eléctrico de conexión.', example: 'Medinaceli (Soria)' },
+          { field: 'Cabecera*', requirement: 'SÍ (Desplegable SI/NO)', description: 'Indica mediante el desplegable obligatorio si es una Subestación (SET) de Cabecera (SI) o una subestación de planta/evacuación (NO).', example: 'SI   ó   NO' },
+          { field: 'Observaciones', requirement: 'Opcional', description: 'Notas adicionales sobre posiciones, tensión o evacuación.', example: 'Posición REE 220kV compartida' },
+        ],
+        workflowSteps: [
+          { stepTitle: 'Selección SI / NO en Cabecera*', detail: 'Usa el desplegable de la columna E («Cabecera*») en la pestaña «Instalaciones_SET» para garantizar valores válidos SI o NO.' },
+          { stepTitle: 'Asociación de parques evacuados', detail: 'Una vez creadas las SETs (cuando «Cabecera*» es NO), puedes vincular los parques que evacúan en ellas tanto desde la ficha de la SET como desde cada parque.' },
+        ],
+      });
     }
   } else {
-    throw new Error('Esta plantilla de Aerogeneradores ya cuenta con la última estructura y leyenda vigente.');
+    // RAMA COMPLETA PARA PLANTILLA DE AEROGENERADORES (por si proviene de un Excel sin _Catalogos o con leyenda incompleta)
+    const ws = wbOut.addWorksheet('Aerogeneradores');
+    const headers = [
+      'Nº Máquina*',
+      'Tecnólogo',
+      'Modelo',
+      'Tipo de PLC',
+      'Versión SW',
+      'Versión Alarmas',
+      'Avifauna',
+      'Tecnólogo Avifauna',
+      'Quirópteros',
+      'Tecnólogo Quirópteros',
+      'Observaciones',
+    ];
+    ws.columns = [
+      { header: headers[0], key: 'num', width: 15 },
+      { header: headers[1], key: 'tech', width: 18 },
+      { header: headers[2], key: 'model', width: 16 },
+      { header: headers[3], key: 'plc', width: 18 },
+      { header: headers[4], key: 'sw', width: 15 },
+      { header: headers[5], key: 'alarms', width: 17 },
+      { header: headers[6], key: 'aviMode', width: 15 },
+      { header: headers[7], key: 'aviTech', width: 20 },
+      { header: headers[8], key: 'chiro', width: 14 },
+      { header: headers[9], key: 'chiroTech', width: 22 },
+      { header: headers[10], key: 'notes', width: 28 },
+    ];
+    styleHeaderRow(ws, headers.length);
+
+    const wsCat = wbOut.addWorksheet('_Catalogos');
+    wsCat.state = 'veryHidden';
+    const sortedTechs = [...WIND_TECHNOLOGISTS].sort((a, b) =>
+      a.localeCompare(b, 'es')
+    );
+    sortedTechs.forEach((t, i) => {
+      wsCat.getCell(i + 1, 1).value = t;
+    });
+    ['Ninguna', 'Automática', 'Manual'].forEach((m, i) => {
+      wsCat.getCell(i + 1, 2).value = m;
+    });
+    ['NO', 'SI'].forEach((c, i) => {
+      wsCat.getCell(i + 1, 3).value = c;
+    });
+    const sortedFaunaTechs = [...DEFAULT_AVIFAUNA_TECHNOLOGISTS].sort((a, b) =>
+      a.localeCompare(b, 'es')
+    );
+    sortedFaunaTechs.forEach((ft, i) => {
+      wsCat.getCell(i + 1, 4).value = ft;
+    });
+
+    for (const row of normalizedRows) {
+      ws.addRow({
+        num: getCellByAliases(row, ['n maquina', 'no maquina', 'maquina', 'aero']),
+        tech: getCellByAliases(row, ['tecnologo']),
+        model: getCellByAliases(row, ['modelo']),
+        plc: getCellByAliases(row, ['tipo de plc', 'plc']),
+        sw: getCellByAliases(row, ['version sw', 'sw']),
+        alarms: getCellByAliases(row, ['version alarmas', 'alarmas']),
+        aviMode: getCellByAliases(row, ['avifauna']) || 'Ninguna',
+        aviTech: getCellByAliases(row, ['tecnologo avifauna']),
+        chiro: getCellByAliases(row, ['quiropteros']) || 'NO',
+        chiroTech: getCellByAliases(row, ['tecnologo quiropteros']),
+        notes: getCellByAliases(row, ['observaciones', 'notas']),
+      });
+    }
+
+    const maxR = Math.max(400, ws.rowCount + 80);
+    for (let r = 2; r <= maxR; r += 1) {
+      ws.getCell(r, 2).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: [`'_Catalogos'!$A$1:$A$${sortedTechs.length}`],
+        showErrorMessage: false,
+      };
+      ws.getCell(r, 7).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: ["'_Catalogos'!$B$1:$B$3"],
+        showErrorMessage: true,
+      };
+      ws.getCell(r, 8).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: [`'_Catalogos'!$D$1:$D$${sortedFaunaTechs.length}`],
+        showErrorMessage: false,
+      };
+      ws.getCell(r, 9).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: ["'_Catalogos'!$C$1:$C$2"],
+        showErrorMessage: true,
+      };
+      ws.getCell(r, 10).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: [`'_Catalogos'!$D$1:$D$${sortedFaunaTechs.length}`],
+        showErrorMessage: false,
+      };
+    }
+
+    buildStyledLegendAndManualSheet(wbOut, {
+      title: 'Manual de Uso y Leyenda — Plantilla de Aerogeneradores',
+      subtitleNotice:
+        'Esta pestaña es informativa y se ignora automáticamente al cargar. Los cambios se sincronizan con la ficha general del parque eólico.',
+      fields: [
+        { field: 'Nº Máquina*', requirement: 'SÍ (Numérico entero >= 1)', description: 'Escribe únicamente el número entero del aerogenerador (1 → AE01, 2 → AE02, 10 → AE10).', example: '1, 2, 10' },
+        { field: 'Tecnólogo', requirement: 'Recomendado', description: 'Fabricante principal del aerogenerador (seleccionable en desplegable o texto libre).', example: 'Gamesa / Vestas / Nordex' },
+        { field: 'Modelo', requirement: 'Opcional', description: 'Modelo comercial y rotor/potencia unitaria de la máquina.', example: 'G87-2.0MW / V110' },
+        { field: 'Tipo de PLC', requirement: 'Opcional', description: 'Familia o modelo del autómata de control del aerogenerador.', example: 'Bachmann M1 / Siemens S7' },
+        { field: 'Versión SW', requirement: 'Opcional', description: 'Versión activa del firmware o software de control en máquina.', example: 'v4.12.0' },
+        { field: 'Versión Alarmas', requirement: 'Opcional', description: 'Versión del listado o mapa de alarmas cargado.', example: 'ALM_2026_R1' },
+        { field: 'Avifauna', requirement: 'Opcional (Desplegable)', description: 'Modo de protección de avifauna en este aerogenerador: Ninguna, Automática o Manual.', example: 'Automática / Manual / Ninguna' },
+        { field: 'Tecnólogo Avifauna', requirement: 'Opcional', description: 'Proveedor independiente del sistema de Avifauna Automática.', example: 'DTBird / Artificial Vision' },
+        { field: 'Quirópteros', requirement: 'Opcional (SI / NO)', description: 'Indica con SI o NO si el aerogenerador cuenta con sistema de Quirópteros.', example: 'SI   ó   NO' },
+        { field: 'Tecnólogo Quirópteros', requirement: 'Opcional', description: 'Proveedor independiente del sistema de detección de Quirópteros.', example: 'Biodiv / Bioseco' },
+        { field: 'Observaciones', requirement: 'Opcional', description: 'Notas particulares de operación, mantenimiento o condicionantes ambientales.', example: 'Revisión anual cámara sector norte' },
+      ],
+      workflowSteps: [
+        { stepTitle: 'Actualización masiva de SW / PLC', detail: 'Descarga la plantilla rellena de un parque eólico existente, actualiza versiones de SW, PLC o tecnólogos ambientales en Excel y vuelve a subirla.' },
+        { stepTitle: 'Numeración automática AE + número y Anti-duplicados', detail: 'Introduce sólo números en «Nº Máquina*» (ej. 1, 2, 10); el análisis previo te mostrará el nombre final (AE01, AE02, AE10) e impedirá duplicados.' },
+      ],
+    });
   }
 
   const outName = `${baseSlug}_Actualizada.xlsx`;
   const buffer = await wbOut.xlsx.writeBuffer();
   triggerBlobDownload(buffer as ArrayBuffer, outName);
-  return outName;
+  return {
+    status: 'upgraded',
+    templateLabel,
+    outFileName: outName,
+  };
 }

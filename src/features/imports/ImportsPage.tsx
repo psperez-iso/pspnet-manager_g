@@ -276,18 +276,24 @@ export const ImportsPage: React.FC = () => {
     setFeedback(null);
     try {
       const buf = await file.arrayBuffer();
-      const outName = await upgradeLegacyTemplateWorkbookAndLegend(
+      const outcome = await upgradeLegacyTemplateWorkbookAndLegend(
         buf,
         file.name
       );
-      setFeedback(
-        `Plantilla y leyenda actualizadas correctamente: descargado «${outName}» con los nuevos campos y máscaras protegidas.`
-      );
+      if (outcome.status === 'already_up_to_date') {
+        setFeedback(
+          `El archivo «${file.name}» (${outcome.templateLabel}) ya cuenta con la última versión de columnas y leyenda; no se ha aplicado ningún cambio.`
+        );
+      } else {
+        setFeedback(
+          `${outcome.templateLabel} actualizada a la versión vigente: descargado «${outcome.outFileName}» conservando tus datos y con la leyenda completa.`
+        );
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'No se pudo actualizar la leyenda del Excel seleccionado.'
+          : 'No se pudo actualizar la versión de la plantilla seleccionada.'
       );
     }
   };
@@ -906,19 +912,29 @@ export const ImportsPage: React.FC = () => {
             </div>
           </div>
 
-          <label
-            title="Sube un Excel de plantilla anterior para añadirle automáticamente los nuevos campos (SET Asociada / Bocas ETH), reparar máscaras sin puntos y regenerar su pestaña Leyenda_y_Manual"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-900 transition hover:bg-sky-500/20 dark:text-sky-200"
-          >
-            <RefreshCw className="h-3.5 w-3.5 text-sky-500" />
-            <span>Actualizar leyenda / campos de un Excel</span>
-            <input
-              type="file"
-              accept=".xlsx,.xls"
-              onChange={(e) => void handleUpgradeExistingExcelLegend(e)}
-              className="hidden"
-            />
-          </label>
+          <div className="group relative inline-flex">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/10 px-3.5 py-1.5 text-xs font-bold text-sky-900 transition hover:bg-sky-500/20 dark:text-sky-200">
+              <RefreshCw className="h-3.5 w-3.5 text-sky-500" />
+              <span>Actualizar versión de Plantillas</span>
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={(e) => void handleUpgradeExistingExcelLegend(e)}
+                className="hidden"
+              />
+            </label>
+
+            {/* Mensaje emergente instantáneo visible mientras el ratón permanece encima del botón */}
+            <div
+              role="tooltip"
+              className="pointer-events-none invisible absolute top-full right-0 z-40 mt-2 w-80 rounded-xl border border-sky-500/40 bg-slate-900 p-3 text-[11px] leading-relaxed font-normal text-slate-100 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:opacity-100 dark:border-sky-400/40 dark:bg-[#1a2636]"
+            >
+              <strong className="mb-1 block font-bold text-sky-300">
+                ¿Para qué sirve «Actualizar versión de Plantillas»?
+              </strong>
+              Sube cualquiera de las 5 Plantillas Oficiales (Red, Eólica, Solar FV, SET o Aeros) de versiones anteriores para adaptar sus columnas (ej. SET Asociada, Bocas ETH o NAT), reparar máscaras sin puntos y regenerar su leyenda completa conservando tus datos. Si el Excel ya está actualizado, te avisará sin aplicar cambios.
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 text-xs md:grid-cols-3">

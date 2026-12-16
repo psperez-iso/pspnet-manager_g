@@ -140,8 +140,7 @@ export const MultiDeviceActivityPanel: React.FC<
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-              Actividad registrada en «{report.folderName}/_pspnet_sync_control» (
-              {rowsToDisplay.length}):
+              Actividad registrada:
             </span>
 
             {report.hiddenInactiveDevices.length > 0 && (
@@ -158,21 +157,59 @@ export const MultiDeviceActivityPanel: React.FC<
           </div>
 
           <div
-            className={`rounded-xl border border-slate-200 dark:border-[#223042] ${
-              compact
-                ? 'max-h-56 overflow-y-auto overflow-x-hidden'
-                : 'overflow-x-auto'
+            className={`overflow-x-hidden rounded-xl border border-slate-200 dark:border-[#223042] ${
+              compact ? 'max-h-56 overflow-y-auto' : ''
             }`}
           >
             <table className="w-full table-fixed border-collapse text-left text-[11px]">
               <thead className="bg-slate-100 text-[10px] font-bold text-slate-600 uppercase dark:bg-[#182230] dark:text-slate-400">
                 <tr>
-                  <th className="w-[30%] px-2 py-2">Dispositivo</th>
-                  <th className="w-[24%] px-2 py-2">Estado</th>
-                  <th className="w-[22%] px-2 py-2">Actividad</th>
-                  {!compact && <th className="w-[18%] px-2 py-2">JSON base</th>}
-                  <th className="px-2 py-2">Pendientes</th>
-                  <th className="w-7 px-1 py-2 text-right" />
+                  <th
+                    className={
+                      compact
+                        ? 'w-[30%] px-2.5 py-2'
+                        : 'w-[22%] px-3 py-2.5'
+                    }
+                  >
+                    Dispositivo
+                  </th>
+                  <th
+                    className={
+                      compact
+                        ? 'w-[23%] px-2 py-2'
+                        : 'w-[14%] px-3 py-2.5'
+                    }
+                  >
+                    Estado
+                  </th>
+                  <th
+                    className={
+                      compact
+                        ? 'w-[22%] px-2 py-2'
+                        : 'w-[16%] px-3 py-2.5'
+                    }
+                  >
+                    Actividad
+                  </th>
+                  {!compact && (
+                    <th className="w-[24%] px-3 py-2.5">JSON base</th>
+                  )}
+                  <th
+                    className={
+                      compact
+                        ? 'px-2 py-2 whitespace-nowrap'
+                        : 'w-[19%] px-3 py-2.5 whitespace-nowrap'
+                    }
+                  >
+                    Pendientes
+                  </th>
+                  <th
+                    className={
+                      compact
+                        ? 'w-8 px-1.5 py-2 text-right'
+                        : 'w-[5%] px-2.5 py-2.5 text-right'
+                    }
+                  />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
@@ -189,61 +226,74 @@ export const MultiDeviceActivityPanel: React.FC<
                             : 'bg-white dark:bg-[#121a24]'
                       }
                     >
-                      <td className="px-2.5 py-2">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span className="font-bold text-slate-900 dark:text-white">
+                      <td className={compact ? 'px-2.5 py-2' : 'px-3 py-2.5'}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-bold text-slate-900 dark:text-white">
                             {dev.alias}
                           </span>
                           {dev.isCurrentDevice && (
-                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.2 text-[9px] font-extrabold text-emerald-800 dark:text-emerald-300">
+                            <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800 dark:text-emerald-300">
                               ESTE EQUIPO
                             </span>
                           )}
                         </div>
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block truncate text-[10px] text-slate-500">
                           {dev.browserOs}
                         </span>
                       </td>
 
-                      <td className="px-2 py-2">
+                      <td className={compact ? 'px-2 py-2' : 'px-3 py-2.5'}>
                         {hasPending ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-200">
-                            <AlertTriangle className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-amber-900 dark:text-amber-200">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
                             <span>Sin exportar ({dev.pendingChangesCount})</span>
                           </span>
                         ) : dev.isInactiveByDays ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-[#212e40] dark:text-slate-400">
-                            <Clock className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap text-slate-600 dark:bg-[#212e40] dark:text-slate-400">
+                            <Clock className="h-3 w-3 shrink-0" />
                             <span>Inactivo ({dev.inactiveDays}d)</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-emerald-800 dark:text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
                             <span>Al día</span>
                           </span>
                         )}
                       </td>
 
-                      <td className="px-2 py-2 font-mono text-[10px] leading-tight break-words text-slate-600 dark:text-slate-300">
+                      <td
+                        className={`${
+                          compact ? 'px-2 py-2 text-[10px]' : 'px-3 py-2.5 text-[11px]'
+                        } font-mono leading-tight text-slate-600 dark:text-slate-300`}
+                      >
                         {formatDateTimeEs(dev.lastActiveAt)}
                       </td>
 
                       {!compact && (
-                        <td className="px-2.5 py-2 font-mono text-[10.5px] text-slate-600 dark:text-slate-300">
+                        <td
+                          title={dev.lastLoadedJsonFile || undefined}
+                          className="truncate px-3 py-2.5 font-mono text-[10.5px] text-slate-600 dark:text-slate-300"
+                        >
                           {dev.lastLoadedJsonFile || '—'}
                         </td>
                       )}
 
-                      <td className="px-2 py-2 text-[10px] break-words text-slate-700 dark:text-slate-300">
+                      <td
+                        className={`${
+                          compact ? 'px-2 py-2 text-[10px]' : 'px-3 py-2.5 text-[11px]'
+                        } text-slate-700 dark:text-slate-300`}
+                      >
                         {dev.pendingSummaries.length > 0 ? (
-                          <span className="line-clamp-2">
+                          <span className="line-clamp-2 break-words">
                             {dev.pendingSummaries.slice(0, 3).join(' · ')}
                             {dev.pendingSummaries.length > 3
                               ? ` (+${dev.pendingSummaries.length - 3})`
                               : ''}
                           </span>
                         ) : (
-                          <span className="text-slate-400">0 pendientes</span>
+                          <span className="whitespace-nowrap text-slate-400">
+                            0 pendientes
+                          </span>
                         )}
                       </td>
 
