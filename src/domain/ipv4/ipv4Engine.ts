@@ -68,7 +68,7 @@ export function recoverExcelDotStrippedIpv4(rawInput: string | number | null | u
 }
 
 export function parseIpv4ToInt(rawIp: string | null | undefined): number | null {
-  const clean = recoverExcelDotStrippedIpv4(rawIp);
+  const clean = sanitizeText(rawIp);
   const match = IPV4_OCTET_REGEX.exec(clean);
   if (!match) return null;
 

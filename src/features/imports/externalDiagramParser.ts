@@ -1354,6 +1354,7 @@ async function parseVisioVsdxArchive(
         (s.x0 > 0.05 || s.y0 > 0.05)
     );
 
+    const cabinetShapeIds = new Set<string>();
     const cabinetZones: Array<{
       name: string;
       x: number;
@@ -1432,6 +1433,7 @@ async function parseVisioVsdxArchive(
           }))
           .sort((a, b) => a.area - b.area);
 
+        if (sh.id) cabinetShapeIds.add(sh.id);
         cabinetZones.push({
           name: cabName,
           x: sh.x,
@@ -1465,8 +1467,9 @@ async function parseVisioVsdxArchive(
       if (isTitleblockNoiseText(fullOneLine)) continue;
       if (/^(?:ETH\s*\d+|GE\d+\/\d+)/i.test(fullOneLine)) continue;
       if (
-        /^\b(ARMARIO|SALA|CUADRO)\b/i.test(fullOneLine) &&
-        !/\b(\d{1,3}\.){3}\d{1,3}\b/.test(fullOneLine)
+        (sh.id && cabinetShapeIds.has(sh.id)) ||
+        (/^\b(ARMARIO|SALA|CUADRO|RACK|EDIFICIO|CT\s*\d+)\b/i.test(fullOneLine) &&
+          !/\b(\d{1,3}\.){3}\d{1,3}\b/.test(fullOneLine))
       ) {
         continue;
       }
@@ -2174,8 +2177,12 @@ function parseDiagramTextBlockIntoEntity(
     deviceName = firstLineStripped || `Equipo ${ipEntries[0].address}`;
   }
 
-  // Si la primera línea solo decía "Hyper-V: 10.223.78.1 Core: 10.223.78.10", nombrarlo Servidor V4 para que se fusione con su nodo físico
-  if (/^(hyper-?v|core|mv core)$/i.test(deviceName)) {
+  // Solo si NO había línea propia de título (ej. etiqueta auxiliar "Hyper-V: 10.223.78.1 Core: 10.223.78.10" con varias IPs etiquetadas en el mismo bloque), nombrarlo Servidor V4
+  if (
+    nonIpTitleParts.length === 0 &&
+    ipEntries.length >= 2 &&
+    /^(hyper-?v|core|mv core)$/i.test(deviceName)
+  ) {
     deviceName = 'Servidor V4';
   }
 

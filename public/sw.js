@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pspnet-offline-dev-v0.8.5';
+const CACHE_NAME = 'pspnet-offline-dev-v0.8.6';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/pspnet-logo.svg', './icons/pspnet-maskable.svg', './manuales/Manual_Basico_Usuario_PSPnet_Manager.pdf', './manuales/Manual_Tecnico_Arquitectura_PSPnet_Manager.pdf'];
 
 self.addEventListener('install', (event) => {
