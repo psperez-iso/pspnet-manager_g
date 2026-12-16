@@ -139,6 +139,8 @@ export async function buildFilledNetworkTemplateFromDraft(
     'Conectado a',
     'Boca ETH Destino',
     'Unificado en Equipo',
+    'NAT (SI/NO)',
+    'Dispositivo NAT',
     'Observaciones',
   ];
 
@@ -159,7 +161,9 @@ export async function buildFilledNetworkTemplateFromDraft(
     { header: headers[13], key: 'connectedTo', width: 22 },
     { header: headers[14], key: 'ethRemote', width: 16 },
     { header: headers[15], key: 'unifyHost', width: 22 },
-    { header: headers[16], key: 'notes', width: 34 },
+    { header: headers[16], key: 'hasNat', width: 14 },
+    { header: headers[17], key: 'natDevice', width: 22 },
+    { header: headers[18], key: 'notes', width: 34 },
   ];
   styleSmartTemplateHeader(ws, headers.length);
 
@@ -174,6 +178,8 @@ export async function buildFilledNetworkTemplateFromDraft(
   for (let p = 1; p <= 48; p += 1) {
     wsCat.getCell(p, 2).value = p;
   }
+  wsCat.getCell(1, 3).value = 'NO';
+  wsCat.getCell(2, 3).value = 'SI';
 
   const activeDevices = draft.devices.filter((d) => d.selected);
   const devNameById = new Map(draft.devices.map((d) => [d.id, d.name]));
@@ -257,6 +263,8 @@ export async function buildFilledNetworkTemplateFromDraft(
       unifyHost: dev.unifyIntoDeviceId
         ? devNameById.get(dev.unifyIntoDeviceId) ?? ''
         : '',
+      hasNat: dev.hasNat || dev.natDeviceName ? 'SI' : 'NO',
+      natDevice: dev.hasNat ? dev.natDeviceName ?? '' : '',
       notes: extraNotesParts.join(' | '),
     });
     rowsCount += 1;
@@ -279,6 +287,11 @@ export async function buildFilledNetworkTemplateFromDraft(
         formulae: ['=_Catalogos!$B$1:$B$48'],
       };
     }
+    ws.getCell(r, 17).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['=_Catalogos!$C$1:$C$2'],
+    };
   }
 
   const slug = buildSafeFileSlug(
@@ -367,7 +380,10 @@ export async function buildFilledInstallationTemplateFromDraft(
       aeros:
         draft.detectedTurbineCount ??
         (draft.turbines.filter((t) => t.selected).length || 1),
-      tech: draft.detectedTechnologist || '',
+      tech:
+        draft.selectedTechnologists && draft.selectedTechnologists.length > 0
+          ? draft.selectedTechnologists.join(', ')
+          : draft.detectedTechnologist || '',
       aviM: draft.avifaunaManualList || '',
       aviA: draft.avifaunaAutoList || '',
       chiro: draft.chiropteraList || '',
@@ -694,8 +710,12 @@ export async function importDraftDirectlyToInstallation(params: {
               )
             : undefined;
         const windTech =
-          draft.installationKind === 'wind' && draft.detectedTechnologist?.trim()
-            ? [draft.detectedTechnologist.trim()]
+          draft.installationKind === 'wind'
+            ? draft.selectedTechnologists && draft.selectedTechnologists.length > 0
+              ? draft.selectedTechnologists
+              : draft.detectedTechnologist?.trim()
+                ? [draft.detectedTechnologist.trim()]
+                : []
             : [];
 
         const aviM = parseDraftFaunaField(
@@ -717,8 +737,8 @@ export async function importDraftDirectlyToInstallation(params: {
           code: draft.installationCode.trim() || undefined,
           type: draft.installationKind,
           location: sanitizeText(draft.installationLocation),
-          status: 'in_preparation',
-          evacuationSubstationId: matchedEvacSet?.id,
+          status: (draft.installationStatus as Installation['status']) || 'in_preparation',
+          evacuationSubstationId: draft.evacuationSubstationId || matchedEvacSet?.id,
           evacuationSubstationName:
             matchedEvacSet?.name ??
             (draft.evacuationSubstationName?.trim() || undefined),
@@ -738,7 +758,9 @@ export async function importDraftDirectlyToInstallation(params: {
               ? {
                   ctCount: draft.detectedCtCount,
                   invertersCount: draft.detectedInverterCount,
+                  stringBoxesCount: draft.detectedStringBoxCount,
                   trackersCount: draft.detectedTrackerCount,
+                  solarPanelsCount: draft.detectedSolarPanelCount,
                 }
               : undefined,
           avifaunaConfig:
@@ -1063,16 +1085,56 @@ export async function importDraftDirectlyToInstallation(params: {
         }
       }
 
-      // Aplicar Unificación dentro de equipo físico (`parentDeviceId`) elegida en el borrador
+      // Aplicar Unificación dentro de equipo físico (`parentDeviceId`) y NAT (`natFirewallDeviceId` + enlace NAT)
       for (const dDraft of draft.devices) {
-        if (!dDraft.selected || !dDraft.unifyIntoDeviceId) continue;
+        if (!dDraft.selected) continue;
         const childDb = createdDbDevByDraftId.get(dDraft.id);
-        const hostDb = createdDbDevByDraftId.get(dDraft.unifyIntoDeviceId);
-        if (childDb && hostDb && childDb.id !== hostDb.id) {
+        if (!childDb) continue;
+
+        let nextParentId = childDb.parentDeviceId;
+        let nextGroupId = childDb.groupId;
+        if (dDraft.unifyIntoDeviceId) {
+          const hostDb = createdDbDevByDraftId.get(dDraft.unifyIntoDeviceId);
+          if (hostDb && hostDb.id !== childDb.id) {
+            nextParentId = hostDb.id;
+            nextGroupId = nextGroupId ?? hostDb.groupId;
+          }
+        }
+
+        let nextNatFwId = childDb.natFirewallDeviceId;
+        if (dDraft.hasNat && dDraft.natDeviceName) {
+          const natPeer = deviceByName.get(
+            normalizeForSearch(dDraft.natDeviceName)
+          );
+          if (natPeer && natPeer.id !== childDb.id) {
+            nextNatFwId = natPeer.id;
+            await database.connections.add({
+              id: generateId(),
+              installationId: effectiveInstallationId,
+              sourceDeviceId: natPeer.id,
+              targetDeviceId: childDb.id,
+              mediumType: 'ethernet',
+              protocolLabel: 'NAT',
+              isNatLink: true,
+              validationState: 'confirmed',
+              notes: `Enlace NAT desde ${draft.sourceFileName}`,
+              createdAt: ts,
+              updatedAt: ts,
+            });
+            linksCreated += 1;
+          }
+        }
+
+        if (
+          nextParentId !== childDb.parentDeviceId ||
+          nextGroupId !== childDb.groupId ||
+          nextNatFwId !== childDb.natFirewallDeviceId
+        ) {
           await database.devices.put({
             ...childDb,
-            parentDeviceId: hostDb.id,
-            groupId: childDb.groupId ?? hostDb.groupId,
+            parentDeviceId: nextParentId,
+            groupId: nextGroupId,
+            natFirewallDeviceId: nextNatFwId,
             updatedAt: ts,
           });
         }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   NavLink,
   Outlet,
@@ -185,6 +185,7 @@ export const PspnetMeshBrandIcon: React.FC<{ className?: string }> = ({
 
 export const Layout: React.FC = () => {
   const { readOnly, readOnlyReason, initError } = useAppContext();
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -254,13 +255,26 @@ export const Layout: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeSectionParam) {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
+      const resetAllScrolls = () => {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        if (mainScrollRef.current) {
+          mainScrollRef.current.scrollTop = 0;
+        }
+      };
+      resetAllScrolls();
+      const raf = window.requestAnimationFrame(resetAllScrolls);
+      const t = window.setTimeout(resetAllScrolls, 45);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        window.clearTimeout(t);
+      };
     }
-  }, [location.pathname, activeSectionParam]);
+    return undefined;
+  }, [location.pathname, location.key, activeSectionParam]);
 
   useEffect(() => {
     if (!isOnAdmin || !activeSectionParam) return;
@@ -319,6 +333,11 @@ export const Layout: React.FC = () => {
           <NavLink
             to="/"
             end
+            onClick={() => {
+              window.scrollTo(0, 0);
+              document.documentElement.scrollTop = 0;
+              document.body.scrollTop = 0;
+            }}
             className={({ isActive }) =>
               `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
                 isActive
@@ -591,7 +610,7 @@ export const Layout: React.FC = () => {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">
+        <main ref={mainScrollRef} className="mx-auto w-full max-w-[1840px] flex-1 px-4 py-4 md:px-6 md:py-6 xl:px-8">
           <Outlet />
         </main>
 

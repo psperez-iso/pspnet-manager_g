@@ -797,9 +797,36 @@ const TopologyCanvasInner: React.FC<{
       }
     }
 
+    const ipSubnetById = new Map<
+      string,
+      { subnetKey: string; colorHex: string; vlanId?: number }
+    >();
+    for (const ip of ipAddresses) {
+      const assocNet = ip.networkId ? netMap.get(ip.networkId) : undefined;
+      const colorHex = assocNet
+        ? resolveNetworkColor(assocNet.cidr, rules, assocNet.colorOverride)
+        : resolveNetworkColor(ip.address, rules);
+      const ipInt = parseIpv4ToInt(ip.address);
+      const calcCidr =
+        assocNet?.cidr ??
+        (ipInt !== null
+          ? computeNetworkFromIpAndPrefix(ipInt, ip.prefixLength).canonicalCidr
+          : ip.address);
+      ipSubnetById.set(ip.id, {
+        subnetKey: calcCidr,
+        colorHex,
+        vlanId: ip.vlanId ?? assocNet?.vlanId,
+      });
+    }
+
     const switchZonesMap = new Map<
       string,
-      Array<SwitchVlanZoneVisual & { slotRange: [number, number] }>
+      Array<
+        SwitchVlanZoneVisual & {
+          slotRange: [number, number];
+          vlanId?: number;
+        }
+      >
     >();
 
     for (const dev of visibleDevs) {
@@ -807,25 +834,66 @@ const TopologyCanvasInner: React.FC<{
       const subs = subnetsByDevice.get(dev.id) ?? [];
       if (subs.length >= 2) {
         const nZones = Math.min(3, subs.length);
-        const zones = subs.slice(0, nZones).map((s, idx) => ({
-          zoneKey: s.subnetKey,
-          vlanTitle: s.vlanTitle,
-          switchIpDisplay: s.ipDisplay,
-          colorHex: s.colorHex,
-          slotRange: getSlotRangeForVlanZone(idx, nZones),
-        }));
+        const zones = subs.slice(0, nZones).map((s, idx) => {
+          const matchedNet = networks.find((n) => n.cidr === s.subnetKey);
+          return {
+            zoneKey: s.subnetKey,
+            vlanTitle: s.vlanTitle,
+            switchIpDisplay: s.ipDisplay,
+            colorHex: s.colorHex,
+            vlanId: matchedNet?.vlanId,
+            slotRange: getSlotRangeForVlanZone(idx, nZones),
+          };
+        });
         switchZonesMap.set(dev.id, zones);
       }
     }
 
     const matchDeviceToSwitchZone = (
       switchId: string,
-      peerDeviceId: string
+      peerDeviceId: string,
+      conn?: Connection,
+      alreadyUsedZonesForPair?: Set<string>
     ):
-      | { slotRange: [number, number]; colorHex: string; vlanTitle: string }
+      | {
+          zoneKey: string;
+          slotRange: [number, number];
+          colorHex: string;
+          vlanTitle: string;
+        }
       | undefined => {
       const zones = switchZonesMap.get(switchId);
       if (!zones || zones.length < 2) return undefined;
+
+      if (conn) {
+        for (const ipId of [conn.sourceIpId, conn.targetIpId]) {
+          if (!ipId) continue;
+          const ipInfo = ipSubnetById.get(ipId);
+          if (ipInfo) {
+            const byIp = zones.find((z) => z.zoneKey === ipInfo.subnetKey);
+            if (byIp) {
+              return {
+                zoneKey: byIp.zoneKey,
+                slotRange: byIp.slotRange,
+                colorHex: byIp.colorHex,
+                vlanTitle: byIp.vlanTitle,
+              };
+            }
+          }
+        }
+        if (conn.associatedVlanId !== undefined) {
+          const byVlan = zones.find((z) => z.vlanId === conn.associatedVlanId);
+          if (byVlan) {
+            return {
+              zoneKey: byVlan.zoneKey,
+              slotRange: byVlan.slotRange,
+              colorHex: byVlan.colorHex,
+              vlanTitle: byVlan.vlanTitle,
+            };
+          }
+        }
+      }
+
       const peerRootId = resolveRootHostDeviceId(peerDeviceId, visDevMap);
       const peerSubs = [
         ...(subnetsByDevice.get(peerDeviceId) ?? []),
@@ -833,10 +901,30 @@ const TopologyCanvasInner: React.FC<{
           ? subnetsByDevice.get(peerRootId) ?? []
           : []),
       ];
+
+      if (alreadyUsedZonesForPair && alreadyUsedZonesForPair.size > 0) {
+        for (const ps of peerSubs) {
+          const unusedMatch = zones.find(
+            (z) =>
+              z.zoneKey === ps.subnetKey &&
+              !alreadyUsedZonesForPair.has(z.zoneKey)
+          );
+          if (unusedMatch) {
+            return {
+              zoneKey: unusedMatch.zoneKey,
+              slotRange: unusedMatch.slotRange,
+              colorHex: unusedMatch.colorHex,
+              vlanTitle: unusedMatch.vlanTitle,
+            };
+          }
+        }
+      }
+
       for (const ps of peerSubs) {
         const found = zones.find((z) => z.zoneKey === ps.subnetKey);
         if (found) {
           return {
+            zoneKey: found.zoneKey,
             slotRange: found.slotRange,
             colorHex: found.colorHex,
             vlanTitle: found.vlanTitle,
@@ -846,7 +934,12 @@ const TopologyCanvasInner: React.FC<{
       return undefined;
     };
 
-    return { subnetsByDevice, switchZonesMap, matchDeviceToSwitchZone };
+    return {
+      subnetsByDevice,
+      ipSubnetById,
+      switchZonesMap,
+      matchDeviceToSwitchZone,
+    };
   }, [appSettings?.subnetColorRules, devices, ipAddresses, networks]);
 
   const autoClusterInfo = useMemo(() => {
@@ -1567,6 +1660,7 @@ const TopologyCanvasInner: React.FC<{
 
     const rawSpecs: RawEdgeSpec[] = [];
     const seenRootPairsForClusters = new Set<string>();
+    const usedSwitchZonesByDevPair = new Map<string, Set<string>>();
 
     for (const conn of connections) {
       if (
@@ -1670,19 +1764,47 @@ const TopologyCanvasInner: React.FC<{
         }
       }
 
-      // En Modo Esquema Simple NO se tienen en cuenta las diferentes VLAN del Switch (se comporta como un único elemento de unión)
+      const devPairKey =
+        conn.sourceDeviceId < conn.targetDeviceId
+          ? `${conn.sourceDeviceId}::${conn.targetDeviceId}`
+          : `${conn.targetDeviceId}::${conn.sourceDeviceId}`;
+      const alreadyUsedZones = usedSwitchZonesByDevPair.get(devPairKey) ?? new Set<string>();
+
       const srcZoneMatch = isSimpleModeEdges
         ? undefined
         : multiVlanContext.matchDeviceToSwitchZone(
             sourceRootId,
-            conn.targetDeviceId
+            conn.targetDeviceId,
+            conn,
+            alreadyUsedZones
           );
       const tgtZoneMatch = isSimpleModeEdges
         ? undefined
         : multiVlanContext.matchDeviceToSwitchZone(
             targetRootId,
-            conn.sourceDeviceId
+            conn.sourceDeviceId,
+            conn,
+            alreadyUsedZones
           );
+
+      if (srcZoneMatch?.zoneKey) {
+        alreadyUsedZones.add(srcZoneMatch.zoneKey);
+        usedSwitchZonesByDevPair.set(devPairKey, alreadyUsedZones);
+      }
+      if (tgtZoneMatch?.zoneKey) {
+        alreadyUsedZones.add(tgtZoneMatch.zoneKey);
+        usedSwitchZonesByDevPair.set(devPairKey, alreadyUsedZones);
+      }
+
+      const explicitIpColor =
+        !isSimpleModeEdges && (conn.sourceIpId || conn.targetIpId)
+          ? (conn.sourceIpId
+              ? multiVlanContext.ipSubnetById.get(conn.sourceIpId)?.colorHex
+              : undefined) ??
+            (conn.targetIpId
+              ? multiVlanContext.ipSubnetById.get(conn.targetIpId)?.colorHex
+              : undefined)
+          : undefined;
 
       let preferredPeerHandleForChildSrc: string | undefined;
       let preferredPeerHandleForChildTgt: string | undefined;
@@ -1718,7 +1840,7 @@ const TopologyCanvasInner: React.FC<{
           preferredPeerHandleForChildTgt,
         preferredSourceSlotRange: srcZoneMatch?.slotRange,
         preferredTargetSlotRange: tgtZoneMatch?.slotRange,
-        matchedVlanColor: srcZoneMatch?.colorHex ?? tgtZoneMatch?.colorHex,
+        matchedVlanColor: srcZoneMatch?.colorHex ?? tgtZoneMatch?.colorHex ?? explicitIpColor,
         isClusterEdge,
       });
     }
@@ -2133,7 +2255,8 @@ const TopologyCanvasInner: React.FC<{
       if (newConnection.sourceHandle && activeViewMode !== 'simple') {
         const reqSrcZone = multiVlanContext.matchDeviceToSwitchZone(
           newConnection.source,
-          nextTgtDev
+          nextTgtDev,
+          existingConn
         );
         if (
           reqSrcZone &&
@@ -2152,7 +2275,8 @@ const TopologyCanvasInner: React.FC<{
       if (newConnection.targetHandle && activeViewMode !== 'simple') {
         const reqTgtZone = multiVlanContext.matchDeviceToSwitchZone(
           newConnection.target,
-          nextSrcDev
+          nextSrcDev,
+          existingConn
         );
         if (
           reqTgtZone &&

@@ -74,6 +74,8 @@ export interface ExternalDraftDeviceEntry {
   notes: string;
   sourceSection: string;
   unifyIntoDeviceId?: string;
+  hasNat?: boolean;
+  natDeviceName?: string;
   canSplitIndividually: boolean;
 }
 
@@ -128,13 +130,22 @@ export interface ExternalConversionDraft {
   installationCode: string;
   installationLocation: string;
   installationNameDetected: boolean;
+  installationStatus?: string;
+  evacuationSubstationId?: string;
   evacuationSubstationName?: string;
   nominalPowerMw?: number;
   releasedPowerMw?: number;
   detectedTechnologist?: string;
+  selectedTechnologists?: string[];
+  detectedStringBoxCount?: number;
+  detectedSolarPanelCount?: number;
+  avifaunaEnabled?: boolean;
+  avifaunaScope?: 'specific' | 'all_auto' | 'all_manual';
   avifaunaManualList?: string;
   avifaunaAutoList?: string;
   avifaunaAutoTechnologist?: string;
+  chiropteraEnabled?: boolean;
+  chiropteraScope?: 'all' | 'specific';
   chiropteraList?: string;
   chiropteraTechnologist?: string;
   learnedRulesAppliedCount?: number;
@@ -2266,13 +2277,11 @@ function isPlausibleStandaloneDeviceLabel(text: string): boolean {
 function normalizeDeviceMergeKey(name: string): string {
   const n = normalizeForSearch(name)
     .replace(/\b(esp)\b/g, '')
-    .replace(/\s+/g, ' ')
+    .replace(/[-_]+/g, '')
+    .replace(/\s+/g, '')
     .trim();
-  if (/^switch\b/.test(n) && (n === 'switch' || n === 'switch 2960')) {
+  if (/^switch/.test(n) && (n === 'switch' || n === 'switch2960')) {
     return 'switch_principal_planta';
-  }
-  if (/^servidor\s*v4\b/.test(n)) {
-    return 'servidor_v4';
   }
   return n;
 }

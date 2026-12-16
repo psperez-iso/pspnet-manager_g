@@ -18,6 +18,7 @@ import type {
   EdgeVisualStyleOverride,
 } from '../../domain/models/entities';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
+import { db } from '../../storage/db';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { AppColorPalettePicker } from '../../components/ui/AppColorPalettePicker';
 import { diagramRepository } from '../../storage/repositories/diagramRepository';
@@ -62,9 +63,12 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
   const [sourceDeviceId, setSourceDeviceId] = useState('');
   const [sourceInterfaceId, setSourceInterfaceId] = useState('');
   const [sourcePortLabel, setSourcePortLabel] = useState('');
+  const [sourceIpId, setSourceIpId] = useState('');
   const [targetDeviceId, setTargetDeviceId] = useState('');
   const [targetInterfaceId, setTargetInterfaceId] = useState('');
   const [targetPortLabel, setTargetPortLabel] = useState('');
+  const [targetIpId, setTargetIpId] = useState('');
+  const [associatedVlanIdText, setAssociatedVlanIdText] = useState('');
   const [mediumType, setMediumType] = useState<ConnectionMediumType>('ethernet');
   const [protocolLabel, setProtocolLabel] = useState('');
   const [validationState, setValidationState] =
@@ -95,9 +99,16 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setSourceDeviceId(editingConnection.sourceDeviceId);
       setSourceInterfaceId(editingConnection.sourceInterfaceId ?? '');
       setSourcePortLabel(editingConnection.sourcePortLabel ?? '');
+      setSourceIpId(editingConnection.sourceIpId ?? '');
       setTargetDeviceId(editingConnection.targetDeviceId);
       setTargetInterfaceId(editingConnection.targetInterfaceId ?? '');
       setTargetPortLabel(editingConnection.targetPortLabel ?? '');
+      setTargetIpId(editingConnection.targetIpId ?? '');
+      setAssociatedVlanIdText(
+        editingConnection.associatedVlanId !== undefined
+          ? String(editingConnection.associatedVlanId)
+          : ''
+      );
       setMediumType(editingConnection.mediumType);
       setProtocolLabel(editingConnection.protocolLabel ?? '');
       setValidationState(editingConnection.validationState);
@@ -117,9 +128,12 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setSourceDeviceId(initialDraft.sourceDeviceId);
       setSourceInterfaceId(initialDraft.sourceInterfaceId ?? '');
       setSourcePortLabel('');
+      setSourceIpId('');
       setTargetDeviceId(initialDraft.targetDeviceId);
       setTargetInterfaceId(initialDraft.targetInterfaceId ?? '');
       setTargetPortLabel('');
+      setTargetIpId('');
+      setAssociatedVlanIdText('');
       setMediumType('ethernet');
       setProtocolLabel('');
       setValidationState('confirmed');
@@ -135,9 +149,12 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setSourceDeviceId(devices[0]?.id ?? '');
       setSourceInterfaceId('');
       setSourcePortLabel('');
+      setSourceIpId('');
       setTargetDeviceId(devices[1]?.id ?? devices[0]?.id ?? '');
       setTargetInterfaceId('');
       setTargetPortLabel('');
+      setTargetIpId('');
+      setAssociatedVlanIdText('');
       setMediumType('ethernet');
       setProtocolLabel('');
       setValidationState('confirmed');
@@ -170,6 +187,31 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
     []
   );
 
+  const installationIps = useLiveQuery(
+    () =>
+      installationId
+        ? db.ipAddresses.where('installationId').equals(installationId).toArray()
+        : Promise.resolve([]),
+    [installationId],
+    []
+  );
+
+  const installationNetworks = useLiveQuery(
+    () =>
+      installationId
+        ? db.networks.where('installationId').equals(installationId).toArray()
+        : Promise.resolve([]),
+    [installationId],
+    []
+  );
+
+  const sourceDeviceIps = installationIps.filter(
+    (ip) => ip.deviceId === sourceDeviceId
+  );
+  const targetDeviceIps = installationIps.filter(
+    (ip) => ip.deviceId === targetDeviceId
+  );
+
   if (!open) return null;
 
   const handleSourceIfaceChange = (nextId: string) => {
@@ -198,11 +240,18 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
     try {
       let targetEdgeId: string;
       if (editingConnection) {
+        const parsedVlan =
+          associatedVlanIdText.trim() !== ''
+            ? Number(associatedVlanIdText)
+            : undefined;
         await connectionRepository.update(editingConnection.id, {
           sourceInterfaceId: sourceInterfaceId || undefined,
           sourcePortLabel: sourcePortLabel || undefined,
+          sourceIpId: sourceIpId || undefined,
           targetInterfaceId: targetInterfaceId || undefined,
           targetPortLabel: targetPortLabel || undefined,
+          targetIpId: targetIpId || undefined,
+          associatedVlanId: Number.isFinite(parsedVlan) ? parsedVlan : undefined,
           mediumType,
           protocolLabel: protocolLabel || undefined,
           validationState,
@@ -212,14 +261,21 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
         });
         targetEdgeId = editingConnection.id;
       } else {
+        const parsedVlan =
+          associatedVlanIdText.trim() !== ''
+            ? Number(associatedVlanIdText)
+            : undefined;
         const createdConn = await connectionRepository.create({
           installationId,
           sourceDeviceId,
           sourceInterfaceId: sourceInterfaceId || undefined,
           sourcePortLabel: sourcePortLabel || undefined,
+          sourceIpId: sourceIpId || undefined,
           targetDeviceId,
           targetInterfaceId: targetInterfaceId || undefined,
           targetPortLabel: targetPortLabel || undefined,
+          targetIpId: targetIpId || undefined,
+          associatedVlanId: Number.isFinite(parsedVlan) ? parsedVlan : undefined,
           mediumType,
           protocolLabel: protocolLabel || undefined,
           validationState,
@@ -357,6 +413,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   onChange={(e) => {
                     setSourceDeviceId(e.target.value);
                     setSourceInterfaceId('');
+                    setSourceIpId('');
                   }}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
@@ -409,6 +466,62 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 />
               </div>
             </div>
+
+            <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  IP / Red del dispositivo origen para esta boca
+                </label>
+                <select
+                  disabled={readOnly || submitting}
+                  value={sourceIpId}
+                  onChange={(e) => {
+                    const nextIpId = e.target.value;
+                    setSourceIpId(nextIpId);
+                    const ipObj = sourceDeviceIps.find((x) => x.id === nextIpId);
+                    if (ipObj?.vlanId !== undefined && !associatedVlanIdText) {
+                      setAssociatedVlanIdText(String(ipObj.vlanId));
+                    }
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                >
+                  <option value="">Automática según subred común</option>
+                  {sourceDeviceIps.map((ip) => {
+                    const net = ip.networkId
+                      ? installationNetworks.find((n) => n.id === ip.networkId)
+                      : undefined;
+                    return (
+                      <option key={ip.id} value={ip.id}>
+                        {ip.address}/{ip.prefixLength}
+                        {net ? ` · ${net.name}` : ''}
+                        {ip.vlanId !== undefined ? ` (VLAN ${ip.vlanId})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  VLAN asociada a esta conexión (opcional)
+                </label>
+                <select
+                  disabled={readOnly || submitting}
+                  value={associatedVlanIdText}
+                  onChange={(e) => setAssociatedVlanIdText(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                >
+                  <option value="">Detectar automáticamente</option>
+                  {installationNetworks
+                    .filter((n) => n.vlanId !== undefined)
+                    .map((n) => (
+                      <option key={n.id} value={String(n.vlanId)}>
+                        VLAN {n.vlanId} · {n.name} ({n.cidr})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
           </div>
 
           {/* Extremo B (Destino) */}
@@ -431,6 +544,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   onChange={(e) => {
                     setTargetDeviceId(e.target.value);
                     setTargetInterfaceId('');
+                    setTargetIpId('');
                   }}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
@@ -483,6 +597,34 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 />
               </div>
             </div>
+
+            {targetDeviceIps.length > 0 && (
+              <div className="mt-2.5">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  IP / Red del dispositivo destino para esta boca
+                </label>
+                <select
+                  disabled={readOnly || submitting}
+                  value={targetIpId}
+                  onChange={(e) => setTargetIpId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                >
+                  <option value="">Automática según subred común</option>
+                  {targetDeviceIps.map((ip) => {
+                    const net = ip.networkId
+                      ? installationNetworks.find((n) => n.id === ip.networkId)
+                      : undefined;
+                    return (
+                      <option key={ip.id} value={ip.id}>
+                        {ip.address}/{ip.prefixLength}
+                        {net ? ` · ${net.name}` : ''}
+                        {ip.vlanId !== undefined ? ` (VLAN ${ip.vlanId})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Propiedades del enlace */}

@@ -509,4 +509,79 @@ iRMC: 10.205.19.72</Text></Shape>
     const afterSug = await db85.connections.get('sug-1');
     expect(afterSug?.validationState).toBe('confirmed');
   });
+
+  it('v0.8.7: detecta NAT + Dispositivo NAT y avisos de bocas ETH en Plantilla de Red, y guarda sourceIpId / associatedVlanId en enlaces Multi-VLAN', async () => {
+    const db87 = new PSPnetDatabase(`test-v087-${Date.now()}`);
+    await initializeDatabase(db87);
+
+    const plan = await buildNetworkSmartDiffPlan({
+      rows: [
+        {
+          'Dispositivo*': 'Firewall',
+          'Tipo*': 'Firewall',
+          Armario: 'ARMARIO TELECO',
+          'IP CORP': '10.205.33.7',
+          Mask: '255.255.255.240',
+        },
+        {
+          'Dispositivo*': 'Hyper-V',
+          'Tipo*': 'Servidor físico',
+          Armario: 'ARMARIO TELECO',
+          'IP CORP': '10.205.33.14',
+          Mask: '255.255.255.240',
+          'IP Local': '10.223.78.1',
+          'Mask Local': '255.255.255.0',
+          'Boca ETH': '1',
+          'Conectado a': 'Firewall',
+          'Boca ETH Destino': '4',
+          'NAT (SI/NO)': 'SI',
+          'Dispositivo NAT': 'Firewall',
+        },
+      ],
+      newInstallationName: 'PE Prueba NAT v087',
+      database: db87,
+    });
+
+    expect(plan.entries).toHaveLength(2);
+    const hyperEntry = plan.entries.find((e) => e.title === 'Hyper-V');
+    expect(hyperEntry?.detail).toContain('NAT vía Firewall');
+    expect(hyperEntry?.detail).toContain('ETH 1 ↔ Firewall (ETH 4)');
+
+    const applied = await applyNetworkSmartDiffPlan({
+      plan,
+      applyDeletions: false,
+      newInstallationType: 'wind',
+      database: db87,
+    });
+
+    const devs = await db87.devices
+      .where('installationId')
+      .equals(applied.installationId)
+      .toArray();
+    const fw = devs.find((d) => d.name === 'Firewall')!;
+    const hv = devs.find((d) => d.name === 'Hyper-V')!;
+    expect(hv.natFirewallDeviceId).toBe(fw.id);
+
+    const hvIps = await db87.ipAddresses
+      .where('deviceId')
+      .equals(hv.id)
+      .toArray();
+    const corpIp = hvIps.find((i) => i.address === '10.205.33.14')!;
+
+    const connRepo = new ConnectionRepository(db87);
+    const vlanConn = await connRepo.create({
+      installationId: applied.installationId,
+      sourceDeviceId: hv.id,
+      sourcePortLabel: 'ETH 2',
+      sourceIpId: corpIp.id,
+      targetDeviceId: fw.id,
+      targetPortLabel: 'ETH 5',
+      associatedVlanId: 205,
+      mediumType: 'ethernet',
+      validationState: 'confirmed',
+    });
+
+    expect(vlanConn.sourceIpId).toBe(corpIp.id);
+    expect(vlanConn.associatedVlanId).toBe(205);
+  });
 });

@@ -83,6 +83,7 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
       Partial<Record<DraggableEdgeLabelSlot, number>>
     >({});
     const draggingSlotRef = useRef<DraggableEdgeLabelSlot | null>(null);
+    const suppressNextClickRef = useRef<boolean>(false);
 
     const routed = computeLowBendObstacleFreePath({
       sourceX,
@@ -179,7 +180,6 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
       e.stopPropagation();
 
       if (!d.canDragLabels || !d.onUpdateLabelPosition) {
-        d.onSelectConnection?.(d.connectionId);
         return;
       }
 
@@ -194,8 +194,9 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
           ev.clientX - startClientX,
           ev.clientY - startClientY
         );
-        if (!moved && dist < 4) return;
+        if (!moved && dist < 3) return;
         moved = true;
+        suppressNextClickRef.current = true;
         const flowPt = reactFlow.screenToFlowPosition({
           x: ev.clientX,
           y: ev.clientY,
@@ -214,18 +215,18 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
         window.removeEventListener('pointerup', onUp);
         draggingSlotRef.current = null;
 
-        if (moved && latestRatio !== null) {
-          d.onUpdateLabelPosition?.(d.connectionId, slot, latestRatio);
-          // Limpiar estado efímero tras un instante cuando ya llegó a props
+        if (moved) {
+          if (latestRatio !== null) {
+            d.onUpdateLabelPosition?.(d.connectionId, slot, latestRatio);
+          }
           window.setTimeout(() => {
+            suppressNextClickRef.current = false;
             setLiveRatios((prev) => {
               const copy = { ...prev };
               delete copy[slot];
               return copy;
             });
-          }, 120);
-        } else {
-          d.onSelectConnection?.(d.connectionId);
+          }, 220);
         }
       };
 
@@ -298,6 +299,14 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
                     : undefined
                 }
                 onPointerDown={(e) => startLabelDragAlongLine('source', e)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (suppressNextClickRef.current) {
+                    e.preventDefault();
+                    return;
+                  }
+                  d.onSelectConnection?.(d.connectionId);
+                }}
                 className={`nodrag nopan select-none rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold shadow-sm ${
                   d.canDragLabels ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                 } ${getEndpointPillStyle(d.sourcePortState)}`}
@@ -321,6 +330,14 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
                     : undefined
                 }
                 onPointerDown={(e) => startLabelDragAlongLine('target', e)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (suppressNextClickRef.current) {
+                    e.preventDefault();
+                    return;
+                  }
+                  d.onSelectConnection?.(d.connectionId);
+                }}
                 className={`nodrag nopan select-none rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold shadow-sm ${
                   d.canDragLabels ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                 } ${getEndpointPillStyle(d.targetPortState)}`}
@@ -344,6 +361,14 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
                     : undefined
                 }
                 onPointerDown={(e) => startLabelDragAlongLine('center', e)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (suppressNextClickRef.current) {
+                    e.preventDefault();
+                    return;
+                  }
+                  d.onSelectConnection?.(d.connectionId);
+                }}
                 className={`nodrag nopan inline-flex select-none items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold shadow-sm ${
                   d.canDragLabels ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                 } ${

@@ -38,8 +38,11 @@ import {
   downloadInstallationsTemplateExcel,
   downloadNetworkSmartTemplateExcel,
   downloadTurbinesSmartTemplateExcel,
+  normalizeEthPortLabel,
   parseNumericTurbineToAeCode,
+  refreshNetworkDiffPlanValidations,
   upgradeLegacyTemplateWorkbookAndLegend,
+  type NetworkRowPayload,
   type DiffChangeEntry,
   type DuplicateResolutionMode,
   type InstallationTemplateKind,
@@ -74,6 +77,7 @@ export const ImportsPage: React.FC = () => {
 
   const allTurbines = useLiveQuery(() => db.windTurbines.toArray(), [], []);
   const allDevicesInDb = useLiveQuery(() => db.devices.toArray(), [], []);
+  const allGroupsInDb = useLiveQuery(() => db.groups.toArray(), [], []);
 
   const installations = useMemo(
     () =>
@@ -122,6 +126,9 @@ export const ImportsPage: React.FC = () => {
 
   const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
   const [manuallyEditingKeys, setManuallyEditingKeys] = useState<Set<string>>(
+    new Set()
+  );
+  const [expandedNetEditKeys, setExpandedNetEditKeys] = useState<Set<string>>(
     new Set()
   );
 
@@ -277,27 +284,73 @@ export const ImportsPage: React.FC = () => {
     }
   };
 
+  const handlePatchNetworkEntryPayload = (
+    entryKey: string,
+    updater: (cur: NetworkRowPayload) => NetworkRowPayload
+  ) => {
+    setDiffModalPlan((prev) => {
+      if (!prev || prev.domain !== 'network') return prev;
+      const existingDevNames = prev.targetInstallationId
+        ? allDevicesInDb
+            .filter(
+              (d) =>
+                d.installationId === prev.targetInstallationId &&
+                d.role !== 'device_cluster'
+            )
+            .map((d) => d.name)
+        : [];
+      const existingCabNames = prev.targetInstallationId
+        ? allGroupsInDb
+            .filter((g) => g.installationId === prev.targetInstallationId)
+            .map((g) => g.name)
+        : [];
+
+      const updatedPlan = {
+        ...prev,
+        entries: prev.entries.map((e) => {
+          if (e.key !== entryKey) return e;
+          const nextP = updater(e.payload as unknown as NetworkRowPayload);
+          const errs: string[] = [];
+          if (!nextP.name || !nextP.name.trim()) {
+            errs.push('El nombre del dispositivo es obligatorio.');
+          }
+          if (nextP.ipCorp && !isValidIpv4(nextP.ipCorp.address)) {
+            errs.push(`IP CORP inválida (${nextP.ipCorp.address}).`);
+          }
+          if (nextP.gwCorp && !isValidIpv4(nextP.gwCorp)) {
+            errs.push(`Gateway inválido (${nextP.gwCorp}).`);
+          }
+          if (nextP.ipLocal && !isValidIpv4(nextP.ipLocal.address)) {
+            errs.push(`IP Local inválida (${nextP.ipLocal.address}).`);
+          }
+          if (nextP.gwLocal && !isValidIpv4(nextP.gwLocal)) {
+            errs.push(`GW Local inválido (${nextP.gwLocal}).`);
+          }
+          return {
+            ...e,
+            title: nextP.name || e.title,
+            validationErrors: errs,
+            payload: nextP as unknown as Record<string, unknown>,
+          };
+        }),
+      };
+
+      return refreshNetworkDiffPlanValidations(
+        updatedPlan,
+        existingDevNames,
+        existingCabNames
+      );
+    });
+  };
+
   const handleSetNetworkEntryUnifyHost = (
     entryKey: string,
     hostName: string
   ) => {
-    setDiffModalPlan((prev) => {
-      if (!prev || prev.domain !== 'network') return prev;
-      return {
-        ...prev,
-        entries: prev.entries.map((e) =>
-          e.key === entryKey
-            ? {
-                ...e,
-                payload: {
-                  ...e.payload,
-                  unifyHostName: hostName || undefined,
-                },
-              }
-            : e
-        ),
-      };
-    });
+    handlePatchNetworkEntryPayload(entryKey, (cur) => ({
+      ...cur,
+      unifyHostName: hostName || undefined,
+    }));
   };
 
   const handleAnalyzeAndReviewChanges = async () => {
@@ -1523,58 +1576,490 @@ export const ImportsPage: React.FC = () => {
                         </div>
                       )}
 
-                      {/* Si es Plantilla de Red, permitir Unificar dentro de equipo físico (ej. iRMC o VM Core dentro de Servidor físico Hyper-V) */}
+                      {!isSkipped &&
+                        (it.validationWarnings?.length ?? 0) > 0 && (
+                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 dark:text-amber-200">
+                            {it.validationWarnings!.map((w, wIdx) => (
+                              <div key={wIdx}>⚠ {w}</div>
+                            ))}
+                          </div>
+                        )}
+
                       {!isSkipped && diffModalPlan.domain === 'network' && (() => {
-                        const existingHostNames = diffModalPlan.targetInstallationId
+                        const netP = it.payload as unknown as NetworkRowPayload;
+                        const isExpanded = expandedNetEditKeys.has(it.key);
+
+                        const existingPeerNames = diffModalPlan.targetInstallationId
                           ? allDevicesInDb
                               .filter(
                                 (d) =>
                                   d.installationId ===
                                     diffModalPlan.targetInstallationId &&
-                                  !d.parentDeviceId &&
                                   d.role !== 'device_cluster' &&
                                   normalizeForSearch(d.name) !==
                                     normalizeForSearch(it.title)
                               )
                               .map((d) => d.name)
                           : [];
-                        const planHostNames = diffModalPlan.entries
+                        const planPeerNames = diffModalPlan.entries
                           .filter(
                             (peer) =>
                               peer.key !== it.key &&
-                              peer.duplicateResolution !== 'skip_row' &&
-                              !(peer.payload.unifyHostName as string | undefined)
+                              peer.duplicateResolution !== 'skip_row'
                           )
                           .map((peer) => peer.title);
-                        const uniqueHosts = Array.from(
-                          new Set([...planHostNames, ...existingHostNames])
+                        const uniquePeers = Array.from(
+                          new Set([...planPeerNames, ...existingPeerNames])
                         ).sort((a, b) => a.localeCompare(b, 'es'));
-                        const currentUnify =
-                          (it.payload.unifyHostName as string | undefined) ?? '';
 
-                        if (uniqueHosts.length === 0) return null;
+                        const uniqueHosts = uniquePeers.filter((hName) => {
+                          const peerEntry = diffModalPlan.entries.find(
+                            (pe) =>
+                              normalizeForSearch(pe.title) ===
+                              normalizeForSearch(hName)
+                          );
+                          return !(
+                            peerEntry?.payload?.unifyHostName as
+                              | string
+                              | undefined
+                          );
+                        });
+
+                        const existingCabNames = diffModalPlan.targetInstallationId
+                          ? allGroupsInDb
+                              .filter(
+                                (g) =>
+                                  g.installationId ===
+                                  diffModalPlan.targetInstallationId
+                              )
+                              .map((g) => g.name)
+                          : [];
+                        const planCabNames = diffModalPlan.entries
+                          .map(
+                            (pe) =>
+                              (pe.payload.cabinetName as string | undefined) ??
+                              ''
+                          )
+                          .filter(Boolean);
+                        const uniqueCabinets = Array.from(
+                          new Set([...existingCabNames, ...planCabNames])
+                        ).sort((a, b) => a.localeCompare(b, 'es'));
+
                         return (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white/80 px-2.5 py-1.5 text-[11px] dark:border-[#2a3a4e] dark:bg-[#121a24]">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">
-                              Unificar dentro de equipo físico (ej. iRMC o Máquina Virtual):
-                            </span>
-                            <select
-                              value={currentUnify}
-                              onChange={(e) =>
-                                handleSetNetworkEntryUnifyHost(
-                                  it.key,
-                                  e.target.value
-                                )
-                              }
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                            >
-                              <option value="">— Equipo independiente —</option>
-                              {uniqueHosts.map((hName) => (
-                                <option key={hName} value={hName}>
-                                  Unificado en: {hName}
-                                </option>
-                              ))}
-                            </select>
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white/80 px-2.5 py-1.5 text-[11px] dark:border-[#2a3a4e] dark:bg-[#121a24]">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                  Equipo físico anfitrión:
+                                </span>
+                                <select
+                                  value={netP.unifyHostName ?? ''}
+                                  onChange={(e) =>
+                                    handleSetNetworkEntryUnifyHost(
+                                      it.key,
+                                      e.target.value
+                                    )
+                                  }
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                >
+                                  <option value="">— Equipo independiente —</option>
+                                  {uniqueHosts.map((hName) => (
+                                    <option key={hName} value={hName}>
+                                      Unificado en: {hName}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedNetEditKeys((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(it.key)) next.delete(it.key);
+                                    else next.add(it.key);
+                                    return next;
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/45 bg-sky-500/10 px-2.5 py-1 text-[10.5px] font-bold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>
+                                  {isExpanded
+                                    ? 'Ocultar edición de campos'
+                                    : 'Editar campos (Armario, IPs, Bocas ETH, NAT)'}
+                                </span>
+                              </button>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-sky-500/35 bg-white p-3 text-[11px] sm:grid-cols-2 lg:grid-cols-4 dark:bg-[#121a24]">
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    Dispositivo *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={netP.name}
+                                    onChange={(e) =>
+                                      handlePatchNetworkEntryPayload(
+                                        it.key,
+                                        (c) => ({ ...c, name: e.target.value })
+                                      )
+                                    }
+                                    className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    Tipo / Rol *
+                                  </label>
+                                  <select
+                                    value={netP.role}
+                                    onChange={(e) =>
+                                      handlePatchNetworkEntryPayload(
+                                        it.key,
+                                        (c) => ({
+                                          ...c,
+                                          role: e.target.value as DeviceRole,
+                                        })
+                                      )
+                                    }
+                                    className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                  >
+                                    {SELECTABLE_DEVICE_ROLES.map((r) => (
+                                      <option key={r} value={r}>
+                                        {DEVICE_ROLE_LABELS[r]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    Armario
+                                  </label>
+                                  <input
+                                    type="text"
+                                    list={`cab-list-${it.key}`}
+                                    value={netP.cabinetName ?? ''}
+                                    onChange={(e) =>
+                                      handlePatchNetworkEntryPayload(
+                                        it.key,
+                                        (c) => ({
+                                          ...c,
+                                          cabinetName:
+                                            e.target.value || undefined,
+                                        })
+                                      )
+                                    }
+                                    placeholder="Sin armario"
+                                    className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                  />
+                                  <datalist id={`cab-list-${it.key}`}>
+                                    {uniqueCabinets.map((cn) => (
+                                      <option key={cn} value={cn} />
+                                    ))}
+                                  </datalist>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    Proveedor / Modelo
+                                  </label>
+                                  <div className="mt-0.5 flex gap-1">
+                                    <input
+                                      type="text"
+                                      value={netP.vendor}
+                                      placeholder="Proveedor"
+                                      onChange={(e) =>
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            vendor: e.target.value,
+                                          })
+                                        )
+                                      }
+                                      className="w-1/2 rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={netP.model ?? ''}
+                                      placeholder="Modelo"
+                                      onChange={(e) =>
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            model: e.target.value || undefined,
+                                          })
+                                        )
+                                      }
+                                      className="w-1/2 rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    IP CORP y Prefijo/Mask
+                                  </label>
+                                  <div className="mt-0.5 flex gap-1">
+                                    <input
+                                      type="text"
+                                      value={netP.ipCorp?.address ?? ''}
+                                      placeholder="10.205.33.8"
+                                      onChange={(e) => {
+                                        const addr = e.target.value.trim();
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            ipCorp: addr
+                                              ? {
+                                                  address: addr,
+                                                  prefixLength:
+                                                    c.ipCorp?.prefixLength ?? 28,
+                                                }
+                                              : null,
+                                          })
+                                        );
+                                      }}
+                                      className="w-2/3 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={
+                                        netP.ipCorp
+                                          ? `/${netP.ipCorp.prefixLength}`
+                                          : ''
+                                      }
+                                      placeholder="/28"
+                                      onChange={(e) => {
+                                        const p = parsePrefixOrMask(
+                                          e.target.value
+                                        );
+                                        if (p !== null && netP.ipCorp) {
+                                          handlePatchNetworkEntryPayload(
+                                            it.key,
+                                            (c) => ({
+                                              ...c,
+                                              ipCorp: c.ipCorp
+                                                ? {
+                                                    ...c.ipCorp,
+                                                    prefixLength: p,
+                                                  }
+                                                : null,
+                                            })
+                                          );
+                                        }
+                                      }}
+                                      title={
+                                        netP.ipCorp
+                                          ? computeNetworkFromIpAndPrefix(
+                                              0,
+                                              netP.ipCorp.prefixLength
+                                            ).subnetMask
+                                          : ''
+                                      }
+                                      className="w-1/3 rounded-lg border border-slate-300 bg-white px-1.5 py-1 font-mono dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    IP Local y Prefijo/Mask
+                                  </label>
+                                  <div className="mt-0.5 flex gap-1">
+                                    <input
+                                      type="text"
+                                      value={netP.ipLocal?.address ?? ''}
+                                      placeholder="10.223.78.100"
+                                      onChange={(e) => {
+                                        const addr = e.target.value.trim();
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            ipLocal: addr
+                                              ? {
+                                                  address: addr,
+                                                  prefixLength:
+                                                    c.ipLocal?.prefixLength ?? 24,
+                                                }
+                                              : null,
+                                          })
+                                        );
+                                      }}
+                                      className="w-2/3 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={
+                                        netP.ipLocal
+                                          ? `/${netP.ipLocal.prefixLength}`
+                                          : ''
+                                      }
+                                      placeholder="/24"
+                                      onChange={(e) => {
+                                        const p = parsePrefixOrMask(
+                                          e.target.value
+                                        );
+                                        if (p !== null && netP.ipLocal) {
+                                          handlePatchNetworkEntryPayload(
+                                            it.key,
+                                            (c) => ({
+                                              ...c,
+                                              ipLocal: c.ipLocal
+                                                ? {
+                                                    ...c.ipLocal,
+                                                    prefixLength: p,
+                                                  }
+                                                : null,
+                                            })
+                                          );
+                                        }
+                                      }}
+                                      className="w-1/3 rounded-lg border border-slate-300 bg-white px-1.5 py-1 font-mono dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    Enlace ETH (Mi Boca ↔ Equipo ↔ Boca Dest.)
+                                  </label>
+                                  <div className="mt-0.5 flex gap-1">
+                                    <select
+                                      value={netP.ethLocalPort ?? ''}
+                                      onChange={(e) =>
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            ethLocalPort: normalizeEthPortLabel(
+                                              e.target.value
+                                            ),
+                                          })
+                                        )
+                                      }
+                                      className="w-20 rounded-lg border border-slate-300 bg-white px-1 py-1 font-mono dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="">Boca</option>
+                                      {Array.from({ length: 48 }, (_, i) => (
+                                        <option
+                                          key={i + 1}
+                                          value={`ETH ${i + 1}`}
+                                        >
+                                          ETH {i + 1}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      value={netP.connectedToDeviceName ?? ''}
+                                      onChange={(e) =>
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            connectedToDeviceName:
+                                              e.target.value || undefined,
+                                          })
+                                        )
+                                      }
+                                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="">Conectado a…</option>
+                                      {uniquePeers.map((pn) => (
+                                        <option key={pn} value={pn}>
+                                          {pn}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      value={netP.ethRemotePort ?? ''}
+                                      onChange={(e) =>
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            ethRemotePort:
+                                              normalizeEthPortLabel(
+                                                e.target.value
+                                              ),
+                                          })
+                                        )
+                                      }
+                                      className="w-20 rounded-lg border border-slate-300 bg-white px-1 py-1 font-mono dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="">Dest.</option>
+                                      {Array.from({ length: 48 }, (_, i) => (
+                                        <option
+                                          key={i + 1}
+                                          value={`ETH ${i + 1}`}
+                                        >
+                                          ETH {i + 1}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                                    NAT y Dispositivo que hace NAT
+                                  </label>
+                                  <div className="mt-0.5 flex items-center gap-1.5">
+                                    <select
+                                      value={netP.hasNat ? 'SI' : 'NO'}
+                                      onChange={(e) => {
+                                        const yes = e.target.value === 'SI';
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            hasNat: yes,
+                                            natDeviceName: yes
+                                              ? c.natDeviceName
+                                              : undefined,
+                                          })
+                                        );
+                                      }}
+                                      className="w-16 rounded-lg border border-slate-300 bg-white px-1.5 py-1 font-bold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="NO">NO</option>
+                                      <option value="SI">SI</option>
+                                    </select>
+                                    <select
+                                      disabled={!netP.hasNat}
+                                      value={netP.natDeviceName ?? ''}
+                                      onChange={(e) =>
+                                        handlePatchNetworkEntryPayload(
+                                          it.key,
+                                          (c) => ({
+                                            ...c,
+                                            hasNat: Boolean(e.target.value) || c.hasNat,
+                                            natDeviceName:
+                                              e.target.value || undefined,
+                                          })
+                                        )
+                                      }
+                                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1 disabled:opacity-45 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="">Dispositivo NAT…</option>
+                                      {uniquePeers.map((pn) => (
+                                        <option key={pn} value={pn}>
+                                          {pn}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })()}

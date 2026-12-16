@@ -25,8 +25,11 @@ export type UpdateConnectionPatch = Partial<
     Connection,
     | 'sourceInterfaceId'
     | 'sourcePortLabel'
+    | 'sourceIpId'
     | 'targetInterfaceId'
     | 'targetPortLabel'
+    | 'targetIpId'
+    | 'associatedVlanId'
     | 'mediumType'
     | 'protocolLabel'
     | 'validationState'
@@ -136,10 +139,13 @@ export class ConnectionRepository {
           sourceInterfaceId: validated.sourceInterfaceId,
           sourcePortLabel:
             validated.sourcePortLabel ?? endpoints.resolvedSourcePort,
+          sourceIpId: validated.sourceIpId,
           targetDeviceId: validated.targetDeviceId,
           targetInterfaceId: validated.targetInterfaceId,
           targetPortLabel:
             validated.targetPortLabel ?? endpoints.resolvedTargetPort,
+          targetIpId: validated.targetIpId,
+          associatedVlanId: validated.associatedVlanId,
           mediumType: validated.mediumType,
           protocolLabel: validated.protocolLabel,
           validationState: validated.validationState,
@@ -213,11 +219,23 @@ export class ConnectionRepository {
                 endpoints.resolvedSourcePort
               : existing.sourcePortLabel,
           targetInterfaceId: nextTgtIfId,
+          sourceIpId:
+            'sourceIpId' in patch
+              ? sanitizeText(patch.sourceIpId) || undefined
+              : existing.sourceIpId,
           targetPortLabel:
             'targetPortLabel' in patch
               ? sanitizeText(patch.targetPortLabel) ||
                 endpoints.resolvedTargetPort
               : existing.targetPortLabel,
+          targetIpId:
+            'targetIpId' in patch
+              ? sanitizeText(patch.targetIpId) || undefined
+              : existing.targetIpId,
+          associatedVlanId:
+            'associatedVlanId' in patch
+              ? patch.associatedVlanId
+              : existing.associatedVlanId,
           mediumType: (patch.mediumType ??
             existing.mediumType) as ConnectionMediumType,
           protocolLabel:

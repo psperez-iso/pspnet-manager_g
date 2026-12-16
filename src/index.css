@@ -77,3 +77,10 @@
   --xy-background-color-default: transparent !important;
   background-color: transparent !important;
 }
+
+/* Prevención global contra desbordamiento horizontal de textos o nombres largos en modales y tarjetas */
+[role="dialog"],
+[role="alertdialog"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

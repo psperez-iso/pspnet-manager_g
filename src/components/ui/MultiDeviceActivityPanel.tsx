@@ -69,7 +69,7 @@ export const MultiDeviceActivityPanel: React.FC<
     : report.visibleDevices;
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="space-y-3 text-xs whitespace-normal break-words">
       {/* Barra de identidad / Alias editable de este navegador (siempre accesible incluso si ya tenía carpeta vinculada) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 dark:border-[#223042] dark:bg-[#182230]">
         <div className="flex min-w-0 items-center gap-2">
@@ -158,19 +158,21 @@ export const MultiDeviceActivityPanel: React.FC<
           </div>
 
           <div
-            className={`overflow-x-auto rounded-xl border border-slate-200 dark:border-[#223042] ${
-              compact ? 'max-h-52 overflow-y-auto' : ''
+            className={`rounded-xl border border-slate-200 dark:border-[#223042] ${
+              compact
+                ? 'max-h-56 overflow-y-auto overflow-x-hidden'
+                : 'overflow-x-auto'
             }`}
           >
-            <table className="w-full border-collapse text-left text-[11px]">
+            <table className="w-full table-fixed border-collapse text-left text-[11px]">
               <thead className="bg-slate-100 text-[10px] font-bold text-slate-600 uppercase dark:bg-[#182230] dark:text-slate-400">
                 <tr>
-                  <th className="px-2.5 py-2">Dispositivo / Alias</th>
-                  <th className="px-2.5 py-2">Estado</th>
-                  <th className="px-2.5 py-2">Última actividad</th>
-                  {!compact && <th className="px-2.5 py-2">Último JSON base</th>}
-                  <th className="px-2.5 py-2">Cambios pendientes</th>
-                  <th className="w-8 px-2 py-2 text-right" />
+                  <th className="w-[30%] px-2 py-2">Dispositivo</th>
+                  <th className="w-[24%] px-2 py-2">Estado</th>
+                  <th className="w-[22%] px-2 py-2">Actividad</th>
+                  {!compact && <th className="w-[18%] px-2 py-2">JSON base</th>}
+                  <th className="px-2 py-2">Pendientes</th>
+                  <th className="w-7 px-1 py-2 text-right" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
@@ -203,7 +205,7 @@ export const MultiDeviceActivityPanel: React.FC<
                         </span>
                       </td>
 
-                      <td className="px-2.5 py-2 whitespace-nowrap">
+                      <td className="px-2 py-2">
                         {hasPending ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-200">
                             <AlertTriangle className="h-3 w-3" />
@@ -222,7 +224,7 @@ export const MultiDeviceActivityPanel: React.FC<
                         )}
                       </td>
 
-                      <td className="px-2.5 py-2 font-mono text-[10.5px] whitespace-nowrap text-slate-600 dark:text-slate-300">
+                      <td className="px-2 py-2 font-mono text-[10px] leading-tight break-words text-slate-600 dark:text-slate-300">
                         {formatDateTimeEs(dev.lastActiveAt)}
                       </td>
 
@@ -232,7 +234,7 @@ export const MultiDeviceActivityPanel: React.FC<
                         </td>
                       )}
 
-                      <td className="px-2.5 py-2 text-[10.5px] text-slate-700 dark:text-slate-300">
+                      <td className="px-2 py-2 text-[10px] break-words text-slate-700 dark:text-slate-300">
                         {dev.pendingSummaries.length > 0 ? (
                           <span className="line-clamp-2">
                             {dev.pendingSummaries.slice(0, 3).join(' · ')}

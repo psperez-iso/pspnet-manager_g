@@ -15,7 +15,6 @@ import {
   type DeviceRole,
 } from '../../domain/models/catalogs';
 import type {
-  Connection,
   Device,
   Group,
   Installation,
@@ -67,8 +66,8 @@ export interface DiffChangeEntry {
   /** Si coincide con un elemento ya existente o está repetido dentro del propio Excel */
   duplicateKind?: 'existing_in_db' | 'duplicate_in_excel';
   duplicateResolution?: DuplicateResolutionMode;
-  /** Errores de validación de campos obligatorios o formatos numéricos/IP */
   validationErrors: string[];
+  validationWarnings?: string[];
   payload: Record<string, unknown>;
 }
 
@@ -562,6 +561,156 @@ export function resolveRoleFromLabelOrKey(raw: string): DeviceRole {
 /**
  * 1. PLANTILLA DE RED (.xlsx): Vacía o rellena con los equipos e IPs de una instalación seleccionada.
  */
+const FULL_NETWORK_LEGEND_SPEC = {
+  title: 'Manual de Uso y Leyenda — Plantilla de Red, Direccionamiento IP, Bocas ETH y NAT',
+  subtitleNotice:
+    'Esta segunda pestaña («Leyenda_y_Manual») es sólo de ayuda visual; PSPnet Manager la ignora automáticamente al cargar el archivo.',
+  fields: [
+    {
+      field: 'Dispositivo*',
+      requirement: 'SÍ (Obligatorio)',
+      description:
+        'Nombre identificativo del equipo en la planta y en los esquemas de red. Sirve de clave para detectar modificaciones si recargas una plantilla rellena.',
+      example: 'Firewall / Switch Principal / UCS',
+    },
+    {
+      field: 'Tipo*',
+      requirement: 'SÍ (Desplegable)',
+      description:
+        'Rol técnico del equipo. Haz clic en la celda de la pestaña «Plantilla_Red» y utiliza la flecha desplegable para elegir el tipo oficial.',
+      example: 'Switch / Router / Firewall',
+    },
+    {
+      field: 'Proveedor',
+      requirement: 'Opcional',
+      description: 'Fabricante o marca del hardware o sistema.',
+      example: 'Cisco / Fortinet / Ingeteam',
+    },
+    {
+      field: 'Modelo',
+      requirement: 'Opcional',
+      description: 'Modelo comercial o referencia técnica del fabricante.',
+      example: 'FortiGate 60F / 2911',
+    },
+    {
+      field: 'Nº Serie',
+      requirement: 'Opcional',
+      description: 'Número de serie físico del chasis para inventario y mantenimiento.',
+      example: 'FGT60FTK21094812',
+    },
+    {
+      field: 'Armario',
+      requirement: 'Opcional',
+      description:
+        'Armario, bastidor, caseta o CT donde se aloja el dispositivo. Si aún no existe en la instalación, la aplicación lo creará automáticamente.',
+      example: 'ARMARIO ISOTROL / Armario Teleco',
+    },
+    {
+      field: 'IP CORP',
+      requirement: 'Opcional (IPv4)',
+      description:
+        'Dirección IPv4 de red corporativa, NAT o Telecontrol (EXP). Admite IP limpia (usando la columna Mask) o formato con prefijo CIDR.',
+      example: '10.205.33.7',
+    },
+    {
+      field: 'Mask',
+      requirement: 'Opcional (Máscara)',
+      description:
+        'Máscara de subred asociada a la IP CORP en formato decimal punteado o prefijo CIDR (formateada en texto para conservar todos los puntos).',
+      example: '255.255.255.240  ó  28',
+    },
+    {
+      field: 'Gateway',
+      requirement: 'Opcional (IPv4)',
+      description: 'Puerta de enlace predeterminada del segmento corporativo.',
+      example: '10.205.33.1',
+    },
+    {
+      field: 'IP Local',
+      requirement: 'Opcional (IPv4)',
+      description: 'Dirección IPv4 perteneciente a la red local de planta.',
+      example: '10.223.78.100',
+    },
+    {
+      field: 'Mask Local',
+      requirement: 'Opcional (Máscara)',
+      description: 'Máscara de subred correspondiente a la IP Local.',
+      example: '255.255.255.0  ó  24',
+    },
+    {
+      field: 'GW Local',
+      requirement: 'Opcional (IPv4)',
+      description: 'Puerta de enlace predeterminada de la red local de planta.',
+      example: '10.223.78.1',
+    },
+    {
+      field: 'Boca ETH',
+      requirement: 'Opcional (Desplegable 1..48)',
+      description:
+        'Número de boca Ethernet en este propio equipo (selecciona 1..48 en el desplegable numérico o escribe ETH 1, FO 1) que se conecta con el equipo indicado en «Conectado a».',
+      example: '1   (crea ETH 1)',
+    },
+    {
+      field: 'Conectado a',
+      requirement: 'Opcional',
+      description:
+        'Nombre exacto del otro dispositivo (del mismo Excel o de la instalación) al que va unido físicamente este equipo para trazar automáticamente su línea y boca en Esquemas.',
+      example: 'Switch',
+    },
+    {
+      field: 'Boca ETH Destino',
+      requirement: 'Opcional (Desplegable 1..48)',
+      description:
+        'Número de boca Ethernet en el dispositivo destino («Conectado a») donde entra el cable (desplegable numérico 1..48).',
+      example: '8   (crea ETH 8 en destino)',
+    },
+    {
+      field: 'Unificado en Equipo',
+      requirement: 'Opcional',
+      description:
+        'Nombre del Servidor físico anfitrión dentro del cual se aloja e integra este elemento (útil para tarjetas iRMC/iLO o Máquinas Virtuales como Core).',
+      example: 'Hyper-V',
+    },
+    {
+      field: 'NAT (SI/NO)',
+      requirement: 'Opcional (Desplegable)',
+      description:
+        'Indica SI cuando otro equipo (por ejemplo un Firewall o Router) realiza traducción NAT externa para acceder a este dispositivo, o NO si no aplica.',
+      example: 'SI  ó  NO',
+    },
+    {
+      field: 'Dispositivo NAT',
+      requirement: 'Opcional',
+      description:
+        'Nombre del Firewall o Router (presente en la plantilla o en la instalación) al que está vinculado y que realiza el NAT para este equipo.',
+      example: 'Firewall',
+    },
+    {
+      field: 'Observaciones',
+      requirement: 'Opcional',
+      description: 'Notas libres de ingeniería, ubicación en U o comentarios operativos.',
+      example: 'Equipo perimetral principal',
+    },
+  ],
+  workflowSteps: [
+    {
+      stepTitle: 'Rellenado en primera pestaña, Bocas ETH y NAT',
+      detail:
+        'Introduce un dispositivo por fila en «Plantilla_Red». Si rellenas «Boca ETH», «Conectado a» y «Boca ETH Destino» (y/o «NAT (SI/NO)» + «Dispositivo NAT»), PSPnet Manager creará automáticamente las bocas, enlaces físicos y relaciones NAT.',
+    },
+    {
+      stepTitle: 'Detección previa y Edición en Vivo antes de Cargar',
+      detail:
+        'Al analizar el Excel en la app, la ventana emergente verifica armarios, bocas ETH duplicadas o equipos destino ausentes y te permite editar cualquier campo en línea antes de confirmar.',
+    },
+    {
+      stepTitle: 'Revisión de Altas, Cambios y Bajas',
+      detail:
+        'Al cargar sobre una instalación seleccionada, la ventana emergente mostrará cada alta (+), modificación (~) y baja (-), requiriendo código de seguridad para eliminaciones.',
+    },
+  ],
+};
+
 export async function downloadNetworkSmartTemplateExcel(
   installationId?: string,
   database: PSPnetDatabase = db
@@ -587,6 +736,8 @@ export async function downloadNetworkSmartTemplateExcel(
     'Conectado a',
     'Boca ETH Destino',
     'Unificado en Equipo',
+    'NAT (SI/NO)',
+    'Dispositivo NAT',
     'Observaciones',
   ];
 
@@ -607,7 +758,9 @@ export async function downloadNetworkSmartTemplateExcel(
     { header: headers[13], key: 'connectedTo', width: 22 },
     { header: headers[14], key: 'ethRemote', width: 16 },
     { header: headers[15], key: 'unifyHost', width: 22 },
-    { header: headers[16], key: 'notes', width: 28 },
+    { header: headers[16], key: 'hasNat', width: 14 },
+    { header: headers[17], key: 'natDevice', width: 22 },
+    { header: headers[18], key: 'notes', width: 28 },
   ];
   styleHeaderRow(ws, headers.length);
 
@@ -622,6 +775,8 @@ export async function downloadNetworkSmartTemplateExcel(
   for (let portNum = 1; portNum <= 48; portNum += 1) {
     wsCat.getCell(portNum, 2).value = portNum;
   }
+  wsCat.getCell(1, 3).value = 'NO';
+  wsCat.getCell(2, 3).value = 'SI';
 
   let instSlug = 'Vacia';
 
@@ -681,6 +836,10 @@ export async function downloadNetworkSmartTemplateExcel(
         }
       }
 
+      const natPeerName = d.natFirewallDeviceId
+        ? devNameById.get(d.natFirewallDeviceId) ?? ''
+        : '';
+
       ws.addRow({
         deviceName: d.name,
         roleLabel: getSafeRoleLabel(d.role),
@@ -698,6 +857,8 @@ export async function downloadNetworkSmartTemplateExcel(
         connectedTo: connectedToVal,
         ethRemote: ethRemoteVal,
         unifyHost: d.parentDeviceId ? devNameById.get(d.parentDeviceId) ?? '' : '',
+        hasNat: natPeerName ? 'SI' : 'NO',
+        natDevice: natPeerName,
         notes: d.notes ?? '',
       });
     }
@@ -727,143 +888,18 @@ export async function downloadNetworkSmartTemplateExcel(
         prompt: 'Elige el número de boca ETH (1 a 48) en el desplegable o escribe una etiqueta (ej. ETH 3, FO 1).',
       };
     }
+    ws.getCell(r, 17).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`'_Catalogos'!$C$1:$C$2`],
+      showErrorMessage: false,
+      showInputMessage: true,
+      promptTitle: 'NAT (SI / NO)',
+      prompt: 'Indica SI cuando otro equipo (Firewall/Router) realiza NAT para este dispositivo.',
+    };
   }
 
-  buildStyledLegendAndManualSheet(wb, {
-    title: 'Manual de Uso y Leyenda — Plantilla de Red, Direccionamiento IP y Bocas ETH',
-    subtitleNotice:
-      'Esta segunda pestaña («Leyenda_y_Manual») es sólo de ayuda visual; PSPnet Manager la ignora automáticamente al cargar el archivo.',
-    fields: [
-      {
-        field: 'Dispositivo*',
-        requirement: 'SÍ (Obligatorio)',
-        description:
-          'Nombre identificativo del equipo en la planta y en los esquemas de red. Sirve de clave para detectar modificaciones si recargas una plantilla rellena.',
-        example: 'Firewall / Switch Principal / UCS',
-      },
-      {
-        field: 'Tipo*',
-        requirement: 'SÍ (Desplegable)',
-        description:
-          'Rol técnico del equipo. Haz clic en la celda de la pestaña «Plantilla_Red» y utiliza la flecha desplegable para elegir el tipo oficial.',
-        example: 'Switch / Router / Firewall',
-      },
-      {
-        field: 'Proveedor',
-        requirement: 'Opcional',
-        description: 'Fabricante o marca del hardware o sistema.',
-        example: 'Cisco / Fortinet / Ingeteam',
-      },
-      {
-        field: 'Modelo',
-        requirement: 'Opcional',
-        description: 'Modelo comercial o referencia técnica del fabricante.',
-        example: 'FortiGate 60F / 2911',
-      },
-      {
-        field: 'Nº Serie',
-        requirement: 'Opcional',
-        description: 'Número de serie físico del chasis para inventario y mantenimiento.',
-        example: 'FGT60FTK21094812',
-      },
-      {
-        field: 'Armario',
-        requirement: 'Opcional',
-        description:
-          'Armario, bastidor, caseta o CT donde se aloja el dispositivo. Si aún no existe en la instalación, la aplicación lo creará automáticamente.',
-        example: 'ARMARIO ISOTROL / Armario Teleco',
-      },
-      {
-        field: 'IP CORP',
-        requirement: 'Opcional (IPv4)',
-        description:
-          'Dirección IPv4 de red corporativa, NAT o Telecontrol (EXP). Admite IP limpia (usando la columna Mask) o formato con prefijo CIDR.',
-        example: '10.205.33.7',
-      },
-      {
-        field: 'Mask',
-        requirement: 'Opcional (Máscara)',
-        description:
-          'Máscara de subred asociada a la IP CORP en formato decimal punteado o prefijo CIDR (formateada en texto para conservar todos los puntos).',
-        example: '255.255.255.240  ó  28',
-      },
-      {
-        field: 'Gateway',
-        requirement: 'Opcional (IPv4)',
-        description: 'Puerta de enlace predeterminada del segmento corporativo.',
-        example: '10.205.33.1',
-      },
-      {
-        field: 'IP Local',
-        requirement: 'Opcional (IPv4)',
-        description: 'Dirección IPv4 perteneciente a la red local de planta.',
-        example: '10.223.78.100',
-      },
-      {
-        field: 'Mask Local',
-        requirement: 'Opcional (Máscara)',
-        description: 'Máscara de subred correspondiente a la IP Local.',
-        example: '255.255.255.0  ó  24',
-      },
-      {
-        field: 'GW Local',
-        requirement: 'Opcional (IPv4)',
-        description: 'Puerta de enlace predeterminada de la red local de planta.',
-        example: '10.223.78.1',
-      },
-      {
-        field: 'Boca ETH',
-        requirement: 'Opcional (Desplegable 1..48)',
-        description:
-          'Número de boca Ethernet en este propio equipo (selecciona 1..48 en el desplegable numérico o escribe ETH 1, FO 1) que se conecta con el equipo indicado en «Conectado a».',
-        example: '1   (crea ETH 1)',
-      },
-      {
-        field: 'Conectado a',
-        requirement: 'Opcional',
-        description:
-          'Nombre exacto del otro dispositivo (del mismo Excel o de la instalación) al que va unido físicamente este equipo para trazar automáticamente su línea y boca en Esquemas.',
-        example: 'Switch',
-      },
-      {
-        field: 'Boca ETH Destino',
-        requirement: 'Opcional (Desplegable 1..48)',
-        description:
-          'Número de boca Ethernet en el dispositivo destino («Conectado a») donde entra el cable (desplegable numérico 1..48).',
-        example: '8   (crea ETH 8 en destino)',
-      },
-      {
-        field: 'Unificado en Equipo',
-        requirement: 'Opcional',
-        description:
-          'Nombre del Servidor físico anfitrión dentro del cual se aloja e integra este elemento (útil para tarjetas iRMC/iLO o Máquinas Virtuales como Core). También puedes elegirlo visualmente en el emergente al cargar.',
-        example: 'Hyper-V',
-      },
-      {
-        field: 'Observaciones',
-        requirement: 'Opcional',
-        description: 'Notas libres de ingeniería, ubicación en U o comentarios operativos.',
-        example: 'Equipo perimetral principal',
-      },
-    ],
-    workflowSteps: [
-      {
-        stepTitle: 'Rellenado en primera pestaña y Enlaces ETH',
-        detail:
-          'Introduce un dispositivo por fila en «Plantilla_Red». Si rellenas «Boca ETH», «Conectado a» y «Boca ETH Destino», PSPnet Manager creará automáticamente las bocas y la unión física confirmada en Esquemas.',
-      },
-      {
-        stepTitle: 'Unificación dentro de Equipo Físico',
-        detail:
-          'Tanto mediante la columna «Unificado en Equipo» como en el selector directo de la ventana emergente de análisis, puedes agrupar tarjetas iRMC o máquinas virtuales dentro de su Servidor físico.',
-      },
-      {
-        stepTitle: 'Revisión de Altas, Cambios y Bajas',
-        detail:
-          'Al cargar sobre una instalación seleccionada, la ventana emergente mostrará cada alta (+), modificación (~) y baja (-), requiriendo código de seguridad para eliminaciones.',
-      },
-    ],
-  });
+  buildStyledLegendAndManualSheet(wb, FULL_NETWORK_LEGEND_SPEC);
 
   const stamp = getSpainFileTimestamp(false);
   const buffer = await wb.xlsx.writeBuffer();
@@ -2710,6 +2746,146 @@ function parseIpWithSeparateMask(
 /**
  * ANÁLISIS DIFERENCIAL DE PLANTILLA DE RED:
  */
+export interface NetworkRowPayload {
+  name: string;
+  role: DeviceRole;
+  vendor: string;
+  model?: string;
+  serialNumber?: string;
+  cabinetName?: string;
+  ipCorp?: { address: string; prefixLength: number } | null;
+  gwCorp?: string;
+  ipLocal?: { address: string; prefixLength: number } | null;
+  gwLocal?: string;
+  ethLocalPort?: string;
+  connectedToDeviceName?: string;
+  ethRemotePort?: string;
+  unifyHostName?: string;
+  hasNat?: boolean;
+  natDeviceName?: string;
+  notes: string;
+}
+
+export function refreshNetworkDiffPlanValidations(
+  plan: SmartDiffPlan,
+  existingDevNames: string[],
+  existingCabinetNames: string[]
+): SmartDiffPlan {
+  if (plan.domain !== 'network') return plan;
+
+  const knownDevNorms = new Set<string>(
+    existingDevNames.map((n) => normalizeForSearch(n))
+  );
+  for (const e of plan.entries) {
+    if (e.duplicateResolution !== 'skip_row') {
+      const nm = String((e.payload as unknown as NetworkRowPayload).name || e.title);
+      if (nm) knownDevNorms.add(normalizeForSearch(nm));
+    }
+  }
+
+  const knownCabNorms = new Set<string>(
+    existingCabinetNames.map((c) => normalizeForSearch(c))
+  );
+
+  const remotePortUsage = new Map<string, string[]>();
+  for (const e of plan.entries) {
+    if (e.duplicateResolution === 'skip_row') continue;
+    const p = e.payload as unknown as NetworkRowPayload;
+    if (p.connectedToDeviceName && p.ethRemotePort) {
+      const k = `${normalizeForSearch(p.connectedToDeviceName)}::${normalizeForSearch(p.ethRemotePort)}`;
+      const arr = remotePortUsage.get(k) ?? [];
+      arr.push(p.name || e.title);
+      remotePortUsage.set(k, arr);
+    }
+  }
+
+  const nextEntries = plan.entries.map((entry) => {
+    const p = entry.payload as unknown as NetworkRowPayload;
+    const warnings: string[] = [];
+
+    if (p.cabinetName && !knownCabNorms.has(normalizeForSearch(p.cabinetName))) {
+      warnings.push(`Armario nuevo: se creará «${p.cabinetName}» automáticamente.`);
+    }
+    if ((p.ethLocalPort || p.ethRemotePort) && !p.connectedToDeviceName) {
+      warnings.push(
+        `Has indicado boca ETH (${p.ethLocalPort || p.ethRemotePort}) pero falta indicar «Conectado a».`
+      );
+    }
+    if (p.connectedToDeviceName) {
+      const targetNorm = normalizeForSearch(p.connectedToDeviceName);
+      if (targetNorm === normalizeForSearch(p.name)) {
+        warnings.push('«Conectado a» apunta al mismo dispositivo.');
+      } else if (!knownDevNorms.has(targetNorm)) {
+        warnings.push(
+          `El dispositivo destino «${p.connectedToDeviceName}» no figura en la plantilla ni en la instalación destino.`
+        );
+      }
+      if (p.ethRemotePort) {
+        const k = `${targetNorm}::${normalizeForSearch(p.ethRemotePort)}`;
+        const users = remotePortUsage.get(k) ?? [];
+        if (users.length > 1) {
+          warnings.push(
+            `Conflicto de boca destino: «${p.ethRemotePort}» en «${p.connectedToDeviceName}» está repetida en (${users.join(', ')}).`
+          );
+        }
+      }
+    }
+    if (p.unifyHostName && !knownDevNorms.has(normalizeForSearch(p.unifyHostName))) {
+      warnings.push(
+        `El equipo físico anfitrión «${p.unifyHostName}» no existe en la plantilla ni en la instalación.`
+      );
+    }
+    if (p.hasNat) {
+      if (!p.natDeviceName) {
+        warnings.push('NAT marcado como SI pero falta elegir el «Dispositivo NAT» (ej. Firewall).');
+      } else if (!knownDevNorms.has(normalizeForSearch(p.natDeviceName))) {
+        warnings.push(
+          `El Dispositivo NAT «${p.natDeviceName}» no figura en la plantilla ni en la instalación.`
+        );
+      }
+    }
+
+    const ipDesc = [
+      p.ipCorp ? `CORP ${p.ipCorp.address}/${p.ipCorp.prefixLength}` : '',
+      p.ipLocal ? `LOCAL ${p.ipLocal.address}/${p.ipLocal.prefixLength}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const ethDesc = p.connectedToDeviceName
+      ? `${p.ethLocalPort ? `${p.ethLocalPort} ` : ''}↔ ${p.connectedToDeviceName}${p.ethRemotePort ? ` (${p.ethRemotePort})` : ''}`
+      : p.ethLocalPort
+        ? `Boca ${p.ethLocalPort}`
+        : '';
+
+    const natDesc =
+      p.hasNat || p.natDeviceName
+        ? `NAT vía ${p.natDeviceName || '(sin asignar)'}`
+        : '';
+
+    const summaryParts = [
+      DEVICE_ROLE_LABELS[p.role] ?? p.role,
+      p.cabinetName ? `Armario: ${p.cabinetName}` : '',
+      ipDesc,
+      ethDesc ? `Enlace: ${ethDesc}` : '',
+      natDesc,
+      p.unifyHostName ? `Unificado en: ${p.unifyHostName}` : '',
+    ].filter(Boolean);
+
+    return {
+      ...entry,
+      title: p.name || entry.title,
+      detail: summaryParts.join(' · '),
+      validationWarnings: warnings,
+    };
+  });
+
+  return {
+    ...plan,
+    entries: nextEntries,
+  };
+}
+
 export async function buildNetworkSmartDiffPlan(params: {
   rows: Array<Record<string, string>>;
   targetInstallationId?: string;
@@ -2749,6 +2925,7 @@ export async function buildNetworkSmartDiffPlan(params: {
     : [];
 
   const grpNameById = new Map(existingGroups.map((g) => [g.id, g.name]));
+  const devNameById = new Map(existingDevs.map((d) => [d.id, d.name]));
   const ipsByDev = new Map<string, IpAddress[]>();
   for (const ip of existingIps) {
     const arr = ipsByDev.get(ip.deviceId) ?? [];
@@ -2863,11 +3040,32 @@ export async function buildNetworkSmartDiffPlan(params: {
         'unificar en',
       ]) || undefined;
 
+    const natRaw = getCellByAliases(row, [
+      'nat (si/no)',
+      'nat si/no',
+      'tiene nat',
+      'nat',
+    ]).toUpperCase();
+    const natDeviceName =
+      getCellByAliases(row, [
+        'dispositivo nat',
+        'equipo nat',
+        'firewall nat',
+        'nat contra',
+      ]) || undefined;
+    const hasNat =
+      natRaw === 'SI' ||
+      natRaw === 'SÍ' ||
+      natRaw === 'YES' ||
+      natRaw === 'TRUE' ||
+      natRaw === '1' ||
+      Boolean(natDeviceName);
+
     const notes = sanitizeMultilineText(
       getCellByAliases(row, ['observaciones', 'notas'])
     );
 
-    const rowPayload = {
+    const rowPayload: NetworkRowPayload = {
       name: devName,
       role,
       vendor,
@@ -2882,34 +3080,29 @@ export async function buildNetworkSmartDiffPlan(params: {
       connectedToDeviceName,
       ethRemotePort,
       unifyHostName,
+      hasNat,
+      natDeviceName,
       notes,
     };
 
-    const ethDesc = connectedToDeviceName
-      ? `${ethLocalPort ? `${ethLocalPort} ` : ''}↔ ${connectedToDeviceName}${ethRemotePort ? ` (${ethRemotePort})` : ''}`
-      : '';
-
     if (!matched) {
-      const ipDesc = [
-        ipCorpParsed ? `CORP ${ipCorpParsed.address}/${ipCorpParsed.prefixLength}` : '',
-        ipLocalParsed ? `LOCAL ${ipLocalParsed.address}/${ipLocalParsed.prefixLength}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
       entries.push({
         key: `netrow::${rowNumber}`,
         rowIndex: rowNumber,
         action: 'add',
         title: devName,
-        detail: `${DEVICE_ROLE_LABELS[role]}${cabinetName ? ` · Armario: ${cabinetName}` : ''}${ipDesc ? ` · ${ipDesc}` : ''}${ethDesc ? ` · Enlace: ${ethDesc}` : ''}${unifyHostName ? ` · Unificado en: ${unifyHostName}` : ''}`,
+        detail: DEVICE_ROLE_LABELS[role],
         validationErrors: errors,
-        payload: rowPayload,
+        payload: rowPayload as unknown as Record<string, unknown>,
       });
       return;
     }
 
     seenExistingIds.add(matched.id);
     const curCabinet = matched.groupId ? grpNameById.get(matched.groupId) ?? '' : '';
+    const curNatDev = matched.natFirewallDeviceId
+      ? devNameById.get(matched.natFirewallDeviceId) ?? ''
+      : '';
     const curIps = ipsByDev.get(matched.id) ?? [];
     const curCorp = curIps.find(
       (i) => i.category === 'nat_corporate' || i.category === 'tso_telecontrol'
@@ -2966,10 +3159,13 @@ export async function buildNetworkSmartDiffPlan(params: {
       diffs.push('Observaciones actualizadas');
     }
     if (connectedToDeviceName) {
-      diffs.push(`Enlace ETH: ${ethDesc}`);
+      diffs.push(`Enlace ETH: ${ethLocalPort || ''} ↔ ${connectedToDeviceName}`);
     }
     if (unifyHostName) {
       diffs.push(`Unificado en: ${unifyHostName}`);
+    }
+    if (normalizeForSearch(curNatDev) !== normalizeForSearch(hasNat ? natDeviceName ?? '' : '')) {
+      diffs.push(`NAT: ${curNatDev || 'NO'} → ${hasNat ? natDeviceName || 'SI' : 'NO'}`);
     }
 
     if (diffs.length > 0) {
@@ -2981,7 +3177,7 @@ export async function buildNetworkSmartDiffPlan(params: {
         detail: diffs.join(' · '),
         targetEntityId: matched.id,
         validationErrors: errors,
-        payload: rowPayload,
+        payload: rowPayload as unknown as Record<string, unknown>,
       });
     }
   });
@@ -3001,7 +3197,7 @@ export async function buildNetworkSmartDiffPlan(params: {
     }
   }
 
-  return {
+  const basePlan: SmartDiffPlan = {
     domain: 'network',
     targetInstallationId: existingInst?.id,
     targetInstallationName:
@@ -3010,11 +3206,14 @@ export async function buildNetworkSmartDiffPlan(params: {
     entries,
     deleted,
   };
+
+  return refreshNetworkDiffPlanValidations(
+    basePlan,
+    existingDevs.map((d) => d.name),
+    existingGroups.map((g) => g.name)
+  );
 }
 
-/**
- * Aplica el plan diferencial de Red.
- */
 export async function applyNetworkSmartDiffPlan(params: {
   plan: SmartDiffPlan;
   applyDeletions: boolean;
@@ -3216,6 +3415,8 @@ export async function applyNetworkSmartDiffPlan(params: {
       interface PendingPostRelation {
         deviceId: string;
         unifyHostName?: string;
+        hasNat?: boolean;
+        natDeviceName?: string;
         ethLocalPort?: string;
         connectedToDeviceName?: string;
         ethRemotePort?: string;
@@ -3228,23 +3429,7 @@ export async function applyNetworkSmartDiffPlan(params: {
           throw new Error(item.validationErrors.join(' '));
         }
 
-        const p = item.payload as {
-          name: string;
-          role: DeviceRole;
-          vendor: string;
-          model?: string;
-          serialNumber?: string;
-          cabinetName?: string;
-          ipCorp?: { address: string; prefixLength: number } | null;
-          gwCorp?: string;
-          ipLocal?: { address: string; prefixLength: number } | null;
-          gwLocal?: string;
-          ethLocalPort?: string;
-          connectedToDeviceName?: string;
-          ethRemotePort?: string;
-          unifyHostName?: string;
-          notes: string;
-        };
+        const p = item.payload as unknown as NetworkRowPayload;
 
         if (item.action === 'add') {
           const groupId = await ensureCabinetId(p.cabinetName);
@@ -3266,16 +3451,12 @@ export async function applyNetworkSmartDiffPlan(params: {
             updatedAt: now,
           });
           devIdByNormName.set(normalizeForSearch(p.name), devId);
-          await upsertDeviceIps(
-            devId,
-            p.ipCorp,
-            p.gwCorp,
-            p.ipLocal,
-            p.gwLocal
-          );
+          await upsertDeviceIps(devId, p.ipCorp, p.gwCorp, p.ipLocal, p.gwLocal);
           pendingRelations.push({
             deviceId: devId,
             unifyHostName: p.unifyHostName,
+            hasNat: p.hasNat,
+            natDeviceName: p.natDeviceName,
             ethLocalPort: p.ethLocalPort,
             connectedToDeviceName: p.connectedToDeviceName,
             ethRemotePort: p.ethRemotePort,
@@ -3287,6 +3468,7 @@ export async function applyNetworkSmartDiffPlan(params: {
           const groupId = await ensureCabinetId(p.cabinetName);
           await database.devices.put({
             ...curDev,
+            name: p.name || curDev.name,
             groupId,
             role: p.role,
             vendor: p.vendor,
@@ -3295,17 +3477,13 @@ export async function applyNetworkSmartDiffPlan(params: {
             notes: p.notes,
             updatedAt: now,
           });
-          devIdByNormName.set(normalizeForSearch(curDev.name), curDev.id);
-          await upsertDeviceIps(
-            curDev.id,
-            p.ipCorp,
-            p.gwCorp,
-            p.ipLocal,
-            p.gwLocal
-          );
+          devIdByNormName.set(normalizeForSearch(p.name || curDev.name), curDev.id);
+          await upsertDeviceIps(curDev.id, p.ipCorp, p.gwCorp, p.ipLocal, p.gwLocal);
           pendingRelations.push({
             deviceId: curDev.id,
             unifyHostName: p.unifyHostName,
+            hasNat: p.hasNat,
+            natDeviceName: p.natDeviceName,
             ethLocalPort: p.ethLocalPort,
             connectedToDeviceName: p.connectedToDeviceName,
             ethRemotePort: p.ethRemotePort,
@@ -3321,7 +3499,7 @@ export async function applyNetworkSmartDiffPlan(params: {
       const seenPairKeys = new Set<string>(
         curConns.map((c) => {
           const [a, b] = [c.sourceDeviceId, c.targetDeviceId].sort();
-          return `${a}::${b}::${c.sourcePortLabel ?? ''}::${c.targetPortLabel ?? ''}`;
+          return `${a}::${b}::${c.sourcePortLabel ?? ''}::${c.targetPortLabel ?? ''}::${c.isNatLink ? 'nat' : 'phy'}`;
         })
       );
 
@@ -3354,13 +3532,54 @@ export async function applyNetworkSmartDiffPlan(params: {
           }
         }
 
+        if (rel.hasNat !== undefined) {
+          const curDev = await database.devices.get(rel.deviceId);
+          if (curDev) {
+            const natPeerId =
+              rel.hasNat && rel.natDeviceName
+                ? devIdByNormName.get(normalizeForSearch(rel.natDeviceName))
+                : undefined;
+            if (natPeerId && natPeerId !== rel.deviceId) {
+              await database.devices.put({
+                ...curDev,
+                natFirewallDeviceId: natPeerId,
+                updatedAt: now,
+              });
+              const [na, nb] = [rel.deviceId, natPeerId].sort();
+              const natKey = `${na}::${nb}::::::nat`;
+              if (!seenPairKeys.has(natKey)) {
+                seenPairKeys.add(natKey);
+                await database.connections.add({
+                  id: generateId(),
+                  installationId,
+                  sourceDeviceId: natPeerId,
+                  targetDeviceId: rel.deviceId,
+                  mediumType: 'ethernet',
+                  protocolLabel: 'NAT',
+                  isNatLink: true,
+                  validationState: 'confirmed',
+                  notes: 'Enlace NAT creado desde Plantilla de Red',
+                  createdAt: now,
+                  updatedAt: now,
+                });
+              }
+            } else if (!rel.hasNat && curDev.natFirewallDeviceId) {
+              await database.devices.put({
+                ...curDev,
+                natFirewallDeviceId: undefined,
+                updatedAt: now,
+              });
+            }
+          }
+        }
+
         if (rel.connectedToDeviceName) {
           const targetId = devIdByNormName.get(
             normalizeForSearch(rel.connectedToDeviceName)
           );
           if (targetId && targetId !== rel.deviceId) {
             const [a, b] = [rel.deviceId, targetId].sort();
-            const pairKey = `${a}::${b}::${rel.ethLocalPort ?? ''}::${rel.ethRemotePort ?? ''}`;
+            const pairKey = `${a}::${b}::${rel.ethLocalPort ?? ''}::${rel.ethRemotePort ?? ''}::phy`;
             if (!seenPairKeys.has(pairKey)) {
               seenPairKeys.add(pairKey);
               let srcIfaceId: string | undefined;
@@ -3399,7 +3618,7 @@ export async function applyNetworkSmartDiffPlan(params: {
                 dstIfaceId = ifB.id;
               }
 
-              const newConn: Connection = {
+              await database.connections.add({
                 id: generateId(),
                 installationId,
                 sourceDeviceId: rel.deviceId,
@@ -3413,8 +3632,7 @@ export async function applyNetworkSmartDiffPlan(params: {
                 notes: 'Creado desde Plantilla de Red',
                 createdAt: now,
                 updatedAt: now,
-              };
-              await database.connections.add(newConn);
+              });
             }
           }
         }
@@ -3463,16 +3681,6 @@ export async function applyNetworkSmartDiffPlan(params: {
           deletedCnt = removedDevs.length;
         }
       }
-
-      await database.changeLogs.add({
-        id: generateId(),
-        timestamp: now,
-        installationId,
-        operation: 'update',
-        entityType: 'device',
-        entityId: installationId,
-        summary: `Sincronización Excel Red: +${addedCnt} añadidos, ~${modifiedCnt} modificados, -${deletedCnt} eliminados.`,
-      });
     }
   );
 
@@ -3483,7 +3691,6 @@ export async function applyNetworkSmartDiffPlan(params: {
     deleted: deletedCnt,
   };
 }
-
 
 export async function upgradeLegacyTemplateWorkbookAndLegend(
   rawBuffer: ArrayBuffer,
@@ -3554,6 +3761,8 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
       'Conectado a',
       'Boca ETH Destino',
       'Unificado en Equipo',
+      'NAT (SI/NO)',
+      'Dispositivo NAT',
       'Observaciones',
     ];
     ws.columns = [
@@ -3573,7 +3782,9 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
       { header: headers[13], key: 'connectedTo', width: 22 },
       { header: headers[14], key: 'ethRemote', width: 16 },
       { header: headers[15], key: 'unifyHost', width: 22 },
-      { header: headers[16], key: 'notes', width: 28 },
+      { header: headers[16], key: 'hasNat', width: 14 },
+      { header: headers[17], key: 'natDevice', width: 22 },
+      { header: headers[18], key: 'notes', width: 28 },
     ];
     styleHeaderRow(ws, headers.length);
 
@@ -3588,8 +3799,12 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
     for (let portNum = 1; portNum <= 48; portNum += 1) {
       wsCat.getCell(portNum, 2).value = portNum;
     }
+    wsCat.getCell(1, 3).value = 'NO';
+    wsCat.getCell(2, 3).value = 'SI';
 
     for (const row of normalizedRows) {
+      const natDev = getCellByAliases(row, ['dispositivo nat', 'equipo nat', 'firewall nat']);
+      const natFlag = getCellByAliases(row, ['nat (si/no)', 'nat si/no', 'tiene nat', 'nat']).toUpperCase();
       ws.addRow({
         deviceName: getCellByAliases(row, ['dispositivo', 'equipo', 'nombre']),
         roleLabel:
@@ -3622,6 +3837,8 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
           'unificado en equipo',
           'equipo fisico',
         ]),
+        hasNat: natFlag === 'SI' || natFlag === 'SÍ' || natDev ? 'SI' : natFlag === 'NO' ? 'NO' : '',
+        natDevice: natDev,
         notes: getCellByAliases(row, ['observaciones', 'notas']),
       });
     }
@@ -3644,23 +3861,15 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
           showErrorMessage: false,
         };
       }
+      ws.getCell(r, 17).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: [`'_Catalogos'!$C$1:$C$2`],
+        showErrorMessage: false,
+      };
     }
 
-    buildStyledLegendAndManualSheet(wbOut, {
-      title: 'Manual de Uso y Leyenda — Plantilla de Red, Direccionamiento IP y Bocas ETH',
-      subtitleNotice:
-        'Leyenda y estructura actualizadas a v0.8.5 con columnas de Bocas ETH (1..48), Unificación en Equipo Físico y protección de puntos en máscaras IPv4.',
-      fields: [
-        { field: 'Dispositivo* / Tipo*', requirement: 'SÍ', description: 'Nombre del equipo y Rol técnico oficial.', example: 'Switch' },
-        { field: 'IP CORP / Mask / Gateway', requirement: 'Opcional (Texto IPv4)', description: 'IP corporativa/NAT, máscara con puntos conservados y gateway.', example: '10.205.33.8 / 255.255.255.240' },
-        { field: 'IP Local / Mask Local / GW Local', requirement: 'Opcional (Texto IPv4)', description: 'IP local de planta, máscara y gateway local.', example: '10.223.78.100 / 255.255.255.0' },
-        { field: 'Boca ETH / Conectado a / Boca ETH Destino', requirement: 'Opcional (1..48)', description: 'Bocas Ethernet (desplegable numérico 1..48) y dispositivo vecino para crear su conexión física.', example: '1 / Switch / 8' },
-        { field: 'Unificado en Equipo', requirement: 'Opcional', description: 'Servidor físico anfitrión donde se integra una iRMC o Máquina Virtual.', example: 'Hyper-V' },
-      ],
-      workflowSteps: [
-        { stepTitle: 'Archivo actualizado sin pérdida de datos', detail: 'Se han conservado todas tus filas, reparado las máscaras numéricas sin puntos y añadido las nuevas columnas y leyenda.' },
-      ],
-    });
+    buildStyledLegendAndManualSheet(wbOut, FULL_NETWORK_LEGEND_SPEC);
   } else if (detected.family === 'installations') {
     const kind = detected.kind;
     const existingSubstations = (
@@ -3718,16 +3927,29 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
           c11: getCellByAliases(row, ['observaciones', 'notas']),
         });
       }
+
       buildStyledLegendAndManualSheet(wbOut, {
-        title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Eólicas (Actualizada)',
-        subtitleNotice: 'Incluye el campo «SET Asociada» y leyenda corregida.',
+        title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Eólicas',
+        subtitleNotice:
+          'Esta pestaña es informativa y se ignora al importar. La tipología «Planta eólica» y todos sus aerogeneradores (AE01..AEN) se crean automáticamente.',
         fields: [
-          { field: 'Nombre* / Siglas', requirement: 'SÍ / Opcional', description: 'Nombre único del parque eólico y siglas.', example: 'PE Saso Plano / ESP' },
-          { field: 'Ubicación / SET Asociada', requirement: 'Opcional', description: 'Municipio/provincia y Subestación (SET) de evacuación asociada.', example: 'Zaragoza / SET Saso Plano' },
-          { field: 'Nº Aeros* / Tecnólogo*', requirement: 'SÍ', description: 'Cantidad de máquinas (>=1) y fabricante(s).', example: '16 / Gamesa' },
+          { field: 'Nombre*', requirement: 'SÍ (Único)', description: 'Nombre oficial y único del parque eólico. No se permiten dos instalaciones con el mismo nombre.', example: 'PE Saso Plano' },
+          { field: 'Siglas', requirement: 'Opcional', description: 'Código corto o acrónimo técnico de identificación de la planta.', example: 'ESP' },
+          { field: 'Nominal Mw', requirement: 'Opcional (Numérico)', description: 'Potencia nominal instalada en megavatios (admite enteros o decimales).', example: '50' },
+          { field: 'Liberada Mw', requirement: 'Opcional (Numérico)', description: 'Potencia liberada / evacuable autorizada en megavatios (sólo números).', example: '48.5' },
+          { field: 'Ubicación', requirement: 'Opcional', description: 'Término municipal, provincia o zona geográfica del parque.', example: 'Almudévar (Huesca)' },
+          { field: 'SET Asociada', requirement: 'Opcional (Desplegable / Texto)', description: 'Subestación eléctrica (SET) de evacuación asociada al parque eólico. Si coincide con una SET ya creada en la app se vinculará automáticamente su referencia.', example: 'SET Saso Plano' },
+          { field: 'Nº Aeros*', requirement: 'SÍ (Entero >= 1)', description: 'Número total de aerogeneradores del parque. Al importar, PSPnet Manager genera automáticamente todas las máquinas (AE01..AEN) en la ficha y en la pestaña Aerogeneradores.', example: '16' },
+          { field: 'Tecnólogo*', requirement: 'SÍ (Desplegable / Múltiple)', description: 'Fabricante(s) de los aerogeneradores. Puedes elegir uno del desplegable o escribir varios separados por comas; si indicas varios, el asistente te dejará elegir qué aeros son de cada uno al importar.', example: 'Gamesa   ó   Gamesa, Vestas' },
+          { field: 'Avifauna M', requirement: 'Opcional', description: 'Aeros equipados con sistema de Avifauna Manual: escribe sus números separados por comas, ALL si aplica a todos los aeros del parque, o déjalo vacío si no aplica.', example: '1, 2, 3, 4   ó   ALL' },
+          { field: 'Avifauna A', requirement: 'Opcional', description: 'Aeros equipados con sistema de Avifauna Automática: números separados por comas, ALL para todos, o vacío.', example: '5, 6, 11, 16   ó   ALL' },
+          { field: 'Quirópteros', requirement: 'Opcional', description: 'Aeros equipados con detección de Quirópteros: números separados por comas, ALL para todos, o vacío.', example: 'ALL   ó   1, 4, 8' },
+          { field: 'Observaciones', requirement: 'Opcional', description: 'Comentarios técnicos o notas documentales del parque eólico.', example: 'Parque con parada automática DTBird' },
         ],
         workflowSteps: [
-          { stepTitle: 'SET Asociada lista para cargar', detail: 'Rellena la columna «SET Asociada» y súbela en Plantillas Inteligentes.' },
+          { stepTitle: 'Control previo Anti-Duplicados y SET Asociada', detail: 'El análisis vincula automáticamente la «SET Asociada» si existe en la app (o guarda su nombre) y bloquea duplicados en ámbar permitiéndote corregir el nombre, actualizar u omitir.' },
+          { stepTitle: 'Reparto Multi-Tecnólogo asistido', detail: 'Cuando una fila incluya 2 o más tecnólogos en «Tecnólogo*», aparecerá automáticamente en la ventana de análisis el botón «Asignar aeros…» con casillas de verificación.' },
+          { stepTitle: 'Generación integral de máquinas', detail: 'Al confirmar la importación, cada parque nuevo se crea en estado «En preparación» con todos sus aerogeneradores individuales, tecnólogos y modos de Avifauna/Quirópteros sincronizados.' },
         ],
       });
     } else {
@@ -3763,14 +3985,23 @@ export async function upgradeLegacyTemplateWorkbookAndLegend(
         });
       }
       buildStyledLegendAndManualSheet(wbOut, {
-        title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Solar FV (Actualizada)',
-        subtitleNotice: 'Incluye el campo «SET Asociada» y leyenda corregida.',
+        title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Fotovoltaicas (Solar FV)',
+        subtitleNotice:
+          'Esta pestaña es informativa y se ignora automáticamente al cargar. La tipología «Planta fotovoltaica» se asigna de oficio.',
         fields: [
-          { field: 'Nombre* / Siglas', requirement: 'SÍ / Opcional', description: 'Nombre único de la planta fotovoltaica y siglas.', example: 'PFV Aljarafe / ALJ' },
-          { field: 'Ubicación / SET Asociada', requirement: 'Opcional', description: 'Emplazamiento y Subestación (SET) asociada.', example: 'Sevilla / SET Aljarafe' },
+          { field: 'Nombre*', requirement: 'SÍ (Único)', description: 'Nombre oficial y único de la planta solar fotovoltaica.', example: 'PFV Aljarafe Solar' },
+          { field: 'Siglas', requirement: 'Opcional', description: 'Código abreviado o siglas identificativas de la planta.', example: 'ALJ' },
+          { field: 'Nominal Mw', requirement: 'Opcional (Numérico)', description: 'Potencia nominal instalada en MW (únicamente valores numéricos >= 0).', example: '49.9' },
+          { field: 'Liberada Mw', requirement: 'Opcional (Numérico)', description: 'Potencia liberada en MW (únicamente valores numéricos >= 0).', example: '45.0' },
+          { field: 'Ubicación', requirement: 'Opcional', description: 'Municipio, provincia o emplazamiento de la planta solar.', example: 'Sanlúcar la Mayor (Sevilla)' },
+          { field: 'SET Asociada', requirement: 'Opcional (Desplegable / Texto)', description: 'Subestación eléctrica (SET) de evacuación asociada a la planta solar. Si coincide con una SET ya creada en la app se vinculará automáticamente su referencia.', example: 'SET Aljarafe 220 kV' },
+          { field: 'Nº CTs', requirement: 'Opcional (Entero)', description: 'Cantidad total de Centros de Transformación (CTs / Power Stations) del campo solar.', example: '8' },
+          { field: 'Nº Trackers', requirement: 'Opcional (Entero)', description: 'Cantidad total de Trackers / seguidores solares gestionados en planta.', example: '420' },
+          { field: 'Observaciones', requirement: 'Opcional', description: 'Notas técnicas adicionales de la instalación fotovoltaica.', example: 'Seguimiento monoeje con PPC central' },
         ],
         workflowSteps: [
-          { stepTitle: 'SET Asociada lista para cargar', detail: 'Rellena la columna «SET Asociada» y súbela en Plantillas Inteligentes.' },
+          { stepTitle: 'Plantilla vacía o rellena con SET Asociada', detail: 'Puedes rellenar plantas nuevas desde una plantilla vacía o descargar las plantas actuales desde la app para actualizar potencias, SET asociada, CTs o Trackers en bloque.' },
+          { stepTitle: 'Validación y Anti-Duplicados', detail: 'El análisis previo verifica que los MW, CTs y Trackers sean numéricos válidos y bloquea nombres duplicados permitiendo corregirlos antes de importar.' },
         ],
       });
     }

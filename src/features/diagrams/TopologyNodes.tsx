@@ -183,9 +183,18 @@ const MULTI_VLAN_8_PERCENTAGES = [
   '91%',
 ];
 
-function renderPerimeterHandles(editMode: boolean, useMultiVlan8Slots = false) {
+interface PerimeterHandleColorOptions {
+  networkColors?: string[];
+  vlanZones?: SwitchVlanZoneVisual[];
+}
+
+function renderPerimeterHandles(
+  editMode: boolean,
+  useMultiVlan8Slots = false,
+  colorOpts?: PerimeterHandleColorOptions
+) {
   const visibilityCls = editMode
-    ? '!h-2.5 !w-2.5 !border !border-white opacity-75 hover:opacity-100 hover:scale-125 transition'
+    ? '!h-2.5 !w-2.5 !border !border-white opacity-90 hover:opacity-100 hover:scale-125 transition'
     : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
 
   const hiddenCls = '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
@@ -194,90 +203,173 @@ function renderPerimeterHandles(editMode: boolean, useMultiVlan8Slots = false) {
     ? MULTI_VLAN_8_PERCENTAGES
     : SLOT_PERCENTAGES;
 
+  const hasCustomNetColors = Boolean(
+    (colorOpts?.vlanZones && colorOpts.vlanZones.length > 0) ||
+      (colorOpts?.networkColors && colorOpts.networkColors.length > 0)
+  );
+
+  const pickTopBottomColor = (slotIndex: number): string | undefined => {
+    if (colorOpts?.vlanZones && colorOpts.vlanZones.length >= 2) {
+      const ratio = slotIndex / Math.max(1, topBotSlots.length);
+      const zIdx = Math.min(
+        colorOpts.vlanZones.length - 1,
+        Math.floor(ratio * colorOpts.vlanZones.length)
+      );
+      return colorOpts.vlanZones[zIdx]?.colorHex;
+    }
+    const palette = colorOpts?.networkColors;
+    if (palette && palette.length > 0) {
+      const cIdx = Math.min(
+        palette.length - 1,
+        Math.floor((slotIndex / Math.max(1, topBotSlots.length)) * palette.length)
+      );
+      return palette[cIdx];
+    }
+    return undefined;
+  };
+
+  const pickSideColor = (
+    side: 'left' | 'right',
+    slotIndex: number
+  ): string | undefined => {
+    if (colorOpts?.vlanZones && colorOpts.vlanZones.length >= 2) {
+      return side === 'left'
+        ? colorOpts.vlanZones[0]?.colorHex
+        : colorOpts.vlanZones[colorOpts.vlanZones.length - 1]?.colorHex;
+    }
+    const palette = colorOpts?.networkColors;
+    if (palette && palette.length > 0) {
+      if (palette.length === 1) return palette[0];
+      const cIdx = Math.min(
+        palette.length - 1,
+        Math.floor(
+          (slotIndex / Math.max(1, PERIMETER_SLOTS.length)) * palette.length
+        )
+      );
+      return palette[cIdx];
+    }
+    return undefined;
+  };
+
+  const defaultColor = pickTopBottomColor(Math.floor(topBotSlots.length / 2));
+
   return (
     <>
       <Handle
         type="target"
         position={Position.Top}
         id="default-in"
-        style={{ left: useMultiVlan8Slots ? '20%' : '50%' }}
-        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} !bg-emerald-500`}
+        style={{
+          left: useMultiVlan8Slots ? '20%' : '50%',
+          ...(defaultColor ? { backgroundColor: defaultColor } : {}),
+        }}
+        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} ${hasCustomNetColors ? '' : '!bg-emerald-500'}`}
       />
       <Handle
         type="source"
         position={Position.Bottom}
         id="default-out"
-        style={{ left: useMultiVlan8Slots ? '20%' : '50%' }}
-        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} !bg-sky-500`}
+        style={{
+          left: useMultiVlan8Slots ? '20%' : '50%',
+          ...(defaultColor ? { backgroundColor: defaultColor } : {}),
+        }}
+        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} ${hasCustomNetColors ? '' : '!bg-sky-500'}`}
       />
 
-      {topBotSlots.map((slot) => {
+      {topBotSlots.map((slot, idx) => {
         const pct = topBotPcts[slot];
+        const slotColor = pickTopBottomColor(idx);
         return (
           <React.Fragment key={`tb-${slot}`}>
             <Handle
               type="target"
               position={Position.Top}
               id={`perim-in-top-${slot}`}
-              style={{ left: pct }}
-              className={`${visibilityCls} !bg-emerald-500`}
+              style={{
+                left: pct,
+                ...(slotColor ? { backgroundColor: slotColor } : {}),
+              }}
+              className={`${visibilityCls} ${slotColor ? '' : '!bg-emerald-500'}`}
             />
             <Handle
               type="source"
               position={Position.Top}
               id={`perim-out-top-${slot}`}
-              style={{ left: pct }}
-              className={`${visibilityCls} !bg-sky-500`}
+              style={{
+                left: pct,
+                ...(slotColor ? { backgroundColor: slotColor } : {}),
+              }}
+              className={`${visibilityCls} ${slotColor ? '' : '!bg-sky-500'}`}
             />
             <Handle
               type="target"
               position={Position.Bottom}
               id={`perim-in-bottom-${slot}`}
-              style={{ left: pct }}
-              className={`${visibilityCls} !bg-emerald-500`}
+              style={{
+                left: pct,
+                ...(slotColor ? { backgroundColor: slotColor } : {}),
+              }}
+              className={`${visibilityCls} ${slotColor ? '' : '!bg-emerald-500'}`}
             />
             <Handle
               type="source"
               position={Position.Bottom}
               id={`perim-out-bottom-${slot}`}
-              style={{ left: pct }}
-              className={`${visibilityCls} !bg-sky-500`}
+              style={{
+                left: pct,
+                ...(slotColor ? { backgroundColor: slotColor } : {}),
+              }}
+              className={`${visibilityCls} ${slotColor ? '' : '!bg-sky-500'}`}
             />
           </React.Fragment>
         );
       })}
 
-      {PERIMETER_SLOTS.map((slot) => {
+      {PERIMETER_SLOTS.map((slot, idx) => {
         const pct = SLOT_PERCENTAGES[slot];
+        const leftCol = pickSideColor('left', idx);
+        const rightCol = pickSideColor('right', idx);
         return (
           <React.Fragment key={`lr-${slot}`}>
             <Handle
               type="target"
               position={Position.Left}
               id={`perim-in-left-${slot}`}
-              style={{ top: pct }}
-              className={`${visibilityCls} !bg-emerald-500`}
+              style={{
+                top: pct,
+                ...(leftCol ? { backgroundColor: leftCol } : {}),
+              }}
+              className={`${visibilityCls} ${leftCol ? '' : '!bg-emerald-500'}`}
             />
             <Handle
               type="source"
               position={Position.Left}
               id={`perim-out-left-${slot}`}
-              style={{ top: pct }}
-              className={`${visibilityCls} !bg-sky-500`}
+              style={{
+                top: pct,
+                ...(leftCol ? { backgroundColor: leftCol } : {}),
+              }}
+              className={`${visibilityCls} ${leftCol ? '' : '!bg-sky-500'}`}
             />
             <Handle
               type="target"
               position={Position.Right}
               id={`perim-in-right-${slot}`}
-              style={{ top: pct }}
-              className={`${visibilityCls} !bg-emerald-500`}
+              style={{
+                top: pct,
+                ...(rightCol ? { backgroundColor: rightCol } : {}),
+              }}
+              className={`${visibilityCls} ${rightCol ? '' : '!bg-emerald-500'}`}
             />
             <Handle
               type="source"
               position={Position.Right}
               id={`perim-out-right-${slot}`}
-              style={{ top: pct }}
-              className={`${visibilityCls} !bg-sky-500`}
+              style={{
+                top: pct,
+                ...(rightCol ? { backgroundColor: rightCol } : {}),
+              }}
+              className={`${visibilityCls} ${rightCol ? '' : '!bg-sky-500'}`}
             />
           </React.Fragment>
         );
@@ -372,6 +464,13 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
     : [];
   const allIpsForColor = d.ipLines.filter((ip) => d.showNatIps || !ip.isNat);
   const topAccentColor = allIpsForColor[0]?.colorHex ?? '#10b981';
+  const distinctDeviceNetColors = Array.from(
+    new Set(allIpsForColor.map((ip) => ip.colorHex))
+  );
+  const effectiveNetColors =
+    distinctDeviceNetColors.length > 0
+      ? distinctDeviceNetColors
+      : [topAccentColor];
   const roleLabel = getRoleDisplayLabel(
     d.role,
     d.roleCustomLabels,
@@ -652,7 +751,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             }}
           />
 
-          {renderPerimeterHandles(d.editMode, true)}
+          {renderPerimeterHandles(d.editMode, true, { vlanZones: multiZones })}
 
           {/* Barra dividida por tramos coloreados según cada VLAN configurada en el Switch (ej. VLAN ENEL verde a la izq. | VLAN ISOTROL naranja a la dcha.) */}
           <div className="flex h-full w-full items-stretch overflow-hidden rounded-2xl">
@@ -718,10 +817,12 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             <div className="nodrag absolute -top-3 right-2 flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] shadow dark:border-[#2a3a4e] dark:bg-[#182230]">
               <button
                 type="button"
+                title="Editar dispositivo y bocas"
                 onClick={() => d.onSelectEdit?.(d.deviceId)}
-                className="font-semibold text-slate-700 hover:underline dark:text-slate-200"
+                className="inline-flex items-center gap-0.5 font-semibold text-slate-700 hover:text-emerald-600 hover:underline dark:text-slate-200 dark:hover:text-emerald-400"
               >
-                Ficha
+                <Pencil className="h-2.5 w-2.5" />
+                <span>Ficha</span>
               </button>
               <span>·</span>
               <button
@@ -779,7 +880,9 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           }}
         />
 
-        {renderPerimeterHandles(d.editMode)}
+        {renderPerimeterHandles(d.editMode, false, {
+          networkColors: effectiveNetColors,
+        })}
 
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -824,10 +927,12 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
             <div className="nodrag flex items-center gap-1.5 text-[10px]">
               <button
                 type="button"
+                title="Editar Switch y bocas"
                 onClick={() => d.onSelectEdit?.(d.deviceId)}
-                className="rounded border border-slate-300 bg-white/80 px-2 py-0.5 font-semibold text-slate-700 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
+                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white/80 px-2 py-0.5 font-semibold text-slate-700 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200 dark:hover:text-emerald-400"
               >
-                Ficha
+                <Pencil className="h-2.5 w-2.5" />
+                <span>Ficha</span>
               </button>
               <button
                 type="button"
@@ -884,7 +989,9 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           selected || d.highlighted ? 'ring-2 ring-emerald-500' : ''
         }`}
       >
-        {renderPerimeterHandles(d.editMode)}
+        {renderPerimeterHandles(d.editMode, false, {
+          networkColors: [clusterColor],
+        })}
 
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -962,7 +1069,9 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           : 'border-slate-300 dark:border-[#2a3a4e]'
       }`}
     >
-      {renderPerimeterHandles(d.editMode)}
+      {renderPerimeterHandles(d.editMode, false, {
+        networkColors: effectiveNetColors,
+      })}
 
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -998,17 +1107,41 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         </div>
 
         {d.editMode && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              d.onHideFromDiagram?.(d.deviceId);
-            }}
-            title="Ocultar en el esquema sin borrar del inventario"
-            className="nodrag rounded p-1 text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <EyeOff className="h-3 w-3" />
-          </button>
+          <div className="nodrag flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onSelectIps?.(d.deviceId);
+              }}
+              title="Gestionar IPs, VLANs e interfaces de este dispositivo"
+              className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-700 hover:bg-sky-500/25 dark:text-sky-300"
+            >
+              IPs
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onSelectEdit?.(d.deviceId);
+              }}
+              title="Editar ficha y conexiones por boca / IP / VLAN de este dispositivo"
+              className="rounded p-1 text-slate-500 transition hover:bg-emerald-500/15 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onHideFromDiagram?.(d.deviceId);
+              }}
+              title="Ocultar en el esquema sin borrar del inventario"
+              className="rounded p-1 text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <EyeOff className="h-3 w-3" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -1074,6 +1207,18 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
               d.customDeviceTypes
             );
 
+            const childDistinctColors = Array.from(
+              new Set(
+                child.ipLines
+                  .filter((ip) => d.showNatIps || !ip.isNat)
+                  .map((ip) => ip.colorHex)
+              )
+            );
+            const childLeftColor =
+              childDistinctColors[0] ?? topAccentColor;
+            const childRightColor =
+              childDistinctColors[1] ?? childLeftColor;
+
             return (
               <div
                 key={child.deviceId}
@@ -1082,13 +1227,15 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                 {child.hasLeftCable && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 -left-[22px] h-[2.2px] w-[22px] -translate-y-1/2 bg-emerald-500"
+                    style={{ backgroundColor: childLeftColor }}
+                    className="pointer-events-none absolute top-1/2 -left-[22px] h-[2.2px] w-[22px] -translate-y-1/2"
                   />
                 )}
                 {child.hasRightCable && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 -right-[22px] h-[2.2px] w-[22px] -translate-y-1/2 bg-emerald-500"
+                    style={{ backgroundColor: childRightColor }}
+                    className="pointer-events-none absolute top-1/2 -right-[22px] h-[2.2px] w-[22px] -translate-y-1/2"
                   />
                 )}
 
@@ -1096,29 +1243,45 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                   type="target"
                   position={Position.Left}
                   id={`child-in-left-${child.deviceId}`}
-                  style={{ left: '-22px', top: '50%' }}
-                  className={`${childHandleVisibility} !bg-emerald-500`}
+                  style={{
+                    left: '-22px',
+                    top: '50%',
+                    backgroundColor: childLeftColor,
+                  }}
+                  className={childHandleVisibility}
                 />
                 <Handle
                   type="source"
                   position={Position.Left}
                   id={`child-out-left-${child.deviceId}`}
-                  style={{ left: '-22px', top: '50%' }}
-                  className={`${childHandleVisibility} !bg-sky-500`}
+                  style={{
+                    left: '-22px',
+                    top: '50%',
+                    backgroundColor: childLeftColor,
+                  }}
+                  className={childHandleVisibility}
                 />
                 <Handle
                   type="target"
                   position={Position.Right}
                   id={`child-in-right-${child.deviceId}`}
-                  style={{ right: '-22px', top: '50%' }}
-                  className={`${childHandleVisibility} !bg-emerald-500`}
+                  style={{
+                    right: '-22px',
+                    top: '50%',
+                    backgroundColor: childRightColor,
+                  }}
+                  className={childHandleVisibility}
                 />
                 <Handle
                   type="source"
                   position={Position.Right}
                   id={`child-out-right-${child.deviceId}`}
-                  style={{ right: '-22px', top: '50%' }}
-                  className={`${childHandleVisibility} !bg-sky-500`}
+                  style={{
+                    right: '-22px',
+                    top: '50%',
+                    backgroundColor: childRightColor,
+                  }}
+                  className={childHandleVisibility}
                 />
 
                 <div className="flex items-center justify-between gap-1">

@@ -23,6 +23,7 @@ import type { Device, Installation } from '../../domain/models/entities';
 import { groupRepository } from '../../storage/repositories/groupRepository';
 import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
+import { db } from '../../storage/db';
 import { connectionRepository } from '../../storage/repositories/connectionRepository';
 import { normalizeForSearch, sanitizeText } from '../../utils/sanitize';
 import {
@@ -75,6 +76,8 @@ interface InlineCableDraft {
   localPortType: CablePortType;
   localPortNumber: string;
   localPortName: string;
+  localIpOrVlanToken: string;
+  localIpOrVlanLabel?: string;
   remoteDeviceQuery: string;
   remotePortType: CablePortType;
   remotePortNumber: string;
@@ -135,6 +138,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   const [remotePortNumber, setRemotePortNumber] = useState('1');
   const [cableStateInput, setCableStateInput] =
     useState<ConnectionValidationState>('confirmed');
+  const [cableIpOrVlanToken, setCableIpOrVlanToken] = useState<string>('');
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -149,6 +153,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     setRemotePortType('eth');
     setRemotePortNumber('1');
     setCableStateInput('confirmed');
+    setCableIpOrVlanToken('');
 
     if (editingDevice) {
       setInstallationId(editingDevice.installationId);
@@ -224,6 +229,24 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     []
   );
 
+  const editingDeviceIps = useLiveQuery(
+    () =>
+      editingDevice
+        ? db.ipAddresses.where('deviceId').equals(editingDevice.id).toArray()
+        : Promise.resolve([]),
+    [editingDevice?.id],
+    []
+  );
+
+  const installationNetworks = useLiveQuery(
+    () =>
+      installationId
+        ? db.networks.where('installationId').equals(installationId).toArray()
+        : Promise.resolve([]),
+    [installationId],
+    []
+  );
+
   const existingVendors = useLiveQuery(
     () => deviceRepository.listDistinctVendors(),
     [],
@@ -294,6 +317,24 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         localPortType,
         localPortNumber,
         localPortName: computedLocalPortName,
+        localIpOrVlanToken: cableIpOrVlanToken,
+        localIpOrVlanLabel: (() => {
+          if (!cableIpOrVlanToken) return undefined;
+          if (cableIpOrVlanToken.startsWith('ip:')) {
+            const ipObj = editingDeviceIps.find(
+              (x) => x.id === cableIpOrVlanToken.slice(3)
+            );
+            return ipObj ? `${ipObj.address}/${ipObj.prefixLength}` : undefined;
+          }
+          if (cableIpOrVlanToken.startsWith('vlan:')) {
+            const vNum = Number(cableIpOrVlanToken.slice(5));
+            const netObj = installationNetworks.find((n) => n.vlanId === vNum);
+            return netObj
+              ? `VLAN ${vNum} (${netObj.cidr})`
+              : `VLAN ${vNum}`;
+          }
+          return undefined;
+        })(),
         remoteDeviceQuery: cleanRemoteQuery,
         remotePortType,
         remotePortNumber,
@@ -467,14 +508,31 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 ? 'RS-232'
                 : undefined;
 
+          const chosenSrcIpId = draft.localIpOrVlanToken?.startsWith('ip:')
+            ? draft.localIpOrVlanToken.slice(3)
+            : undefined;
+          const chosenVlanId = draft.localIpOrVlanToken?.startsWith('vlan:')
+            ? Number(draft.localIpOrVlanToken.slice(5)) || undefined
+            : chosenSrcIpId
+              ? editingDeviceIps.find((x) => x.id === chosenSrcIpId)?.vlanId
+              : undefined;
+
+          if (chosenVlanId !== undefined && localIface.nativeVlanId !== chosenVlanId) {
+            await interfaceRepository.update(localIface.id, {
+              nativeVlanId: chosenVlanId,
+            });
+          }
+
           await connectionRepository.create({
             installationId: savedDevice.installationId,
             sourceDeviceId: savedDevice.id,
             sourceInterfaceId: localIface.id,
             sourcePortLabel: localIface.name,
+            sourceIpId: chosenSrcIpId,
             targetDeviceId: peer.id,
             targetInterfaceId: remoteIface.id,
             targetPortLabel: remoteIface.name,
+            associatedVlanId: chosenVlanId,
             mediumType: resolvedMedium,
             protocolLabel: conversionProto,
             validationState: draft.validationState,
@@ -782,7 +840,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 className="flex items-center gap-1 text-xs font-semibold text-sky-800 dark:text-sky-300"
               >
                 <Shield className="h-3.5 w-3.5" />
-                <span>Firewall que le hace NAT (enlace externo)</span>
+                <span>NAT (enlace externo)</span>
               </label>
               <select
                 id="dev-nat-fw"
@@ -939,10 +997,36 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               </div>
             </div>
 
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-slate-500">
-                  Estado inicial del cable y bocas:
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  IP / Red / VLAN de esta boca:
+                </span>
+                <select
+                  aria-label="IP o VLAN asociada a esta boca"
+                  disabled={readOnly || submitting}
+                  value={cableIpOrVlanToken}
+                  onChange={(e) => setCableIpOrVlanToken(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                >
+                  <option value="">Automática según subred</option>
+                  {editingDeviceIps.map((ip) => (
+                    <option key={ip.id} value={`ip:${ip.id}`}>
+                      IP {ip.address}/{ip.prefixLength}
+                      {ip.vlanId !== undefined ? ` (VLAN ${ip.vlanId})` : ''}
+                    </option>
+                  ))}
+                  {installationNetworks
+                    .filter((n) => n.vlanId !== undefined)
+                    .map((n) => (
+                      <option key={n.id} value={`vlan:${n.vlanId}`}>
+                        VLAN {n.vlanId} · {n.name} ({n.cidr})
+                      </option>
+                    ))}
+                </select>
+
+                <span className="ml-1 text-[11px] text-slate-500">
+                  Estado:
                 </span>
                 <select
                   aria-label="Estado de validación del cable y puerto"
@@ -993,7 +1077,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-[#223042] dark:bg-[#182230]"
                   >
                     <span className="font-mono">
-                      <strong>{c.localPortName}</strong> ↔ {c.remoteDeviceQuery} [
+                      <strong>{c.localPortName}</strong>
+                      {c.localIpOrVlanLabel ? ` (${c.localIpOrVlanLabel})` : ''} ↔{' '}
+                      {c.remoteDeviceQuery} [
                       <strong>{c.remotePortName}</strong>] ·{' '}
                       <span className="text-[11px] text-slate-500">
                         {CONNECTION_STATE_LABELS[c.validationState]}

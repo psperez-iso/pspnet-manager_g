@@ -197,9 +197,12 @@ export interface Connection {
   sourceDeviceId: string;
   sourceInterfaceId?: string;
   sourcePortLabel?: string;
+  sourceIpId?: string;
   targetDeviceId: string;
   targetInterfaceId?: string;
   targetPortLabel?: string;
+  targetIpId?: string;
+  associatedVlanId?: number;
   mediumType: ConnectionMediumType;
   protocolLabel?: string;
   validationState: ConnectionValidationState;

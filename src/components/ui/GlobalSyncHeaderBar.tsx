@@ -355,7 +355,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
   const peersPending = multiReport.peersWithPendingChanges;
 
   return (
-    <div className="relative flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+    <div className="relative flex flex-nowrap items-center justify-end gap-2">
       <FloatingTopNotice
         message={syncBadgeText}
         variant="success"
@@ -372,7 +372,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
         >
           <Undo2 className="h-3.5 w-3.5 text-amber-500" />
-          <span>Deshacer cambio</span>
+          <span className="whitespace-nowrap">Deshacer cambio</span>
         </button>
       )}
 
@@ -386,7 +386,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
           className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
         >
           <Redo2 className="h-3.5 w-3.5" />
-          <span>Revertir cambio</span>
+          <span className="whitespace-nowrap">Revertir cambio</span>
         </button>
       )}
 
@@ -552,7 +552,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
       )}
 
       {showDetailsPopover && (
-        <div className="absolute top-10 right-0 z-50 w-[520px] max-w-[95vw] rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xl dark:border-[#2a3a4e] dark:bg-[#182230]">
+        <div className="absolute top-10 right-0 z-50 max-h-[86vh] w-[540px] max-w-[94vw] overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-200 bg-white p-4 text-xs whitespace-normal break-words shadow-2xl dark:border-[#2a3a4e] dark:bg-[#182230]">
           <div className="flex items-start justify-between gap-2">
             <span
               className={`font-bold ${
@@ -578,7 +578,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
             </button>
           </div>
 
-          <p className="mt-1.5 leading-relaxed font-medium text-slate-700 dark:text-slate-200">
+          <p className="mt-1.5 leading-relaxed font-medium break-words text-slate-700 dark:text-slate-200">
             {isOrangeWorking
               ? `Partiste de un sistema 100 % sincronizado con el backup en esta sesión y estás realizando modificaciones locales. ${health.message}`
               : health.message}
@@ -791,7 +791,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 whitespace-normal break-words shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <div className="flex items-center gap-2">
                 <Upload className="h-5 w-5 text-emerald-500" />
@@ -811,7 +811,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
             <div className="mt-4 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
               <p>
                 ¿Seguro que deseas importar y restaurar los datos desde{' '}
-                <strong className="font-mono text-slate-900 dark:text-white">
+                <strong className="font-mono break-all text-slate-900 dark:text-white">
                   {pendingJsonImport.fileName}
                 </strong>{' '}
                 ({pendingJsonImport.sourceLabel})?
@@ -881,7 +881,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 whitespace-normal break-words shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#223042]">
               <div className="flex items-center gap-2">
                 {confirmHistoryModal.mode === 'undo' ? (
@@ -912,7 +912,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
               </p>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
-                <div className="font-bold text-slate-900 dark:text-white">
+                <div className="font-bold break-words text-slate-900 dark:text-white">
                   {confirmHistoryModal.checkpoint.label}
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -921,7 +921,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
                     {formatDateTimeEs(confirmHistoryModal.checkpoint.createdAt)}
                   </strong>
                 </div>
-                <div className="mt-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                <div className="mt-1 font-mono text-[11px] leading-relaxed whitespace-normal break-words text-emerald-700 dark:text-emerald-300">
                   Estado destino: {confirmHistoryModal.checkpoint.countsSummary}
                 </div>
               </div>
