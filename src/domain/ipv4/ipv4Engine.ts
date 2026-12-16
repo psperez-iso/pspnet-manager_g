@@ -34,8 +34,41 @@ export interface AddressingValidationIssue {
  * Convierte una dirección IPv4 válida `A.B.C.D` en entero sin signo de 32 bits (`0` a `4294967295`).
  * Devuelve `null` si el formato es inválido, tiene octetos con ceros ambiguos malformados o supera 255.
  */
+/**
+ * Recupera máscaras o direcciones IPv4 cuyos puntos decimales fueron eliminados por Excel
+ * en configuración regional española al interpretar bloques de 3 cifras como separadores de miles
+ * (ej. `255.255.255.240` guardado como número `255255255240`, o `192.168.160.254` como `192168160254`).
+ */
+export function recoverExcelDotStrippedIpv4(rawInput: string | number | null | undefined): string {
+  const clean = sanitizeText(
+    typeof rawInput === 'number' && Number.isFinite(rawInput)
+      ? Math.trunc(rawInput).toString()
+      : String(rawInput ?? '')
+  );
+  if (!clean || clean.includes('.') || clean.includes('/')) return clean;
+  if (!/^\d{10,12}$/.test(clean)) return clean;
+
+  const o4 = Number(clean.slice(-3));
+  const o3 = Number(clean.slice(-6, -3));
+  const o2 = Number(clean.slice(-9, -6));
+  const o1 = Number(clean.slice(0, -9));
+  if (
+    o1 >= 0 &&
+    o1 <= 255 &&
+    o2 >= 0 &&
+    o2 <= 255 &&
+    o3 >= 0 &&
+    o3 <= 255 &&
+    o4 >= 0 &&
+    o4 <= 255
+  ) {
+    return `${o1}.${o2}.${o3}.${o4}`;
+  }
+  return clean;
+}
+
 export function parseIpv4ToInt(rawIp: string | null | undefined): number | null {
-  const clean = sanitizeText(rawIp);
+  const clean = recoverExcelDotStrippedIpv4(rawIp);
   const match = IPV4_OCTET_REGEX.exec(clean);
   if (!match) return null;
 
@@ -129,9 +162,14 @@ export function parsePrefixOrMask(
   rawInput: string | number | null | undefined
 ): number | null {
   if (typeof rawInput === 'number') {
-    return Number.isInteger(rawInput) && rawInput >= 0 && rawInput <= 32
-      ? rawInput
-      : null;
+    if (Number.isInteger(rawInput) && rawInput >= 0 && rawInput <= 32) {
+      return rawInput;
+    }
+    const recoveredFromNum = recoverExcelDotStrippedIpv4(rawInput);
+    if (recoveredFromNum.includes('.')) {
+      return maskToPrefix(recoveredFromNum);
+    }
+    return null;
   }
 
   const clean = sanitizeText(rawInput);
@@ -142,7 +180,7 @@ export function parsePrefixOrMask(
     return num >= 0 && num <= 32 ? num : null;
   }
 
-  return maskToPrefix(clean);
+  return maskToPrefix(recoverExcelDotStrippedIpv4(clean));
 }
 
 /**

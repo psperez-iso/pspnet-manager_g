@@ -89,7 +89,8 @@ export async function runLocalCanvasOcrOnImageFile(
       const maxC = Math.max(r, g, b);
       const minC = Math.min(r, g, b);
       const saturation = maxC > 0 ? (maxC - minC) / maxC : 0;
-      if (lum < 145 && saturation < 0.52) {
+      const isRedCabinetTitle = r > 160 && g < 75 && b < 75;
+      if ((lum < 145 && saturation < 0.52) || isRedCabinetTitle) {
         bin[i] = 1;
       }
     }

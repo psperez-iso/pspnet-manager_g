@@ -12,6 +12,7 @@ import type {
   IpCategory,
 } from '../../domain/models/catalogs';
 import { WIND_TECHNOLOGISTS } from '../../domain/models/catalogs';
+import { applyLearnedRulesToDraftDevices } from './localDiagramLearningService';
 import type { InstallationTemplateKind } from './smartTemplatesService';
 import {
   extractVisioVsdStringsLocal,
@@ -72,7 +73,7 @@ export interface ExternalDraftDeviceEntry {
   ips: ExternalDraftIpEntry[];
   notes: string;
   sourceSection: string;
-  /** Permite separar este equipo concreto en equipos independientes (acción individual por fila) */
+  unifyIntoDeviceId?: string;
   canSplitIndividually: boolean;
 }
 
@@ -127,9 +128,16 @@ export interface ExternalConversionDraft {
   installationCode: string;
   installationLocation: string;
   installationNameDetected: boolean;
+  evacuationSubstationName?: string;
   nominalPowerMw?: number;
   releasedPowerMw?: number;
   detectedTechnologist?: string;
+  avifaunaManualList?: string;
+  avifaunaAutoList?: string;
+  avifaunaAutoTechnologist?: string;
+  chiropteraList?: string;
+  chiropteraTechnologist?: string;
+  learnedRulesAppliedCount?: number;
   detectedTurbineCount?: number;
   detectedCtCount?: number;
   detectedInverterCount?: number;
@@ -338,7 +346,8 @@ export function inferDeviceRoleFromText(
   }
   if (/\b(ups|sai)\b/.test(norm)) return 'ups';
   if (/\b(puesto|pc|workstation|toma oficina)\b/.test(norm)) return 'pc';
-  if (/\b(servidor|server|cms|opc)\b/.test(norm)) return 'server';
+  if (/\b(red aeros|servidor opc|opc server|red tecnologo)\b/.test(norm)) return 'technologist';
+  if (/\b(servidor|server|cms)\b/.test(norm)) return 'server';
   return 'other';
 }
 
@@ -608,25 +617,30 @@ export async function parseExternalDocumentToDraft(params: {
             .map((s) => s.id)
         );
 
+  let built: ExternalConversionDraft;
   if (inspection.format === 'excel') {
-    return parseExternalExcelWorkbook(fileName, bytes, chosenIds);
-  }
-  if (inspection.format === 'visio_vsdx') {
-    return parseVisioVsdxArchive(fileName, bytes, chosenIds);
-  }
-  if (inspection.format === 'visio_vsd') {
-    return parseVisioLegacyVsdBinary(fileName, bytes);
-  }
-  if (inspection.format === 'pdf') {
-    return parsePdfDiagramDocument(
+    built = parseExternalExcelWorkbook(fileName, bytes, chosenIds);
+  } else if (inspection.format === 'visio_vsdx') {
+    built = await parseVisioVsdxArchive(fileName, bytes, chosenIds);
+  } else if (inspection.format === 'visio_vsd') {
+    built = parseVisioLegacyVsdBinary(fileName, bytes);
+  } else if (inspection.format === 'pdf') {
+    built = await parsePdfDiagramDocument(
       fileName,
       bytes,
       chosenIds,
       inspection.requiresOcrWarning,
       ocrSupplementalText
     );
+  } else {
+    built = parseImageDiagramDocument(fileName, bytes, ocrSupplementalText);
   }
-  return parseImageDiagramDocument(fileName, bytes, ocrSupplementalText);
+
+  const learnedRes = applyLearnedRulesToDraftDevices(built.devices);
+  if (learnedRes.appliedCount > 0) {
+    built.learnedRulesAppliedCount = learnedRes.appliedCount;
+  }
+  return built;
 }
 
 // ============================================================================
@@ -1290,6 +1304,12 @@ interface VsdxShapeNode {
   y: number;
   w: number;
   h: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  linePattern: string;
+  charColor: string;
   text: string;
 }
 
@@ -1323,8 +1343,23 @@ async function parseVisioVsdxArchive(
     const xmlStr = decoder.decode(xmlBytes);
     const shapes = extractShapesFromVsdxPageXml(xmlStr);
 
-    // 1. Detectar título del cajetín, armarios y buses/switches principales
-    const cabinetAnchors: Array<{ name: string; x: number; y: number }> = [];
+    const dashedBoxes = shapes.filter(
+      (s) =>
+        !s.text &&
+        s.linePattern !== '' &&
+        s.linePattern !== '0' &&
+        s.linePattern !== '1' &&
+        s.w >= 1.1 &&
+        s.h >= 0.9 &&
+        (s.x0 > 0.05 || s.y0 > 0.05)
+    );
+
+    const cabinetZones: Array<{
+      name: string;
+      x: number;
+      y: number;
+      box?: { x0: number; y0: number; x1: number; y1: number; area: number };
+    }> = [];
     const portLabels: Array<{ port: string; x: number; y: number }> = [];
     let mainSwitchName = '';
 
@@ -1350,9 +1385,22 @@ async function parseVisioVsdxArchive(
         continue;
       }
 
-      // Detectar etiquetas de Armarios o Salas
+      const isRedLabelInsideDashed =
+        /^#(ff0000|e[0-9a-f]0000|c00000)$/i.test(sh.charColor) &&
+        !/\b(\d{1,3}\.){3}\d{1,3}\b/.test(fullOneLine) &&
+        dashedBoxes.some(
+          (db) =>
+            sh.x >= db.x0 - 0.15 &&
+            sh.x <= db.x1 + 0.15 &&
+            sh.y >= db.y0 - 0.15 &&
+            sh.y <= db.y1 + 0.15
+        );
+
       if (
-        /^\b(ARMARIO|SALA|CUADRO|RACK|EDIFICIO|CT\s*\d+)\b/i.test(fullOneLine) &&
+        (isRedLabelInsideDashed ||
+          /^\b(ARMARIO|SALA|CUADRO|RACK|EDIFICIO|CT\s*\d+)\b/i.test(
+            fullOneLine
+          )) &&
         !/\b(\d{1,3}\.){3}\d{1,3}\b/.test(fullOneLine)
       ) {
         const cabName = sanitizeText(fullOneLine);
@@ -1366,7 +1414,30 @@ async function parseVisioVsdxArchive(
             sourceSection: shortId,
           });
         }
-        cabinetAnchors.push({ name: cabName, x: sh.x, y: sh.y });
+
+        const enclosingBoxes = dashedBoxes
+          .filter(
+            (db) =>
+              sh.x >= db.x0 - 0.15 &&
+              sh.x <= db.x1 + 0.15 &&
+              sh.y >= db.y0 - 0.15 &&
+              sh.y <= db.y1 + 0.15
+          )
+          .map((db) => ({
+            x0: db.x0,
+            y0: db.y0,
+            x1: db.x1,
+            y1: db.y1,
+            area: db.w * db.h,
+          }))
+          .sort((a, b) => a.area - b.area);
+
+        cabinetZones.push({
+          name: cabName,
+          x: sh.x,
+          y: sh.y,
+          box: enclosingBoxes[0],
+        });
         continue;
       }
 
@@ -1418,18 +1489,33 @@ async function parseVisioVsdxArchive(
         if (seenDeviceKeys.has(dedupKey)) continue;
         seenDeviceKeys.add(dedupKey);
 
-        // Asignar armario más cercano por geometría espacial (PinX, PinY)
-        if (!parsedNode.device.cabinetName && cabinetAnchors.length > 0) {
-          let bestCab = '';
-          let bestDist = Infinity;
-          for (const cab of cabinetAnchors) {
-            const dist = Math.hypot(sh.x - cab.x, sh.y - cab.y);
-            if (dist < bestDist && dist <= 4.6) {
-              bestDist = dist;
-              bestCab = cab.name;
+        if (!parsedNode.device.cabinetName && cabinetZones.length > 0) {
+          const containingZones = cabinetZones
+            .filter(
+              (cz) =>
+                cz.box &&
+                sh.x >= cz.box.x0 - 0.12 &&
+                sh.x <= cz.box.x1 + 0.12 &&
+                sh.y >= cz.box.y0 - 0.12 &&
+                sh.y <= cz.box.y1 + 0.12
+            )
+            .sort((a, b) => a.box!.area - b.box!.area);
+
+          if (containingZones.length > 0) {
+            parsedNode.device.cabinetName = containingZones[0].name;
+          } else {
+            let bestCab = '';
+            let bestDist = Infinity;
+            for (const cab of cabinetZones) {
+              if (cab.box) continue;
+              const dist = Math.hypot(sh.x - cab.x, sh.y - cab.y);
+              if (dist < bestDist && dist <= 3.8) {
+                bestDist = dist;
+                bestCab = cab.name;
+              }
             }
+            parsedNode.device.cabinetName = bestCab;
           }
-          parsedNode.device.cabinetName = bestCab;
         }
 
         if (
@@ -1508,26 +1594,53 @@ function extractShapesFromVsdxPageXml(xmlStr: string): VsdxShapeNode[] {
     const idM = attrs.match(/\bID="([^"]+)"/i);
     const nameUM = attrs.match(/\bNameU="([^"]+)"/i);
 
-    const getCellNum = (cellName: string): number => {
+    const getCellStr = (cellName: string): string => {
       const cm = body.match(
         new RegExp(`<Cell\\b[^>]*\\bN="${cellName}"[^>]*\\bV="([^"]+)"`, 'i')
       );
-      return cm ? Number(cm[1]) || 0 : 0;
+      return cm ? cm[1] : '';
     };
+    const getCellNum = (cellName: string, fallback = 0): number => {
+      const raw = getCellStr(cellName);
+      if (!raw) return fallback;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    const px = getCellNum('PinX', 0);
+    const py = getCellNum('PinY', 0);
+    const w = getCellNum('Width', 0);
+    const h = getCellNum('Height', 0);
+    const locPx = getCellNum('LocPinX', w * 0.5);
+    const locPy = getCellNum('LocPinY', h * 0.5);
+    const linePattern = getCellStr('LinePattern');
+
+    const charSecM = body.match(
+      /<Section\b[^>]*\bN="Character"[^>]*>([\s\S]*?)<\/Section>/i
+    );
+    const charColM = charSecM
+      ? charSecM[1].match(/<Cell\b[^>]*\bN="Color"[^>]*\bV="([^"]+)"/i)
+      : null;
+    const charColor = charColM ? charColM[1] : '';
 
     const textM = body.match(/<Text\b[^>]*>([\s\S]*?)<\/Text>/i);
     const cleanText = textM
-      ? decodeXmlEntities(textM[1].replace(/<[^>]+>/g, ''))
-          .trim()
+      ? decodeXmlEntities(textM[1].replace(/<[^>]+>/g, '')).trim()
       : '';
 
     results.push({
       id: idM ? idM[1] : '',
       nameU: nameUM ? nameUM[1] : '',
-      x: getCellNum('PinX'),
-      y: getCellNum('PinY'),
-      w: getCellNum('Width'),
-      h: getCellNum('Height'),
+      x: px,
+      y: py,
+      w,
+      h,
+      x0: px - locPx,
+      y0: py - locPy,
+      x1: px - locPx + w,
+      y1: py - locPy + h,
+      linePattern,
+      charColor,
       text: cleanText,
     });
   }
@@ -1818,6 +1931,25 @@ function buildDraftFromFreeformStrings(params: {
       if (inlineParsed.device) {
         registerDeviceOrMergeIps(inlineParsed.device);
       }
+      i += 1;
+      continue;
+    }
+
+    if (/^(router\s+vsat|red\s+aeros)$/i.test(cur)) {
+      registerDeviceOrMergeIps({
+        id: generateId(),
+        selected: true,
+        name: sanitizeText(cur),
+        role: inferDeviceRoleFromText(cur),
+        vendor: inferVendorFromText(cur),
+        model: '',
+        serialNumber: '',
+        cabinetName: '',
+        ips: [],
+        notes: '',
+        sourceSection: sectionName,
+        canSplitIndividually: false,
+      });
       i += 1;
       continue;
     }
@@ -2311,6 +2443,53 @@ export function mergeDraftDevicesIntoOne(
       nextDevices.push(dev);
     }
   }
+
+  return {
+    ...draft,
+    devices: nextDevices,
+  };
+}
+
+
+export function transferDraftDeviceIpsToAnotherDevice(
+  draft: ExternalConversionDraft,
+  sourceDeviceId: string,
+  targetDeviceId: string
+): ExternalConversionDraft {
+  if (!sourceDeviceId || !targetDeviceId || sourceDeviceId === targetDeviceId) {
+    return draft;
+  }
+  const src = draft.devices.find((d) => d.id === sourceDeviceId);
+  const dst = draft.devices.find((d) => d.id === targetDeviceId);
+  if (!src || !dst) return draft;
+
+  const mergedIps: ExternalDraftIpEntry[] = [...dst.ips];
+  for (const ip of src.ips) {
+    if (
+      ip.address.trim() &&
+      !mergedIps.some((existing) => existing.address === ip.address)
+    ) {
+      mergedIps.push({
+        ...ip,
+        id: generateId(),
+        functionalLabel: ip.functionalLabel || src.name,
+      });
+    }
+  }
+
+  const nextDevices = draft.devices
+    .filter((d) => d.id !== sourceDeviceId)
+    .map((d) =>
+      d.id === targetDeviceId
+        ? {
+            ...d,
+            ips: mergedIps,
+            canSplitIndividually: mergedIps.length > 1,
+          }
+        : d.unifyIntoDeviceId === sourceDeviceId
+          ? { ...d, unifyIntoDeviceId: targetDeviceId }
+          : d
+    );
 
   return {
     ...draft,

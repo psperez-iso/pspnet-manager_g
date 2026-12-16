@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BrainCircuit,
   Cable,
   Check,
   CheckCircle2,
@@ -10,8 +11,8 @@ import {
   FileText,
   FolderTree,
   GitFork,
-  GitMerge,
   Layers,
+  Link2,
   Network,
   Plus,
   RefreshCw,
@@ -28,6 +29,8 @@ import {
   parsePrefixOrMask,
 } from '../../domain/ipv4/ipv4Engine';
 import {
+  DEFAULT_AVIFAUNA_TECHNOLOGISTS,
+  DEFAULT_CHIROPTERA_TECHNOLOGISTS,
   DEVICE_ROLE_LABELS,
   GROUP_TYPE_LABELS,
   GROUP_TYPES,
@@ -40,15 +43,16 @@ import {
   type IpCategory,
 } from '../../domain/models/catalogs';
 import type { Installation } from '../../domain/models/entities';
+import { SpainLocationAutocomplete } from '../../components/ui/SpainLocationAutocomplete';
 import { generateId } from '../../utils/id';
 import type { InstallationTemplateKind } from './smartTemplatesService';
 import {
   buildInstallationAcronym,
   inspectExternalDocumentStructure,
-  mergeDraftDevicesIntoOne,
   normalizeCanonicalInstallationName,
   parseExternalDocumentToDraft,
   splitDraftDeviceIpsIndividually,
+  transferDraftDeviceIpsToAnotherDevice,
   type ExternalConversionDraft,
   type ExternalDocumentInspection,
   type ExternalDraftDeviceEntry,
@@ -62,6 +66,7 @@ import {
   importDraftDirectlyToInstallation,
 } from './smartTemplateConverterService';
 import { runLocalCanvasOcrOnImageFile } from './localDiagramImageOcr';
+import { loadLocalDiagramLearningMemory } from './localDiagramLearningService';
 
 interface ExternalDiagramConverterPanelProps {
   installations: Installation[];
@@ -71,6 +76,15 @@ interface ExternalDiagramConverterPanelProps {
 }
 
 type ReviewModalTab = 'devices' | 'cabinets' | 'networks' | 'links';
+
+const ETH_PORT_OPTIONS: string[] = [
+  '',
+  ...Array.from({ length: 48 }, (_, i) => `ETH ${i + 1}`),
+  'FO 1',
+  'FO 2',
+  'COM 1',
+  'COM 2',
+];
 
 function prefixToDottedMask(prefixLength: number): string {
   return computeNetworkFromIpAndPrefix(0, prefixLength).subnetMask;
@@ -95,22 +109,25 @@ export const ExternalDiagramConverterPanel: React.FC<
   );
   const [reviewAllSections, setReviewAllSections] = useState<boolean>(false);
 
-  // Soporte visual y texto asistido cuando es imagen o PDF escaneado
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string>('');
   const [ocrAssistedText, setOcrAssistedText] = useState<string>('');
 
-  // Estado de la ventana emergente de revisión, consultas y edición
   const [draft, setDraft] = useState<ExternalConversionDraft | null>(null);
   const [reviewModalOpen, setReviewModalOpen] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<ReviewModalTab>('devices');
   const [installationConfirmed, setInstallationConfirmed] =
     useState<boolean>(false);
   const [directTargetInstallationId, setDirectTargetInstallationId] =
-    useState<string>('');
+    useState<string>(CREATE_NEW_INSTALLATION_TARGET);
   const [includeLinksOnDirectImport, setIncludeLinksOnDirectImport] =
     useState<boolean>(true);
-  const [mergeCandidateIds, setMergeCandidateIds] = useState<Set<string>>(
-    new Set()
+  const [transferTargetByDevId, setTransferTargetByDevId] = useState<
+    Record<string, string>
+  >({});
+
+  const learningStats = useMemo(
+    () => loadLocalDiagramLearningMemory(),
+    [draft, reviewModalOpen]
   );
 
   const sortedRoleOptions = useMemo(
@@ -122,6 +139,51 @@ export const ExternalDiagramConverterPanel: React.FC<
       ),
     []
   );
+
+  const sortedWindTechnologists = useMemo(
+    () =>
+      [...WIND_TECHNOLOGISTS].sort((a, b) =>
+        a.localeCompare(b, 'es', { sensitivity: 'base' })
+      ),
+    []
+  );
+
+  const sortedAvifaunaTechs = useMemo(
+    () =>
+      [...DEFAULT_AVIFAUNA_TECHNOLOGISTS].sort((a, b) =>
+        a.localeCompare(b, 'es', { sensitivity: 'base' })
+      ),
+    []
+  );
+
+  const sortedChiropteraTechs = useMemo(
+    () =>
+      [...DEFAULT_CHIROPTERA_TECHNOLOGISTS].sort((a, b) =>
+        a.localeCompare(b, 'es', { sensitivity: 'base' })
+      ),
+    []
+  );
+
+  const substationInstallations = useMemo(
+    () =>
+      installations
+        .filter((i) => i.type === 'substation')
+        .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true })),
+    [installations]
+  );
+
+  const handleCancelAndResetExternal = () => {
+    setReviewModalOpen(false);
+    setLoadedFile(null);
+    setInspection(null);
+    setDraft(null);
+    setSelectedSectionIds(new Set());
+    setReviewAllSections(false);
+    setImagePreviewUrl('');
+    setOcrAssistedText('');
+    setInstallationConfirmed(false);
+    setTransferTargetByDevId({});
+  };
 
   const handleSelectExternalFile = async (file: File) => {
     setBusy(true);
@@ -150,8 +212,6 @@ export const ExternalDiagramConverterPanel: React.FC<
         setOcrAssistedText('');
       }
 
-      // Si el documento tiene solo 1 pestaña/página, abrimos directamente la ventana emergente de análisis;
-      // si tiene más de 1 pestaña (Excel multi-hoja) o más de 1 página (Visio/PDF), dejamos elegir pestañas o pulsar Analizar.
       if (info.sections.length <= 1) {
         await executeDraftAnalysis({
           fileName: file.name,
@@ -188,10 +248,9 @@ export const ExternalDiagramConverterPanel: React.FC<
 
       setDraft(builtDraft);
       setInstallationConfirmed(false);
-      setMergeCandidateIds(new Set());
+      setTransferTargetByDevId({});
       setActiveTab('devices');
 
-      // Si el nombre coincide con alguna instalación ya creada en la app, preseleccionarla; si no (o si aún hay 0 instalaciones), preseleccionar Crear nueva instalación
       const matchedInst = installations.find(
         (i) =>
           builtDraft.installationName &&
@@ -237,7 +296,9 @@ export const ExternalDiagramConverterPanel: React.FC<
     }
   };
 
-  const updateInstallationKindAndPrefix = (nextKind: InstallationTemplateKind) => {
+  const updateInstallationKindAndPrefix = (
+    nextKind: InstallationTemplateKind
+  ) => {
     if (!draft) return;
     const renamed = draft.installationName.trim()
       ? normalizeCanonicalInstallationName(draft.installationName, nextKind)
@@ -367,25 +428,90 @@ export const ExternalDiagramConverterPanel: React.FC<
   const handleSplitSingleDevice = (devId: string) => {
     if (!draft) return;
     setDraft(splitDraftDeviceIpsIndividually(draft, devId));
-    setMergeCandidateIds((prev) => {
-      const next = new Set(prev);
-      next.delete(devId);
-      return next;
+  };
+
+  const handleTransferIpsToTarget = (sourceDevId: string) => {
+    if (!draft) return;
+    const targetId = transferTargetByDevId[sourceDevId];
+    if (!targetId) return;
+    setDraft(transferDraftDeviceIpsToAnotherDevice(draft, sourceDevId, targetId));
+    setTransferTargetByDevId((prev) => {
+      const copy = { ...prev };
+      delete copy[sourceDevId];
+      return copy;
     });
   };
 
-  const handleMergeSelectedRows = () => {
-    if (!draft || mergeCandidateIds.size < 2) return;
-    setDraft(mergeDraftDevicesIntoOne(draft, Array.from(mergeCandidateIds)));
-    setMergeCandidateIds(new Set());
+  const handleAddNetworkVlan = () => {
+    if (!draft) return;
+    setDraft({
+      ...draft,
+      networks: [
+        ...draft.networks,
+        {
+          id: generateId(),
+          selected: true,
+          name: `VLAN_${draft.networks.length + 1}`,
+          cidr: '192.168.1.0/24',
+          prefixLength: 24,
+          vlanId: 10 + draft.networks.length,
+          sourceSection: 'Manual',
+        },
+      ],
+    });
   };
 
-  const ensureInstallationConfirmed = (): ExternalConversionDraft | null => {
+  const handleAddEthLink = () => {
+    if (!draft) return;
+    const activeDevs = draft.devices.filter((d) => d.selected);
+    const srcName = activeDevs[0]?.name ?? '';
+    const dstName = activeDevs[1]?.name ?? activeDevs[0]?.name ?? '';
+    setDraft({
+      ...draft,
+      links: [
+        ...draft.links,
+        {
+          id: generateId(),
+          selected: true,
+          sourceDeviceName: srcName,
+          sourcePortLabel: 'ETH 1',
+          targetDeviceName: dstName,
+          targetPortLabel: 'ETH 1',
+          mediumType: 'ethernet',
+          sourceSection: 'Manual',
+        },
+      ],
+    });
+  };
+
+  const isExistingTargetSelected =
+    Boolean(directTargetInstallationId) &&
+    directTargetInstallationId !== CREATE_NEW_INSTALLATION_TARGET;
+
+  const selectedExistingInstallation = useMemo(
+    () =>
+      isExistingTargetSelected
+        ? installations.find((i) => i.id === directTargetInstallationId)
+        : undefined,
+    [directTargetInstallationId, installations, isExistingTargetSelected]
+  );
+
+  const prepareValidatedDraft = (
+    requireNewCreationFields: boolean
+  ): ExternalConversionDraft | null => {
     if (!draft) return null;
+    if (!requireNewCreationFields && selectedExistingInstallation) {
+      return {
+        ...draft,
+        installationName:
+          draft.installationName.trim() || selectedExistingInstallation.name,
+      };
+    }
+
     const cleanName = draft.installationName.trim();
     if (!cleanName) {
       onError(
-        'Indica el nombre de la instalación en la parte superior de la ventana antes de generar la plantilla.'
+        'Indica el nombre de la instalación en el bloque superior antes de continuar.'
       );
       return null;
     }
@@ -405,12 +531,12 @@ export const ExternalDiagramConverterPanel: React.FC<
   };
 
   const handleDownloadNetworkTemplate = async () => {
-    const ready = ensureInstallationConfirmed();
+    const ready = prepareValidatedDraft(!isExistingTargetSelected);
     if (!ready) return;
     try {
       const fn = await downloadFilledNetworkTemplateFromDraft(ready);
       onFeedback(
-        `Plantilla Oficial de Red generada y descargada: «${fn}» (lista para usar en Plantillas Inteligentes).`
+        `Plantilla Oficial de Red generada y descargada: «${fn}» (incluye bocas ETH, unificación y aprendizaje local guardado).`
       );
     } catch (err) {
       onError(
@@ -422,8 +548,17 @@ export const ExternalDiagramConverterPanel: React.FC<
   };
 
   const handleDownloadInstallationTemplate = async () => {
-    const ready = ensureInstallationConfirmed();
+    const ready = prepareValidatedDraft(!isExistingTargetSelected);
     if (!ready) return;
+    if (
+      ready.installationKind === 'wind' &&
+      !ready.detectedTechnologist?.trim()
+    ) {
+      onError(
+        'Selecciona primero el Tecnólogo Eólico en el bloque de la instalación para generar la Plantilla de Instalación Eólica.'
+      );
+      return;
+    }
     try {
       const fn = await downloadFilledInstallationTemplateFromDraft(ready);
       onFeedback(
@@ -439,7 +574,7 @@ export const ExternalDiagramConverterPanel: React.FC<
   };
 
   const handleDownloadTurbinesTemplate = async () => {
-    const ready = ensureInstallationConfirmed();
+    const ready = prepareValidatedDraft(!isExistingTargetSelected);
     if (!ready) return;
     try {
       const fn = await downloadFilledTurbinesTemplateFromDraft(ready);
@@ -455,8 +590,22 @@ export const ExternalDiagramConverterPanel: React.FC<
 
   const handleDirectImportToInstallation = async () => {
     if (readOnly) return;
-    const ready = ensureInstallationConfirmed();
+    const creatingNew = !isExistingTargetSelected;
+    const ready = prepareValidatedDraft(creatingNew);
     if (!ready) return;
+
+    if (
+      creatingNew &&
+      ready.installationKind === 'wind' &&
+      (ready.detectedTurbineCount ?? 0) > 0 &&
+      !ready.detectedTechnologist?.trim()
+    ) {
+      onError(
+        'Selecciona el Tecnólogo Eólico (ordenado alfabéticamente) para crear los aerogeneradores de la nueva planta eólica.'
+      );
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await importDraftDirectlyToInstallation({
@@ -466,7 +615,7 @@ export const ExternalDiagramConverterPanel: React.FC<
         createDetectedLinks: includeLinksOnDirectImport,
       });
       onFeedback(
-        `${res.installationCreated ? `Instalación creada «${res.installationName}» y datos cargados` : `Datos cargados en «${res.installationName}»`}: ${res.devicesCreated} equipos, ${res.ipsCreated} IPs, ${res.cabinetsCreated} armarios, ${res.networksCreated} subredes${res.linksCreated > 0 ? ` y ${res.linksCreated} enlaces` : ''}.`
+        `${res.installationCreated ? `Instalación creada «${res.installationName}» y datos cargados` : `Datos cargados en «${res.installationName}»`}: ${res.devicesCreated} equipos, ${res.ipsCreated} IPs, ${res.cabinetsCreated} armarios, ${res.networksCreated} subredes${res.linksCreated > 0 ? ` y ${res.linksCreated} enlaces ETH` : ''}.`
       );
       setReviewModalOpen(false);
     } catch (err) {
@@ -506,18 +655,31 @@ export const ExternalDiagramConverterPanel: React.FC<
         ? 'SET Nombre_Subestación'
         : 'PE Nombre_Parque';
 
+  const learnedRulesTotal = Object.keys(learningStats.deviceRules).length;
+
   return (
     <section className="space-y-4 rounded-2xl border border-emerald-500/35 bg-white p-6 shadow-sm dark:border-emerald-500/30 dark:bg-[#121a24]">
       <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
               <Sparkles className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Importar desde Esquema o Documento Externo (Visio, PDF, Excel libre o Imagen)
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Importar desde Esquema o Documento Externo (Visio, PDF, Excel libre o Imagen)
+                </h2>
+                {learnedRulesTotal > 0 && (
+                  <span
+                    title={`La memoria local de aprendizaje acumula ${learnedRulesTotal} patrón(es) de equipos/roles/unificaciones aprendidos de ${learningStats.totalDocumentsLearned} documento(s) previos.`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-purple-500/35 bg-purple-500/10 px-2 py-0.5 text-[10.5px] font-bold text-purple-800 dark:text-purple-300"
+                  >
+                    <BrainCircuit className="h-3 w-3" />
+                    <span>Aprendizaje activo ({learnedRulesTotal} patrones)</span>
+                  </span>
+                )}
+              </div>
               <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                 Analiza planos o tablas en <strong>Visio (.vsdx / .vsd)</strong>,{' '}
                 <strong>Excel de otra estructura (.xlsx / .xls / .csv)</strong>,{' '}
@@ -565,6 +727,18 @@ export const ExternalDiagramConverterPanel: React.FC<
               <span>Reabrir revisión («{draft.sourceFileName}»)</span>
             </button>
           )}
+
+          {/* BOTÓN DE CANCELAR FUERA DE LA VENTANA EMERGENTE */}
+          {(loadedFile || draft || inspection) && (
+            <button
+              type="button"
+              onClick={handleCancelAndResetExternal}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-red-400 hover:text-red-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300 dark:hover:text-red-400"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Cancelar</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -594,12 +768,6 @@ export const ExternalDiagramConverterPanel: React.FC<
             </label>
           </div>
 
-          <p className="text-[11px] text-slate-600 dark:text-slate-300">
-            Elige si deseas analizar todas las{' '}
-            {inspection.format === 'excel' ? 'pestañas del Excel' : 'páginas del documento'}{' '}
-            o marca únicamente las que correspondan a este parque:
-          </p>
-
           <div className="flex flex-wrap gap-2">
             {inspection.sections.map((sec) => {
               const checked = selectedSectionIds.has(sec.id);
@@ -625,7 +793,14 @@ export const ExternalDiagramConverterPanel: React.FC<
             })}
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleCancelAndResetExternal}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-300"
+            >
+              Cancelar
+            </button>
             <button
               type="button"
               disabled={busy || selectedSectionIds.size === 0}
@@ -649,7 +824,7 @@ export const ExternalDiagramConverterPanel: React.FC<
         </div>
       )}
 
-      {/* VENTANA EMERGENTE INTERACTIVA DE AVISOS, CONSULTAS, MODIFICACIONES Y GENERACIÓN DE PLANTILLAS */}
+      {/* VENTANA EMERGENTE INTERACTIVA DE AVISOS, CONSULTAS, MODIFICACIONES Y CARGA / PLANTILLAS */}
       {reviewModalOpen && draft && (
         <div
           role="dialog"
@@ -670,12 +845,22 @@ export const ExternalDiagramConverterPanel: React.FC<
                   )}
                 </span>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 md:text-base dark:text-white">
-                    Revisión Inteligente de Esquema / Documento — «{draft.sourceFileName}»
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-900 md:text-base dark:text-white">
+                      Revisión Inteligente de Esquema / Documento — «{draft.sourceFileName}»
+                    </h3>
+                    {(draft.learnedRulesAppliedCount ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-purple-500/40 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-800 dark:text-purple-200">
+                        <BrainCircuit className="h-3 w-3" />
+                        <span>
+                          {draft.learnedRulesAppliedCount} ajuste(s) aplicados por aprendizaje previo
+                        </span>
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Secciones analizadas: <strong>{draft.analyzedSections.join(', ')}</strong> ·{' '}
-                    Revisa, corrige o confirma los datos entendidos por la app para cargarlos directamente o descargar las Plantillas Oficiales.
+                    Revisa, corrige o unifica equipos para cargarlos directamente o descargar las Plantillas Oficiales.
                   </p>
                 </div>
               </div>
@@ -683,6 +868,7 @@ export const ExternalDiagramConverterPanel: React.FC<
               <button
                 type="button"
                 onClick={() => setReviewModalOpen(false)}
+                title="Cerrar ventana"
                 className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-[#182230]"
               >
                 <X className="h-5 w-5" />
@@ -691,8 +877,10 @@ export const ExternalDiagramConverterPanel: React.FC<
 
             {/* Cuerpo scrollable del Modal */}
             <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-              {/* 1. AVISO EXPLÍCITO DE MARGEN DE ERROR EN OCR / IMÁGENES / PDF ESCANEADO */}
-              {(draft.requiresOcrWarning || draft.warnings.length > 0) && (
+              {/* 1. AVISO EXPLÍCITO OCR / IMAGEN / ADVERTENCIAS */}
+              {(draft.requiresOcrWarning ||
+                draft.warnings.length > 0 ||
+                invalidIpWarningsCount > 0) && (
                 <div className="space-y-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3.5 text-amber-950 dark:text-amber-200">
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
@@ -713,7 +901,6 @@ export const ExternalDiagramConverterPanel: React.FC<
                     </div>
                   </div>
 
-                  {/* Vista previa + caja de apoyo OCR si es una Imagen o PDF escaneado */}
                   {draft.requiresOcrWarning && (
                     <div className="mt-2 grid grid-cols-1 gap-3 border-t border-amber-500/30 pt-2.5 lg:grid-cols-2">
                       {imagePreviewUrl && (
@@ -759,196 +946,371 @@ export const ExternalDiagramConverterPanel: React.FC<
                 </div>
               )}
 
-              {/* 2. CONSULTA / CONFIRMACIÓN OBLIGATORIA DE LA INSTALACIÓN Y SU PREFIJO (PE / PFV / SET) */}
-              <div
-                className={`space-y-3 rounded-xl border p-4 ${
-                  !draft.installationName.trim()
-                    ? 'border-red-500/50 bg-red-500/5'
-                    : installationConfirmed
-                      ? 'border-emerald-500/40 bg-emerald-500/5'
-                      : 'border-sky-500/45 bg-sky-500/5'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Wind className="h-4 w-4 text-emerald-500" />
-                    <span className="font-extrabold text-slate-900 dark:text-white">
-                      {!draft.installationNameDetected
-                        ? 'Consulta necesaria: No se detectó el nombre de la Instalación en el documento — Indícalo abajo'
-                        : installationConfirmed
-                          ? `Instalación confirmada: «${draft.installationName}»`
-                          : `Confirma o modifica la Instalación detectada (${expectedPrefixBadge})`}
+              {/* 2. BLOQUE DE CREACIÓN DE NUEVA INSTALACIÓN: SE OCULTA AUTOMÁTICAMENTE SI ELIGE UNA INSTALACIÓN YA EXISTENTE EN LA APP */}
+              {isExistingTargetSelected && selectedExistingInstallation ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/5 px-4 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                    <span>
+                      Destino seleccionado:{' '}
+                      <strong className="font-extrabold text-slate-900 dark:text-white">
+                        {selectedExistingInstallation.name}
+                      </strong>{' '}
+                      (los campos de alta de nueva instalación se ocultan porque esta planta ya existe en la app).
                     </span>
                   </div>
-
                   <button
                     type="button"
-                    onClick={() => ensureInstallationConfirmed()}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold transition ${
-                      installationConfirmed
-                        ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'
-                        : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                    }`}
+                    onClick={() =>
+                      setDirectTargetInstallationId(
+                        CREATE_NEW_INSTALLATION_TARGET
+                      )
+                    }
+                    className="font-bold text-emerald-700 underline hover:text-emerald-600 dark:text-emerald-300"
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>
-                      {installationConfirmed
-                        ? 'Nombre confirmado'
-                        : 'Confirmar nombre y prefijo'}
-                    </span>
+                    Cambiar a «+ Crear nueva instalación»
                   </button>
                 </div>
+              ) : (
+                <div
+                  className={`space-y-3 rounded-xl border p-4 ${
+                    !draft.installationName.trim()
+                      ? 'border-red-500/50 bg-red-500/5'
+                      : installationConfirmed
+                        ? 'border-emerald-500/40 bg-emerald-500/5'
+                        : 'border-sky-500/45 bg-sky-500/5'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Wind className="h-4 w-4 text-emerald-500" />
+                      <span className="font-extrabold text-slate-900 dark:text-white">
+                        {!draft.installationNameDetected
+                          ? 'Datos de la nueva Instalación — Indica el nombre abajo'
+                          : installationConfirmed
+                            ? `Nueva instalación configurada: «${draft.installationName}»`
+                            : `Datos para crear la nueva Instalación (${expectedPrefixBadge})`}
+                      </span>
+                    </div>
 
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                      Tipología de plantilla *
-                    </label>
-                    <select
-                      value={draft.installationKind}
-                      onChange={(e) =>
-                        updateInstallationKindAndPrefix(
-                          e.target.value as InstallationTemplateKind
-                        )
-                      }
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                    <button
+                      type="button"
+                      onClick={() => prepareValidatedDraft(true)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold transition ${
+                        installationConfirmed
+                          ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                      }`}
                     >
-                      <option value="wind">Parque Eólico (PE …)</option>
-                      <option value="pv">Planta Solar FV (PFV …)</option>
-                      <option value="substation">Subestación (SET …)</option>
-                    </select>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>
+                        {installationConfirmed
+                          ? 'Nombre confirmado'
+                          : 'Confirmar nombre y prefijo'}
+                      </span>
+                    </button>
                   </div>
 
-                  <div className="md:col-span-2">
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                      Nombre normalizado de la Instalación ({expectedPrefixBadge}) *
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.installationName}
-                      onChange={(e) => {
-                        setInstallationConfirmed(false);
-                        setDraft({
-                          ...draft,
-                          installationName: e.target.value,
-                        });
-                      }}
-                      onBlur={handleNormalizeNameOnBlur}
-                      placeholder={`Ej. ${expectedPrefixBadge}`}
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                    />
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Tipología *
+                      </label>
+                      <select
+                        value={draft.installationKind}
+                        onChange={(e) =>
+                          updateInstallationKindAndPrefix(
+                            e.target.value as InstallationTemplateKind
+                          )
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                      >
+                        <option value="wind">Parque Eólico (PE …)</option>
+                        <option value="pv">Planta Solar FV (PFV …)</option>
+                        <option value="substation">Subestación (SET …)</option>
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Nombre normalizado ({expectedPrefixBadge}) *
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.installationName}
+                        onChange={(e) => {
+                          setInstallationConfirmed(false);
+                          setDraft({
+                            ...draft,
+                            installationName: e.target.value,
+                          });
+                        }}
+                        onBlur={handleNormalizeNameOnBlur}
+                        placeholder={`Ej. ${expectedPrefixBadge}`}
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Siglas / Código
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.installationCode}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            installationCode: e.target.value.toUpperCase(),
+                          })
+                        }
+                        placeholder="Ej. ESP / ALJ"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                      Siglas / Código
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.installationCode}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          installationCode: e.target.value.toUpperCase(),
-                        })
-                      }
-                      placeholder="Ej. EPF / ALJ"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                    />
-                  </div>
-                </div>
+                  {/* Ubicación con Autocompletado de España + Potencia + SET Asociada + Campos tecnológicos */}
+                  <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 md:grid-cols-4">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Ubicación / Provincia
+                      </label>
+                      <SpainLocationAutocomplete
+                        value={draft.installationLocation}
+                        onChange={(nextLoc) =>
+                          setDraft({
+                            ...draft,
+                            installationLocation: nextLoc,
+                          })
+                        }
+                        placeholder="Municipio o provincia…"
+                      />
+                    </div>
 
-                {/* Campos específicos de la Plantilla de Instalación según sea Eólica, Solar FV o SET */}
-                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 md:grid-cols-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      Ubicación / Provincia
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.installationLocation}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          installationLocation: e.target.value,
-                        })
-                      }
-                      placeholder="Ej. Zaragoza / Sevilla"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                    />
-                  </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Potencia Nominal (MW)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={draft.nominalPowerMw ?? ''}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            nominalPowerMw: e.target.value
+                              ? Number(e.target.value)
+                              : undefined,
+                          })
+                        }
+                        placeholder="Ej. 49.5"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      Potencia Nominal (MW)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={draft.nominalPowerMw ?? ''}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          nominalPowerMw: e.target.value
-                            ? Number(e.target.value)
-                            : undefined,
-                        })
-                      }
-                      placeholder="Ej. 49.5"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                    />
-                  </div>
-
-                  {draft.installationKind === 'wind' && (
-                    <>
+                    {draft.installationKind !== 'substation' && (
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          Nº Aerogeneradores *
+                          SET Asociada (evacuación)
+                        </label>
+                        <input
+                          type="text"
+                          list="ext-converter-sets-datalist"
+                          value={draft.evacuationSubstationName ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              evacuationSubstationName: e.target.value,
+                            })
+                          }
+                          placeholder="Elige o escribe SET…"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                        />
+                        <datalist id="ext-converter-sets-datalist">
+                          {substationInstallations.map((s) => (
+                            <option key={s.id} value={s.name} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
+
+                    {draft.installationKind === 'wind' && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          Nº Aerogeneradores (crea AE01..AEN)
                         </label>
                         <input
                           type="number"
-                          min={1}
-                          value={draft.detectedTurbineCount ?? 1}
+                          min={0}
+                          value={draft.detectedTurbineCount ?? ''}
                           onChange={(e) =>
                             setDraft({
                               ...draft,
-                              detectedTurbineCount: Math.max(
-                                1,
-                                Number(e.target.value) || 1
-                              ),
+                              detectedTurbineCount: e.target.value
+                                ? Math.max(0, Number(e.target.value))
+                                : undefined,
                             })
                           }
-                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                          placeholder="Ej. 16"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                         />
                       </div>
+                    )}
+
+                    {draft.installationKind === 'substation' && (
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          Tecnólogo Eólico *
+                          ¿Es SET de Cabecera?
                         </label>
                         <select
                           value={
-                            draft.detectedTechnologist ?? WIND_TECHNOLOGISTS[0]
+                            draft.isHeaderSubstation === false ? 'NO' : 'SI'
                           }
                           onChange={(e) =>
                             setDraft({
                               ...draft,
-                              detectedTechnologist: e.target.value,
+                              isHeaderSubstation: e.target.value === 'SI',
                             })
                           }
-                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                         >
-                          {WIND_TECHNOLOGISTS.map((t) => (
+                          <option value="SI">SI (SET de cabecera)</option>
+                          <option value="NO">NO (SET de planta)</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Opciones completas de Eólico: Tecnólogo vacío por defecto y ordenado A-Z + Avifauna (Auto, Manual) y Quirópteros */}
+                  {draft.installationKind === 'wind' && (
+                    <div className="grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-2.5 sm:grid-cols-2 md:grid-cols-5 dark:border-[#223042]">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          Tecnólogo Eólico (A–Z) *
+                        </label>
+                        <select
+                          value={draft.detectedTechnologist ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              detectedTechnologist:
+                                e.target.value || undefined,
+                            })
+                          }
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                        >
+                          <option value="">— Selecciona tecnólogo —</option>
+                          {sortedWindTechnologists.map((t) => (
                             <option key={t} value={t}>
                               {t}
                             </option>
                           ))}
                         </select>
                       </div>
-                    </>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          Avifauna Automática (aeros)
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.avifaunaAutoList ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              avifaunaAutoList: e.target.value,
+                            })
+                          }
+                          placeholder="Vacío, ALL ó 1, 3, 5"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          Tecnólogo Avifauna Auto
+                        </label>
+                        <select
+                          value={draft.avifaunaAutoTechnologist ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              avifaunaAutoTechnologist:
+                                e.target.value || undefined,
+                            })
+                          }
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                        >
+                          <option value="">— Ninguno —</option>
+                          {sortedAvifaunaTechs.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          Avifauna Manual (aeros)
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.avifaunaManualList ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              avifaunaManualList: e.target.value,
+                            })
+                          }
+                          placeholder="Vacío, ALL ó 2, 4"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          Quirópteros (aeros y tecnól.)
+                        </label>
+                        <div className="mt-1 flex gap-1">
+                          <input
+                            type="text"
+                            value={draft.chiropteraList ?? ''}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                chiropteraList: e.target.value,
+                              })
+                            }
+                            placeholder="ALL ó 1,2"
+                            className="w-1/2 rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-[11px] dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                          />
+                          <select
+                            value={draft.chiropteraTechnologist ?? ''}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                chiropteraTechnologist:
+                                  e.target.value || undefined,
+                              })
+                            }
+                            className="w-1/2 rounded-xl border border-slate-300 bg-white px-1.5 py-1.5 text-[11px] dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                          >
+                            <option value="">Tecnól.</option>
+                            {sortedChiropteraTechs.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
                   )}
 
                   {draft.installationKind === 'pv' && (
-                    <>
+                    <div className="grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-2.5 sm:grid-cols-2 dark:border-[#223042]">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                           Nº CTs detectados
@@ -989,33 +1351,12 @@ export const ExternalDiagramConverterPanel: React.FC<
                           className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                         />
                       </div>
-                    </>
-                  )}
-
-                  {draft.installationKind === 'substation' && (
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        ¿Es SET de Cabecera?
-                      </label>
-                      <select
-                        value={draft.isHeaderSubstation === false ? 'NO' : 'SI'}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            isHeaderSubstation: e.target.value === 'SI',
-                          })
-                        }
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                      >
-                        <option value="SI">SI (SET de cabecera)</option>
-                        <option value="NO">NO (SET de planta)</option>
-                      </select>
                     </div>
                   )}
                 </div>
-              </div>
+              )}
 
-              {/* 3. PESTAÑAS INTERNAS DE EDICIÓN DE DATOS DETECTADOS */}
+              {/* 3. PESTAÑAS INTERNAS DE EDICIÓN (SIEMPRE INCLUYE SUBREDES/VLANS Y ENLACES/BOCAS ETH) */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-[#223042]">
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1066,67 +1407,72 @@ export const ExternalDiagramConverterPanel: React.FC<
                     </span>
                   </button>
 
-                  {draft.links.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('links')}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 font-bold transition ${
-                        activeTab === 'links'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#182230] dark:text-slate-300'
-                      }`}
-                    >
-                      <Cable className="h-3.5 w-3.5" />
-                      <span>
-                        Enlaces / Bocas (
-                        {draft.links.filter((l) => l.selected).length})
-                      </span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('links')}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 font-bold transition ${
+                      activeTab === 'links'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#182230] dark:text-slate-300'
+                    }`}
+                  >
+                    <Cable className="h-3.5 w-3.5" />
+                    <span>
+                      Enlaces / Bocas ETH (
+                      {draft.links.filter((l) => l.selected).length})
+                    </span>
+                  </button>
                 </div>
 
                 {activeTab === 'devices' && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {mergeCandidateIds.size >= 2 && (
-                      <button
-                        type="button"
-                        onClick={handleMergeSelectedRows}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 font-bold text-sky-800 hover:bg-sky-500/25 dark:text-sky-200"
-                      >
-                        <GitMerge className="h-3.5 w-3.5" />
-                        <span>
-                          Unir {mergeCandidateIds.size} filas en 1 equipo multi-IP
-                        </span>
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    onClick={handleAddManualDevice}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-bold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Añadir equipo manual</span>
+                  </button>
+                )}
 
-                    <button
-                      type="button"
-                      onClick={handleAddManualDevice}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-bold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Añadir equipo manual</span>
-                    </button>
-                  </div>
+                {activeTab === 'networks' && (
+                  <button
+                    type="button"
+                    onClick={handleAddNetworkVlan}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-bold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Añadir VLAN / Subred</span>
+                  </button>
+                )}
+
+                {activeTab === 'links' && (
+                  <button
+                    type="button"
+                    onClick={handleAddEthLink}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-bold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Añadir unión ETH entre equipos</span>
+                  </button>
                 )}
               </div>
 
-              {/* TAB 1: DISPOSITIVOS E IPS CON SEPARACIÓN INDIVIDUAL POR EQUIPO */}
+              {/* TAB 1: DISPOSITIVOS E IPS CON UNIFICACIÓN EN EQUIPO FÍSICO + ENLAZAR IPs A OTRO EQUIPO + SEPARACIÓN INDIVIDUAL */}
               {activeTab === 'devices' && (
                 <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#223042]">
-                  <table className="w-full min-w-[960px] border-collapse text-left text-xs">
+                  <table className="w-full min-w-[1040px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[10.5px] font-extrabold tracking-wider text-slate-500 uppercase dark:border-[#223042] dark:bg-[#182230] dark:text-slate-400">
-                        <th className="w-16 px-2.5 py-2.5">Incluir</th>
-                        <th className="w-52 px-2.5 py-2.5">Dispositivo *</th>
-                        <th className="w-52 px-2.5 py-2.5">Tipo / Rol PSPnet *</th>
-                        <th className="w-44 px-2.5 py-2.5">Armario y Proveedor</th>
+                        <th className="w-12 px-2.5 py-2.5">Incluir</th>
+                        <th className="w-52 px-2.5 py-2.5">Dispositivo y Equipo Físico</th>
+                        <th className="w-48 px-2.5 py-2.5">Tipo / Rol PSPnet *</th>
+                        <th className="w-40 px-2.5 py-2.5">Armario y Proveedor</th>
                         <th className="px-2.5 py-2.5">
                           Direcciones IPv4 (Categoría · IP · Máscara · Gateway)
                         </th>
-                        <th className="w-40 px-2.5 py-2.5 text-right">
-                          Acción Individual
+                        <th className="w-48 px-2.5 py-2.5 text-right">
+                          Acciones por Equipo
                         </th>
                       </tr>
                     </thead>
@@ -1142,7 +1488,15 @@ export const ExternalDiagramConverterPanel: React.FC<
                         </tr>
                       ) : (
                         draft.devices.map((dev) => {
-                          const markedForMerge = mergeCandidateIds.has(dev.id);
+                          const candidateHosts = draft.devices.filter(
+                            (other) =>
+                              other.id !== dev.id &&
+                              other.selected &&
+                              other.unifyIntoDeviceId !== dev.id
+                          );
+                          const transferTarget =
+                            transferTargetByDevId[dev.id] ?? '';
+
                           return (
                             <tr
                               key={dev.id}
@@ -1153,48 +1507,20 @@ export const ExternalDiagramConverterPanel: React.FC<
                               }`}
                             >
                               <td className="px-2.5 py-2.5">
-                                <div className="flex flex-col gap-1.5">
-                                  <label
-                                    title="Incluir este equipo en la plantilla"
-                                    className="inline-flex items-center gap-1 text-[10px] font-semibold"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={dev.selected}
-                                      onChange={(e) =>
-                                        updateDeviceField(dev.id, (d) => ({
-                                          ...d,
-                                          selected: e.target.checked,
-                                        }))
-                                      }
-                                      className="h-3.5 w-3.5 rounded text-emerald-500"
-                                    />
-                                    <span>Sí</span>
-                                  </label>
-
-                                  <label
-                                    title="Marcar para unir con otra fila"
-                                    className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={markedForMerge}
-                                      onChange={(e) => {
-                                        setMergeCandidateIds((prev) => {
-                                          const next = new Set(prev);
-                                          if (e.target.checked) next.add(dev.id);
-                                          else next.delete(dev.id);
-                                          return next;
-                                        });
-                                      }}
-                                      className="h-3 w-3 rounded text-sky-500"
-                                    />
-                                    <span>Unir</span>
-                                  </label>
-                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={dev.selected}
+                                  onChange={(e) =>
+                                    updateDeviceField(dev.id, (d) => ({
+                                      ...d,
+                                      selected: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-3.5 w-3.5 rounded text-emerald-500"
+                                />
                               </td>
 
-                              <td className="px-2.5 py-2.5">
+                              <td className="space-y-1.5 px-2.5 py-2.5">
                                 <input
                                   type="text"
                                   value={dev.name}
@@ -1206,9 +1532,35 @@ export const ExternalDiagramConverterPanel: React.FC<
                                   }
                                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                                 />
-                                <span className="mt-1 block text-[10px] text-slate-400">
-                                  Origen: {dev.sourceSection}
-                                </span>
+
+                                {/* UNIFICAR DENTRO DE EQUIPO FÍSICO (EJ. CORE VM O IRMC DENTRO DE SERVIDOR FÍSICO HYPER-V) */}
+                                <select
+                                  title="Unificar dentro de un Servidor o Equipo físico anfitrión (como en la ficha de dispositivo)"
+                                  value={dev.unifyIntoDeviceId ?? ''}
+                                  onChange={(e) =>
+                                    updateDeviceField(dev.id, (d) => ({
+                                      ...d,
+                                      unifyIntoDeviceId:
+                                        e.target.value || undefined,
+                                    }))
+                                  }
+                                  className={`w-full rounded-lg border px-2 py-1 text-[10.5px] font-semibold ${
+                                    dev.unifyIntoDeviceId
+                                      ? 'border-sky-500/60 bg-sky-500/10 text-sky-900 dark:text-sky-200'
+                                      : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-400'
+                                  }`}
+                                >
+                                  <option value="">
+                                    Equipo físico independiente
+                                  </option>
+                                  {candidateHosts
+                                    .filter((h) => !h.unifyIntoDeviceId)
+                                    .map((h) => (
+                                      <option key={h.id} value={h.id}>
+                                        ↳ Unificar dentro de: {h.name}
+                                      </option>
+                                    ))}
+                                </select>
                               </td>
 
                               <td className="px-2.5 py-2.5">
@@ -1228,6 +1580,9 @@ export const ExternalDiagramConverterPanel: React.FC<
                                     </option>
                                   ))}
                                 </select>
+                                <span className="mt-1 block text-[10px] text-slate-400">
+                                  Origen: {dev.sourceSection}
+                                </span>
                               </td>
 
                               <td className="space-y-1.5 px-2.5 py-2.5">
@@ -1364,20 +1719,58 @@ export const ExternalDiagramConverterPanel: React.FC<
                               </td>
 
                               <td className="space-y-1.5 px-2.5 py-2.5 text-right">
-                                {/* BOTÓN INDIVIDUAL POR EQUIPO PARA SEPARAR NODOS MULTI-IP EN EQUIPOS INDEPENDIENTES */}
                                 {dev.ips.length > 1 && (
                                   <button
                                     type="button"
                                     onClick={() =>
                                       handleSplitSingleDevice(dev.id)
                                     }
-                                    title="Separar únicamente las IPs de este equipo en dispositivos independientes (ej. Física, MV Core, iRMC)"
+                                    title="Separar únicamente las IPs de este equipo en dispositivos independientes"
                                     className="inline-flex items-center justify-end gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1 text-[10.5px] font-bold text-amber-900 transition hover:bg-amber-500/20 dark:text-amber-300"
                                   >
                                     <GitFork className="h-3 w-3 shrink-0" />
                                     <span>Separar en equipos</span>
                                   </button>
                                 )}
+
+                                {/* ENLAZAR / MOVER LAS IPs DE ESTA FILA COMO IPs SECUNDARIAS O LOCALES DE OTRO DISPOSITIVO */}
+                                {dev.ips.length > 0 &&
+                                  candidateHosts.length > 0 && (
+                                    <div className="flex items-center justify-end gap-1">
+                                      <select
+                                        value={transferTarget}
+                                        onChange={(e) =>
+                                          setTransferTargetByDevId((prev) => ({
+                                            ...prev,
+                                            [dev.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="w-28 rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[10px] dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
+                                      >
+                                        <option value="">
+                                          Pasar IP a otro…
+                                        </option>
+                                        {candidateHosts.map((h) => (
+                                          <option key={h.id} value={h.id}>
+                                            {h.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      {transferTarget && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleTransferIpsToTarget(dev.id)
+                                          }
+                                          title="Enlazar las IPs de esta fila como IPs locales/corporativas/secundarias del equipo seleccionado"
+                                          className="inline-flex items-center gap-0.5 rounded-lg bg-sky-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-sky-500"
+                                        >
+                                          <Link2 className="h-3 w-3" />
+                                          <span>Enlazar</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
 
                                 <div>
                                   <button
@@ -1500,117 +1893,264 @@ export const ExternalDiagramConverterPanel: React.FC<
                 </div>
               )}
 
-              {/* TAB 3: SUBREDES CIDR / VLANS */}
+              {/* TAB 3: SUBREDES CIDR / VLANS CON OPCIÓN DE AÑADIR MÁS VLANS */}
               {activeTab === 'networks' && (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="space-y-2.5">
                   {draft.networks.length === 0 ? (
-                    <p className="col-span-2 py-4 text-center text-slate-500">
-                      No se detectaron barras CIDR explícitas; las máscaras de cada equipo se conservan en su fila IP.
+                    <p className="py-4 text-center text-slate-500">
+                      No se detectaron barras CIDR explícitas. Pulsa «Añadir VLAN / Subred» arriba a la derecha para registrar nuevas VLANs.
                     </p>
                   ) : (
-                    draft.networks.map((net) => (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {draft.networks.map((net) => (
+                        <div
+                          key={net.id}
+                          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-[#223042] dark:bg-[#182230]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={net.selected}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                networks: draft.networks.map((n) =>
+                                  n.id === net.id
+                                    ? { ...n, selected: e.target.checked }
+                                    : n
+                                ),
+                              })
+                            }
+                            className="h-3.5 w-3.5 rounded text-emerald-500"
+                          />
+                          <input
+                            type="text"
+                            value={net.name}
+                            placeholder="Nombre VLAN"
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                networks: draft.networks.map((n) =>
+                                  n.id === net.id
+                                    ? { ...n, name: e.target.value }
+                                    : n
+                                ),
+                              })
+                            }
+                            className="min-w-[120px] flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            value={net.cidr}
+                            placeholder="CIDR (ej. 10.205.33.0/28)"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const prefM = raw.match(/\/(\d{1,2})$/);
+                              setDraft({
+                                ...draft,
+                                networks: draft.networks.map((n) =>
+                                  n.id === net.id
+                                    ? {
+                                        ...n,
+                                        cidr: raw,
+                                        prefixLength: prefM
+                                          ? Number(prefM[1])
+                                          : n.prefixLength,
+                                      }
+                                    : n
+                                ),
+                              });
+                            }}
+                            className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono font-bold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-emerald-300"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={4094}
+                            value={net.vlanId ?? ''}
+                            placeholder="VLAN ID"
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                networks: draft.networks.map((n) =>
+                                  n.id === net.id
+                                    ? {
+                                        ...n,
+                                        vlanId: e.target.value
+                                          ? Number(e.target.value)
+                                          : undefined,
+                                      }
+                                    : n
+                                ),
+                              })
+                            }
+                            className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                networks: draft.networks.filter(
+                                  (n) => n.id !== net.id
+                                ),
+                              })
+                            }
+                            className="rounded p-1 text-slate-400 hover:text-red-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 4: ENLACES / BOCAS ETH ENTRE DOS DISPOSITIVOS (SIEMPRE DISPONIBLE PARA AÑADIR Y EDITAR) */}
+              {activeTab === 'links' && (
+                <div className="space-y-2.5">
+                  {draft.links.length === 0 ? (
+                    <p className="py-4 text-center text-slate-500">
+                      No hay bocas ETH definidas aún. Pulsa «Añadir unión ETH entre equipos» arriba a la derecha para enlazar puertos (ETH 1..48) entre dos dispositivos.
+                    </p>
+                  ) : (
+                    draft.links.map((lnk) => (
                       <div
-                        key={net.id}
-                        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-[#223042] dark:bg-[#182230]"
+                        key={lnk.id}
+                        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-[#223042] dark:bg-[#182230]"
                       >
                         <input
                           type="checkbox"
-                          checked={net.selected}
+                          checked={lnk.selected}
                           onChange={(e) =>
                             setDraft({
                               ...draft,
-                              networks: draft.networks.map((n) =>
-                                n.id === net.id
-                                  ? { ...n, selected: e.target.checked }
-                                  : n
+                              links: draft.links.map((l) =>
+                                l.id === lnk.id
+                                  ? { ...l, selected: e.target.checked }
+                                  : l
                               ),
                             })
                           }
                           className="h-3.5 w-3.5 rounded text-emerald-500"
                         />
-                        <input
-                          type="text"
-                          value={net.name}
+
+                        <select
+                          value={lnk.sourceDeviceName}
                           onChange={(e) =>
                             setDraft({
                               ...draft,
-                              networks: draft.networks.map((n) =>
-                                n.id === net.id
-                                  ? { ...n, name: e.target.value }
-                                  : n
+                              links: draft.links.map((l) =>
+                                l.id === lnk.id
+                                  ? { ...l, sourceDeviceName: e.target.value }
+                                  : l
                               ),
                             })
                           }
-                          className="min-w-[140px] flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
-                        />
-                        <input
-                          type="text"
-                          value={net.cidr}
+                          className="min-w-[160px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-bold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                        >
+                          <option value="">— Equipo Origen —</option>
+                          {draft.devices.map((d) => (
+                            <option key={d.id} value={d.name}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={lnk.sourcePortLabel ?? ''}
                           onChange={(e) =>
                             setDraft({
                               ...draft,
-                              networks: draft.networks.map((n) =>
-                                n.id === net.id
-                                  ? { ...n, cidr: e.target.value }
-                                  : n
+                              links: draft.links.map((l) =>
+                                l.id === lnk.id
+                                  ? {
+                                      ...l,
+                                      sourcePortLabel:
+                                        e.target.value || undefined,
+                                    }
+                                  : l
                               ),
                             })
                           }
-                          className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono font-bold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-emerald-300"
-                        />
-                        {net.vlanId !== undefined && (
-                          <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
-                            VLAN {net.vlanId}
-                          </span>
-                        )}
+                          className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] font-bold text-sky-700 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-sky-300"
+                        >
+                          {ETH_PORT_OPTIONS.map((opt) => (
+                            <option key={opt || 'none'} value={opt}>
+                              {opt || 'Sin boca'}
+                            </option>
+                          ))}
+                        </select>
+
+                        <span className="font-bold text-slate-400">↔</span>
+
+                        <select
+                          value={lnk.targetDeviceName}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              links: draft.links.map((l) =>
+                                l.id === lnk.id
+                                  ? { ...l, targetDeviceName: e.target.value }
+                                  : l
+                              ),
+                            })
+                          }
+                          className="min-w-[160px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-bold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                        >
+                          <option value="">— Equipo Destino —</option>
+                          {draft.devices.map((d) => (
+                            <option key={d.id} value={d.name}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={lnk.targetPortLabel ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              links: draft.links.map((l) =>
+                                l.id === lnk.id
+                                  ? {
+                                      ...l,
+                                      targetPortLabel:
+                                        e.target.value || undefined,
+                                    }
+                                  : l
+                              ),
+                            })
+                          }
+                          className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] font-bold text-sky-700 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-sky-300"
+                        >
+                          {ETH_PORT_OPTIONS.map((opt) => (
+                            <option key={opt || 'none'} value={opt}>
+                              {opt || 'Sin boca'}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              links: draft.links.filter((l) => l.id !== lnk.id),
+                            })
+                          }
+                          className="ml-auto rounded p-1 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     ))
                   )}
                 </div>
               )}
-
-              {/* TAB 4: ENLACES / BOCAS DETECTADOS */}
-              {activeTab === 'links' && (
-                <div className="space-y-2">
-                  {draft.links.map((lnk) => (
-                    <label
-                      key={lnk.id}
-                      className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-[#223042] dark:bg-[#182230]"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={lnk.selected}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            links: draft.links.map((l) =>
-                              l.id === lnk.id
-                                ? { ...l, selected: e.target.checked }
-                                : l
-                            ),
-                          })
-                        }
-                        className="h-3.5 w-3.5 rounded text-emerald-500"
-                      />
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {lnk.sourceDeviceName}
-                      </span>
-                      {lnk.sourcePortLabel && (
-                        <span className="rounded bg-sky-500/15 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-700 dark:text-sky-300">
-                          {lnk.sourcePortLabel}
-                        </span>
-                      )}
-                      <span className="text-slate-400">↔</span>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {lnk.targetDeviceName}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              )}
             </div>
 
-            {/* PIE DEL MODAL: 1) CARGAR DATOS DIRECTAMENTE EN LA APP (SIEMPRE DISPONIBLE) + 2) DESCARGAR PLANTILLAS OFICIALES RELLENAS */}
+            {/* PIE DEL MODAL: 1) CARGAR DATOS DIRECTAMENTE EN LA APP + 2) DESCARGAR PLANTILLAS OFICIALES + BOTÓN CANCELAR */}
             <div className="space-y-3 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
               {!readOnly && (
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1653,7 +2193,7 @@ export const ExternalDiagramConverterPanel: React.FC<
                           }
                           className="h-3.5 w-3.5 rounded text-emerald-500"
                         />
-                        <span>Crear también enlaces/bocas detectados</span>
+                        <span>Crear enlaces/bocas ETH ({draft.links.filter((l) => l.selected).length})</span>
                       </label>
                     )}
                   </div>
@@ -1665,51 +2205,60 @@ export const ExternalDiagramConverterPanel: React.FC<
                       (selectedDevicesCount === 0 &&
                         draft.cabinets.filter((c) => c.selected).length === 0 &&
                         draft.networks.filter((n) => n.selected).length === 0 &&
-                        directTargetInstallationId !==
-                          CREATE_NEW_INSTALLATION_TARGET)
+                        isExistingTargetSelected)
                     }
                     onClick={() => void handleDirectImportToInstallation()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-45"
                   >
                     <Check className="h-4 w-4" />
                     <span>
-                      {directTargetInstallationId ===
-                        CREATE_NEW_INSTALLATION_TARGET ||
-                      !directTargetInstallationId
+                      {!isExistingTargetSelected
                         ? `Crear instalación y cargar (${selectedDevicesCount} equipos)`
-                        : `Cargar equipos e IPs en la instalación (${selectedDevicesCount})`}
+                        : `Cargar equipos e IPs en «${selectedExistingInstallation?.name ?? 'instalación'}»`}
                     </span>
                   </button>
                 </div>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 dark:border-[#223042]">
-                <div className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
-                  <FileSpreadsheet className="h-4 w-4 text-sky-500" />
-                  <span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelAndResetExternal}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-white px-3.5 py-1.5 font-bold text-red-600 transition hover:bg-red-500/10 dark:bg-[#121a24] dark:text-red-400"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Cancelar análisis</span>
+                  </button>
+
+                  <span className="hidden text-[11px] font-bold text-slate-600 sm:inline dark:text-slate-300">
                     2. O descargar como Plantillas Inteligentes Oficiales rellenas (.xlsx):
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadInstallationTemplate()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-800 shadow-sm transition hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-100"
-                  >
-                    <Download className="h-3.5 w-3.5 text-emerald-500" />
-                    <span>
-                      Plantilla Instalación (
-                      {draft.installationKind === 'pv'
-                        ? 'Solar FV'
-                        : draft.installationKind === 'substation'
-                          ? 'SET'
-                          : 'Eólica'}
-                      )
-                    </span>
-                  </button>
+                  {!isExistingTargetSelected && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadInstallationTemplate()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-800 shadow-sm transition hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-100"
+                    >
+                      <Download className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>
+                        Plantilla Instalación (
+                        {draft.installationKind === 'pv'
+                          ? 'Solar FV'
+                          : draft.installationKind === 'substation'
+                            ? 'SET'
+                            : 'Eólica'}
+                        )
+                      </span>
+                    </button>
+                  )}
 
-                  {draft.turbines.length > 0 && (
+                  {(draft.turbines.length > 0 ||
+                    (draft.installationKind === 'wind' &&
+                      (draft.detectedTurbineCount ?? 0) > 0)) && (
                     <button
                       type="button"
                       onClick={() => void handleDownloadTurbinesTemplate()}

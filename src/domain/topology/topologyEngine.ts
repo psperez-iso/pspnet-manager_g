@@ -341,13 +341,12 @@ export function computeDeterministicAutoLayout(params: {
     const isolated = subset.filter((d) => degreeOf(d.id) === 0);
 
     const estSize = (d: Device, deg: number) => {
+      if (compactSimple) {
+        return { w: 84, h: 84 };
+      }
       const prev = existingLayouts[d.id];
       const zCnt = switchZoneCounts.get(d.id) ?? 1;
       const isSwBus = d.role === 'switch' && (deg >= 2 || zCnt >= 2);
-
-      if (compactSimple && !isSwBus) {
-        return { w: 68, h: 68 };
-      }
 
       const defaultW = isSwBus
         ? Math.max(zCnt >= 2 ? 620 : 480, Math.min(860, deg * 140))
@@ -362,16 +361,236 @@ export function computeDeterministicAutoLayout(params: {
       return { w, h };
     };
 
-    const rowGapY = compactSimple ? 95 : compactInsideCabinet ? 92 : 148;
-    const itemGapX = compactSimple ? 145 : compactInsideCabinet ? 275 : colSpacing;
+    const rowGapY = compactSimple ? 120 : compactInsideCabinet ? 92 : 156;
+    const itemGapX = compactSimple ? 155 : compactInsideCabinet ? 275 : colSpacing;
 
-    if (connected.length > 0) {
-      const sortedByHub = [...connected].sort((a, b) => {
+    if (connected.length > 0 && compactSimple) {
+      const sortedByDegree = [...connected].sort((a, b) => {
+        const dDiff = degreeOf(b.id) - degreeOf(a.id);
+        if (dDiff !== 0) return dDiff;
         const aSw = a.role === 'switch' ? 1 : 0;
         const bSw = b.role === 'switch' ? 1 : 0;
         if (aSw !== bSw) return bSw - aSw;
+        return getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role);
+      });
+
+      const mainHub = sortedByDegree[0];
+      const mainSz = estSize(mainHub, degreeOf(mainHub.id));
+      const placed = new Set<string>([mainHub.id]);
+      const anchoredHubs = new Set<string>([mainHub.id]);
+
+      posMap.set(mainHub.id, {
+        x: Math.round(centerX - mainSz.w / 2),
+        y: Math.round(centerY - mainSz.h / 2),
+        width: mainSz.w,
+        height: mainSz.h,
+      });
+
+      const secondaryHubs = sortedByDegree.slice(1).filter((cand) => {
+        if (degreeOf(cand.id) < 2) return false;
+        const exclusivePeers = Array.from(adj.get(cand.id) ?? []).filter(
+          (pId) => subsetIds.has(pId) && pId !== mainHub.id
+        );
+        return exclusivePeers.length >= 1;
+      });
+
+      const claimedBySecHub = new Map<string, Device[]>();
+      const claimedIds = new Set<string>(secondaryHubs.map((h) => h.id));
+
+      for (const secHub of secondaryHubs) {
+        const leaves: Device[] = [];
+        for (const peerId of adj.get(secHub.id) ?? []) {
+          if (
+            peerId === mainHub.id ||
+            claimedIds.has(peerId) ||
+            !subsetIds.has(peerId)
+          ) {
+            continue;
+          }
+          if (!adj.get(mainHub.id)?.has(peerId)) {
+            const devObj = subset.find((d) => d.id === peerId);
+            if (devObj) {
+              leaves.push(devObj);
+              claimedIds.add(peerId);
+            }
+          }
+        }
+        claimedBySecHub.set(secHub.id, leaves);
+      }
+
+      const mainDirectLeaves = connected
+        .filter(
+          (d) =>
+            !placed.has(d.id) &&
+            !claimedIds.has(d.id) &&
+            adj.get(mainHub.id)?.has(d.id)
+        )
+        .sort(
+          (a, b) =>
+            getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role) ||
+            a.name.localeCompare(b.name, 'es')
+        );
+
+      const ring1Cap = 10;
+      mainDirectLeaves.forEach((leaf, idx) => {
+        const ringIdx = idx < ring1Cap ? 0 : 1 + Math.floor((idx - ring1Cap) / 14);
+        const countInRing =
+          ringIdx === 0
+            ? Math.min(ring1Cap, mainDirectLeaves.length)
+            : Math.min(
+                14,
+                mainDirectLeaves.length - ring1Cap - (ringIdx - 1) * 14
+              );
+        const posInRing = ringIdx === 0 ? idx : (idx - ring1Cap) % 14;
+        const radius = 195 + ringIdx * 145;
+        const angle =
+          -Math.PI / 2 +
+          (2 * Math.PI * posInRing) / Math.max(1, countInRing) +
+          (ringIdx % 2 === 1 ? Math.PI / Math.max(2, countInRing) : 0);
+        const sz = estSize(leaf, degreeOf(leaf.id));
+        posMap.set(leaf.id, {
+          x: Math.round(centerX + Math.cos(angle) * radius - sz.w / 2),
+          y: Math.round(centerY + Math.sin(angle) * radius - sz.h / 2),
+          width: sz.w,
+          height: sz.h,
+        });
+        placed.add(leaf.id);
+      });
+
+      const outerHubRadius =
+        mainDirectLeaves.length > ring1Cap
+          ? 540
+          : mainDirectLeaves.length > 0
+            ? 430
+            : 320;
+
+      secondaryHubs.forEach((secHub, hIdx) => {
+        const hubAngle =
+          (2 * Math.PI * hIdx) / Math.max(1, secondaryHubs.length);
+        const subCx = centerX + Math.cos(hubAngle) * outerHubRadius;
+        const subCy = centerY + Math.sin(hubAngle) * outerHubRadius;
+        const hSz = estSize(secHub, degreeOf(secHub.id));
+
+        posMap.set(secHub.id, {
+          x: Math.round(subCx - hSz.w / 2),
+          y: Math.round(subCy - hSz.h / 2),
+          width: hSz.w,
+          height: hSz.h,
+        });
+        placed.add(secHub.id);
+        anchoredHubs.add(secHub.id);
+
+        const leaves = claimedBySecHub.get(secHub.id) ?? [];
+        const leafRadius = Math.max(155, 120 + leaves.length * 14);
+        const fanSpread = Math.min(
+          Math.PI * 1.45,
+          Math.max(Math.PI * 0.55, leaves.length * 0.42)
+        );
+        leaves.forEach((leaf, lIdx) => {
+          const offsetAngle =
+            leaves.length <= 1
+              ? 0
+              : -fanSpread / 2 + (fanSpread * lIdx) / (leaves.length - 1);
+          const a = hubAngle + offsetAngle;
+          const lSz = estSize(leaf, degreeOf(leaf.id));
+          posMap.set(leaf.id, {
+            x: Math.round(subCx + Math.cos(a) * leafRadius - lSz.w / 2),
+            y: Math.round(subCy + Math.sin(a) * leafRadius - lSz.h / 2),
+            width: lSz.w,
+            height: lSz.h,
+          });
+          placed.add(leaf.id);
+        });
+      });
+
+      const leftoverConnected = connected.filter((d) => !placed.has(d.id));
+      leftoverConnected.forEach((rem, rIdx) => {
+        const sz = estSize(rem, degreeOf(rem.id));
+        const anchorPeer = Array.from(adj.get(rem.id) ?? []).find((p) =>
+          posMap.has(p)
+        );
+        if (anchorPeer) {
+          const ab = posMap.get(anchorPeer)!;
+          const acx = ab.x + ab.width / 2;
+          const acy = ab.y + ab.height / 2;
+          const outAngle =
+            Math.atan2(acy - centerY, acx - centerX) +
+            (rIdx % 2 === 0 ? 0.25 : -0.25);
+          posMap.set(rem.id, {
+            x: Math.round(acx + Math.cos(outAngle) * 145 - sz.w / 2),
+            y: Math.round(acy + Math.sin(outAngle) * 145 - sz.h / 2),
+            width: sz.w,
+            height: sz.h,
+          });
+        } else {
+          posMap.set(rem.id, {
+            x: Math.round(centerX - 300 + (rIdx % 5) * 155),
+            y: Math.round(
+              centerY + outerHubRadius + 210 + Math.floor(rIdx / 5) * 145
+            ),
+            width: sz.w,
+            height: sz.h,
+          });
+        }
+        placed.add(rem.id);
+      });
+
+      const idsList = Array.from(posMap.keys());
+      const minPad = 42;
+      for (let iter = 0; iter < 18; iter += 1) {
+        let moved = false;
+        for (let i = 0; i < idsList.length; i += 1) {
+          for (let j = i + 1; j < idsList.length; j += 1) {
+            const idA = idsList[i];
+            const idB = idsList[j];
+            const bA = posMap.get(idA)!;
+            const bB = posMap.get(idB)!;
+            const overlapX =
+              Math.min(bA.x + bA.width + minPad, bB.x + bB.width + minPad) -
+              Math.max(bA.x, bB.x);
+            const overlapY =
+              Math.min(bA.y + bA.height + minPad, bB.y + bB.height + minPad) -
+              Math.max(bA.y, bB.y);
+            if (overlapX > 0 && overlapY > 0) {
+              const cxA = bA.x + bA.width / 2;
+              const cyA = bA.y + bA.height / 2;
+              const cxB = bB.x + bB.width / 2;
+              const cyB = bB.y + bB.height / 2;
+              let vx = cxB - cxA;
+              let vy = cyB - cyA;
+              if (Math.abs(vx) < 1 && Math.abs(vy) < 1) {
+                vx = 1;
+                vy = 0.5;
+              }
+              const norm = Math.hypot(vx, vy) || 1;
+              const push = Math.min(overlapX, overlapY) * 0.6 + 6;
+              const lockA = anchoredHubs.has(idA);
+              const lockB = anchoredHubs.has(idB);
+              if (!lockA && !lockB) {
+                bA.x = Math.round(bA.x - (vx / norm) * (push / 2));
+                bA.y = Math.round(bA.y - (vy / norm) * (push / 2));
+                bB.x = Math.round(bB.x + (vx / norm) * (push / 2));
+                bB.y = Math.round(bB.y + (vy / norm) * (push / 2));
+              } else if (lockA && !lockB) {
+                bB.x = Math.round(bB.x + (vx / norm) * push);
+                bB.y = Math.round(bB.y + (vy / norm) * push);
+              } else if (!lockA && lockB) {
+                bA.x = Math.round(bA.x - (vx / norm) * push);
+                bA.y = Math.round(bA.y - (vy / norm) * push);
+              }
+              moved = true;
+            }
+          }
+        }
+        if (!moved) break;
+      }
+    } else if (connected.length > 0) {
+      const sortedByHub = [...connected].sort((a, b) => {
         const dDiff = degreeOf(b.id) - degreeOf(a.id);
         if (dDiff !== 0) return dDiff;
+        const aSw = a.role === 'switch' ? 1 : 0;
+        const bSw = b.role === 'switch' ? 1 : 0;
+        if (aSw !== bSw) return bSw - aSw;
         return getRoleHierarchyRank(a.role) - getRoleHierarchyRank(b.role);
       });
 
@@ -998,16 +1217,16 @@ export function computeSnapAlignAdjustment(params: {
   }
 
   const getWidth = (d: Device) => {
+    if (compactSimpleNodes) return 84;
     const l = next[d.id];
     const isSw = d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2;
-    if (compactSimpleNodes && !isSw) return 68;
     if (l?.width) return l.width;
     return isSw ? 520 : 245;
   };
   const getHeight = (d: Device) => {
+    if (compactSimpleNodes) return 84;
     const l = next[d.id];
     const isSw = d.role === 'switch' && (degMap.get(d.id) ?? 0) >= 2;
-    if (compactSimpleNodes && !isSw) return 68;
     if (l?.height) return l.height;
     return isSw ? 88 : 138 + (childCountMap.get(d.id) ?? 0) * 72;
   };

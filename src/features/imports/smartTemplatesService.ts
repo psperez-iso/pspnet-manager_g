@@ -1,9 +1,11 @@
+import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import {
   computeNetworkFromIpAndPrefix,
   isValidIpv4,
   parseIpv4ToInt,
   parsePrefixOrMask,
+  recoverExcelDotStrippedIpv4,
 } from '../../domain/ipv4/ipv4Engine';
 import {
   DEFAULT_AVIFAUNA_TECHNOLOGISTS,
@@ -13,10 +15,12 @@ import {
   type DeviceRole,
 } from '../../domain/models/catalogs';
 import type {
+  Connection,
   Device,
   Group,
   Installation,
   IpAddress,
+  NetworkInterface,
   WindTurbine,
 } from '../../domain/models/entities';
 import type { CreateInstallationInput } from '../../domain/models/schemas';
@@ -81,6 +85,27 @@ export interface SmartDiffPlan {
 function prefixToDottedMask(prefixLength: number): string {
   const spec = computeNetworkFromIpAndPrefix(0, prefixLength);
   return spec.subnetMask;
+}
+
+export function normalizeEthPortLabel(raw: string | number | undefined | null): string | undefined {
+  const clean = sanitizeText(String(raw ?? ''));
+  if (!clean) return undefined;
+  if (/^\d{1,2}$/.test(clean)) {
+    return `ETH ${Number(clean)}`;
+  }
+  const ethM = clean.match(/^eth\s*0*(\d{1,2})$/i);
+  if (ethM) {
+    return `ETH ${Number(ethM[1])}`;
+  }
+  return clean.toUpperCase();
+}
+
+function portLabelToTemplateCellValue(portLabel?: string): number | string {
+  if (!portLabel) return '';
+  const m = portLabel.trim().match(/^eth\s*0*(\d{1,2})$/i);
+  if (m) return Number(m[1]);
+  if (/^\d{1,2}$/.test(portLabel.trim())) return Number(portLabel.trim());
+  return portLabel.trim();
 }
 
 function getSafeRoleLabel(role: DeviceRole | string): string {
@@ -558,6 +583,10 @@ export async function downloadNetworkSmartTemplateExcel(
     'IP Local',
     'Mask Local',
     'GW Local',
+    'Boca ETH',
+    'Conectado a',
+    'Boca ETH Destino',
+    'Unificado en Equipo',
     'Observaciones',
   ];
 
@@ -568,13 +597,17 @@ export async function downloadNetworkSmartTemplateExcel(
     { header: headers[3], key: 'model', width: 16 },
     { header: headers[4], key: 'serialNumber', width: 16 },
     { header: headers[5], key: 'cabinet', width: 22 },
-    { header: headers[6], key: 'ipCorp', width: 16 },
-    { header: headers[7], key: 'maskCorp', width: 16 },
-    { header: headers[8], key: 'gwCorp', width: 16 },
-    { header: headers[9], key: 'ipLocal', width: 16 },
-    { header: headers[10], key: 'maskLocal', width: 16 },
-    { header: headers[11], key: 'gwLocal', width: 16 },
-    { header: headers[12], key: 'notes', width: 28 },
+    { header: headers[6], key: 'ipCorp', width: 16, style: { numFmt: '@' } },
+    { header: headers[7], key: 'maskCorp', width: 17, style: { numFmt: '@' } },
+    { header: headers[8], key: 'gwCorp', width: 16, style: { numFmt: '@' } },
+    { header: headers[9], key: 'ipLocal', width: 16, style: { numFmt: '@' } },
+    { header: headers[10], key: 'maskLocal', width: 17, style: { numFmt: '@' } },
+    { header: headers[11], key: 'gwLocal', width: 16, style: { numFmt: '@' } },
+    { header: headers[12], key: 'ethLocal', width: 13 },
+    { header: headers[13], key: 'connectedTo', width: 22 },
+    { header: headers[14], key: 'ethRemote', width: 16 },
+    { header: headers[15], key: 'unifyHost', width: 22 },
+    { header: headers[16], key: 'notes', width: 28 },
   ];
   styleHeaderRow(ws, headers.length);
 
@@ -586,21 +619,26 @@ export async function downloadNetworkSmartTemplateExcel(
   roleOptions.forEach((lbl, idx) => {
     wsCat.getCell(idx + 1, 1).value = lbl;
   });
+  for (let portNum = 1; portNum <= 48; portNum += 1) {
+    wsCat.getCell(portNum, 2).value = portNum;
+  }
 
   let instSlug = 'Vacia';
 
   if (installationId) {
-    const [inst, devices, groups, ips] = await Promise.all([
+    const [inst, devices, groups, ips, connections] = await Promise.all([
       database.installations.get(installationId),
       database.devices.where('installationId').equals(installationId).toArray(),
       database.groups.where('installationId').equals(installationId).toArray(),
       database.ipAddresses.where('installationId').equals(installationId).toArray(),
+      database.connections.where('installationId').equals(installationId).toArray(),
     ]);
 
     if (inst) {
       instSlug = inst.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
     }
     const grpMap = new Map(groups.map((g) => [g.id, g.name]));
+    const devNameById = new Map(devices.map((d) => [d.id, d.name]));
     const ipsByDev = new Map<string, IpAddress[]>();
     for (const ip of ips) {
       const list = ipsByDev.get(ip.deviceId) ?? [];
@@ -608,6 +646,7 @@ export async function downloadNetworkSmartTemplateExcel(
       ipsByDev.set(ip.deviceId, list);
     }
 
+    const physicalConns = connections.filter((c) => !c.isNatLink);
     const exportableDevs = devices
       .filter((d) => d.role !== 'device_cluster')
       .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
@@ -624,6 +663,24 @@ export async function downloadNetworkSmartTemplateExcel(
           i.category === 'additional'
       );
 
+      const primaryConn = physicalConns.find(
+        (c) => c.sourceDeviceId === d.id || c.targetDeviceId === d.id
+      );
+      let ethLocalVal: number | string = '';
+      let connectedToVal = '';
+      let ethRemoteVal: number | string = '';
+      if (primaryConn) {
+        if (primaryConn.sourceDeviceId === d.id) {
+          ethLocalVal = portLabelToTemplateCellValue(primaryConn.sourcePortLabel);
+          connectedToVal = devNameById.get(primaryConn.targetDeviceId) ?? '';
+          ethRemoteVal = portLabelToTemplateCellValue(primaryConn.targetPortLabel);
+        } else {
+          ethLocalVal = portLabelToTemplateCellValue(primaryConn.targetPortLabel);
+          connectedToVal = devNameById.get(primaryConn.sourceDeviceId) ?? '';
+          ethRemoteVal = portLabelToTemplateCellValue(primaryConn.sourcePortLabel);
+        }
+      }
+
       ws.addRow({
         deviceName: d.name,
         roleLabel: getSafeRoleLabel(d.role),
@@ -637,6 +694,10 @@ export async function downloadNetworkSmartTemplateExcel(
         ipLocal: locIp?.address ?? '',
         maskLocal: locIp ? prefixToDottedMask(locIp.prefixLength) : '',
         gwLocal: locIp?.gateway ?? '',
+        ethLocal: ethLocalVal,
+        connectedTo: connectedToVal,
+        ethRemote: ethRemoteVal,
+        unifyHost: d.parentDeviceId ? devNameById.get(d.parentDeviceId) ?? '' : '',
         notes: d.notes ?? '',
       });
     }
@@ -652,10 +713,24 @@ export async function downloadNetworkSmartTemplateExcel(
       errorTitle: 'Tipo inválido',
       error: 'Selecciona uno de los tipos técnicos de dispositivo del desplegable.',
     };
+    for (const cIdx of [7, 8, 9, 10, 11, 12]) {
+      ws.getCell(r, cIdx).numFmt = '@';
+    }
+    for (const portCol of [13, 15]) {
+      ws.getCell(r, portCol).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: [`'_Catalogos'!$B$1:$B$48`],
+        showErrorMessage: false,
+        showInputMessage: true,
+        promptTitle: 'Nº de Boca ETH (1..48)',
+        prompt: 'Elige el número de boca ETH (1 a 48) en el desplegable o escribe una etiqueta (ej. ETH 3, FO 1).',
+      };
+    }
   }
 
   buildStyledLegendAndManualSheet(wb, {
-    title: 'Manual de Uso y Leyenda — Plantilla de Red y Direccionamiento IP',
+    title: 'Manual de Uso y Leyenda — Plantilla de Red, Direccionamiento IP y Bocas ETH',
     subtitleNotice:
       'Esta segunda pestaña («Leyenda_y_Manual») es sólo de ayuda visual; PSPnet Manager la ignora automáticamente al cargar el archivo.',
     fields: [
@@ -683,7 +758,7 @@ export async function downloadNetworkSmartTemplateExcel(
         field: 'Modelo',
         requirement: 'Opcional',
         description: 'Modelo comercial o referencia técnica del fabricante.',
-        example: 'FortiGate 60F / IE-3300',
+        example: 'FortiGate 60F / 2911',
       },
       {
         field: 'Nº Serie',
@@ -696,7 +771,7 @@ export async function downloadNetworkSmartTemplateExcel(
         requirement: 'Opcional',
         description:
           'Armario, bastidor, caseta o CT donde se aloja el dispositivo. Si aún no existe en la instalación, la aplicación lo creará automáticamente.',
-        example: 'Armario Teleco / Armario Control',
+        example: 'ARMARIO ISOTROL / Armario Teleco',
       },
       {
         field: 'IP CORP',
@@ -708,7 +783,8 @@ export async function downloadNetworkSmartTemplateExcel(
       {
         field: 'Mask',
         requirement: 'Opcional (Máscara)',
-        description: 'Máscara de subred asociada a la IP CORP (en formato decimal punteado o prefijo CIDR).',
+        description:
+          'Máscara de subred asociada a la IP CORP en formato decimal punteado o prefijo CIDR (formateada en texto para conservar todos los puntos).',
         example: '255.255.255.240  ó  28',
       },
       {
@@ -721,7 +797,7 @@ export async function downloadNetworkSmartTemplateExcel(
         field: 'IP Local',
         requirement: 'Opcional (IPv4)',
         description: 'Dirección IPv4 perteneciente a la red local de planta.',
-        example: '192.168.1.10',
+        example: '10.223.78.100',
       },
       {
         field: 'Mask Local',
@@ -733,30 +809,58 @@ export async function downloadNetworkSmartTemplateExcel(
         field: 'GW Local',
         requirement: 'Opcional (IPv4)',
         description: 'Puerta de enlace predeterminada de la red local de planta.',
-        example: '192.168.1.1',
+        example: '10.223.78.1',
+      },
+      {
+        field: 'Boca ETH',
+        requirement: 'Opcional (Desplegable 1..48)',
+        description:
+          'Número de boca Ethernet en este propio equipo (selecciona 1..48 en el desplegable numérico o escribe ETH 1, FO 1) que se conecta con el equipo indicado en «Conectado a».',
+        example: '1   (crea ETH 1)',
+      },
+      {
+        field: 'Conectado a',
+        requirement: 'Opcional',
+        description:
+          'Nombre exacto del otro dispositivo (del mismo Excel o de la instalación) al que va unido físicamente este equipo para trazar automáticamente su línea y boca en Esquemas.',
+        example: 'Switch',
+      },
+      {
+        field: 'Boca ETH Destino',
+        requirement: 'Opcional (Desplegable 1..48)',
+        description:
+          'Número de boca Ethernet en el dispositivo destino («Conectado a») donde entra el cable (desplegable numérico 1..48).',
+        example: '8   (crea ETH 8 en destino)',
+      },
+      {
+        field: 'Unificado en Equipo',
+        requirement: 'Opcional',
+        description:
+          'Nombre del Servidor físico anfitrión dentro del cual se aloja e integra este elemento (útil para tarjetas iRMC/iLO o Máquinas Virtuales como Core). También puedes elegirlo visualmente en el emergente al cargar.',
+        example: 'Hyper-V',
       },
       {
         field: 'Observaciones',
         requirement: 'Opcional',
-        description: 'Notas libres de ingeniería, ubicación en U, bocas o comentarios operativos.',
+        description: 'Notas libres de ingeniería, ubicación en U o comentarios operativos.',
         example: 'Equipo perimetral principal',
       },
     ],
     workflowSteps: [
       {
-        stepTitle: 'Rellenado en primera pestaña',
+        stepTitle: 'Rellenado en primera pestaña y Enlaces ETH',
         detail:
-          'Introduce o edita un dispositivo por fila en la pestaña «Plantilla_Red» respetando la fila 1 de cabeceras.',
+          'Introduce un dispositivo por fila en «Plantilla_Red». Si rellenas «Boca ETH», «Conectado a» y «Boca ETH Destino», PSPnet Manager creará automáticamente las bocas y la unión física confirmada en Esquemas.',
       },
       {
-        stepTitle: 'Instalación nueva o existente',
+        stepTitle: 'Unificación dentro de Equipo Físico',
         detail:
-          'Al subir el archivo en Importaciones, si eliges crear una instalación nueva nacerá siempre en estado «En preparación». Si cargas sobre una instalación existente, se abrirá el análisis diferencial.',
+          'Tanto mediante la columna «Unificado en Equipo» como en el selector directo de la ventana emergente de análisis, puedes agrupar tarjetas iRMC o máquinas virtuales dentro de su Servidor físico.',
       },
       {
         stepTitle: 'Revisión de Altas, Cambios y Bajas',
         detail:
-          'Si descargaste la plantilla rellena de un parque, modificaste IPs/campos o borraste filas, la ventana emergente te mostrará cada alta (+), modificación (~) y baja (-). Para ejecutar eliminaciones te pedirá un código aleatorio de 5 caracteres.',
+          'Al cargar sobre una instalación seleccionada, la ventana emergente mostrará cada alta (+), modificación (~) y baja (-), requiriendo código de seguridad para eliminaciones.',
       },
     ],
   });
@@ -769,11 +873,6 @@ export async function downloadNetworkSmartTemplateExcel(
   );
 }
 
-/**
- * 2. PLANTILLAS DE INSTALACIONES (Eólica, Solar FV y SET SIN campo Liberada Mw):
- * Permite descargarlas vacías (`sourceScope = 'empty'`), rellenas con una instalación concreta (`sourceScope = installationId`)
- * o rellenas con todas las instalaciones de esa tipología (`sourceScope = 'all'`).
- */
 export async function downloadInstallationsTemplateExcel(
   kind: InstallationTemplateKind,
   sourceScope: 'empty' | 'all' | string = 'empty',
@@ -792,6 +891,10 @@ export async function downloadInstallationsTemplateExcel(
   const ws = wb.addWorksheet(sheetTitle);
   const wsCat = wb.addWorksheet('_Catalogos');
   wsCat.state = 'veryHidden';
+
+  const existingSubstations = (
+    await database.installations.where('type').equals('substation').toArray()
+  ).sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
 
   let sourceInstallations: Installation[] = [];
   let slug = 'Vacia';
@@ -819,6 +922,7 @@ export async function downloadInstallationsTemplateExcel(
       'Nominal Mw',
       'Liberada Mw',
       'Ubicación',
+      'SET Asociada',
       'Nº Aeros*',
       'Tecnólogo*',
       'Avifauna M',
@@ -832,14 +936,17 @@ export async function downloadInstallationsTemplateExcel(
       { header: headers[2], key: 'nomMw', width: 14 },
       { header: headers[3], key: 'relMw', width: 14 },
       { header: headers[4], key: 'loc', width: 20 },
-      { header: headers[5], key: 'aeros', width: 13 },
-      { header: headers[6], key: 'tech', width: 24 },
-      { header: headers[7], key: 'aviM', width: 18 },
-      { header: headers[8], key: 'aviA', width: 18 },
-      { header: headers[9], key: 'chiro', width: 18 },
-      { header: headers[10], key: 'notes', width: 28 },
+      { header: headers[5], key: 'evacSet', width: 24 },
+      { header: headers[6], key: 'aeros', width: 13 },
+      { header: headers[7], key: 'tech', width: 24 },
+      { header: headers[8], key: 'aviM', width: 18 },
+      { header: headers[9], key: 'aviA', width: 18 },
+      { header: headers[10], key: 'chiro', width: 18 },
+      { header: headers[11], key: 'notes', width: 28 },
     ];
     styleHeaderRow(ws, headers.length);
+
+    const setNameById = new Map(existingSubstations.map((s) => [s.id, s.name]));
 
     for (const inst of sourceInstallations) {
       const tbs = await database.windTurbines
@@ -862,6 +969,11 @@ export async function downloadInstallationsTemplateExcel(
           ? 'ALL'
           : inst.chiropteraConfig.autoTurbinesList || ''
         : '';
+      const evacSetName =
+        inst.evacuationSubstationName ||
+        (inst.evacuationSubstationId
+          ? setNameById.get(inst.evacuationSubstationId) ?? ''
+          : '');
 
       ws.addRow({
         name: inst.name,
@@ -869,6 +981,7 @@ export async function downloadInstallationsTemplateExcel(
         nomMw: inst.nominalPowerMw ?? '',
         relMw: inst.releasedPowerMw ?? '',
         loc: inst.location ?? '',
+        evacSet: evacSetName,
         aeros: count,
         tech: (inst.turbineTechnologists ?? []).join(', '),
         aviM,
@@ -878,8 +991,14 @@ export async function downloadInstallationsTemplateExcel(
       });
     }
 
-    [...WIND_TECHNOLOGISTS].sort((a, b) => a.localeCompare(b, 'es')).forEach((t, idx) => {
+    const sortedTechs = [...WIND_TECHNOLOGISTS].sort((a, b) =>
+      a.localeCompare(b, 'es')
+    );
+    sortedTechs.forEach((t, idx) => {
       wsCat.getCell(idx + 1, 1).value = t;
+    });
+    existingSubstations.forEach((s, idx) => {
+      wsCat.getCell(idx + 1, 2).value = s.name;
     });
 
     const maxR = Math.max(300, ws.rowCount + 50);
@@ -895,7 +1014,19 @@ export async function downloadInstallationsTemplateExcel(
           error: 'Introduce únicamente números (ej. 50 o 48.5).',
         };
       }
-      ws.getCell(r, 6).dataValidation = {
+      if (existingSubstations.length > 0) {
+        ws.getCell(r, 6).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [`'_Catalogos'!$B$1:$B$${existingSubstations.length}`],
+          showErrorMessage: false,
+          showInputMessage: true,
+          promptTitle: 'SET Asociada',
+          prompt:
+            'Elige una Subestación (SET) registrada en la app o escribe el nombre de la SET de evacuación.',
+        };
+      }
+      ws.getCell(r, 7).dataValidation = {
         type: 'whole',
         operator: 'greaterThanOrEqual',
         allowBlank: false,
@@ -904,10 +1035,10 @@ export async function downloadInstallationsTemplateExcel(
         errorTitle: 'Número entero',
         error: 'Introduce el número entero de aerogeneradores (>= 1).',
       };
-      ws.getCell(r, 7).dataValidation = {
+      ws.getCell(r, 8).dataValidation = {
         type: 'list',
         allowBlank: false,
-        formulae: [`'_Catalogos'!$A$1:$A$${WIND_TECHNOLOGISTS.length}`],
+        formulae: [`'_Catalogos'!$A$1:$A$${sortedTechs.length}`],
         showErrorMessage: false,
         showInputMessage: true,
         promptTitle: 'Tecnólogo(s)',
@@ -953,6 +1084,13 @@ export async function downloadInstallationsTemplateExcel(
           example: 'Almudévar (Huesca)',
         },
         {
+          field: 'SET Asociada',
+          requirement: 'Opcional (Desplegable / Texto)',
+          description:
+            'Subestación eléctrica (SET) de evacuación asociada al parque eólico. Si coincide con una SET ya creada en la app se vinculará automáticamente su referencia.',
+          example: 'SET Saso Plano',
+        },
+        {
           field: 'Nº Aeros*',
           requirement: 'SÍ (Entero >= 1)',
           description:
@@ -996,9 +1134,9 @@ export async function downloadInstallationsTemplateExcel(
       ],
       workflowSteps: [
         {
-          stepTitle: 'Control previo Anti-Duplicados',
+          stepTitle: 'Control previo Anti-Duplicados y SET Asociada',
           detail:
-            'Si algún parque del Excel ya existe en la app, el análisis previo lo bloqueará en ámbar permitiéndote corregir el nombre en línea, actualizar el parque existente (si partiste de plantilla rellena) u omitir la fila.',
+            'El análisis vincula automáticamente la «SET Asociada» si existe en la app (o guarda su nombre) y bloquea duplicados en ámbar permitiéndote corregir el nombre, actualizar u omitir.',
         },
         {
           stepTitle: 'Reparto Multi-Tecnólogo asistido',
@@ -1019,6 +1157,7 @@ export async function downloadInstallationsTemplateExcel(
       'Nominal Mw',
       'Liberada Mw',
       'Ubicación',
+      'SET Asociada',
       'Nº CTs',
       'Nº Trackers',
       'Observaciones',
@@ -1029,19 +1168,32 @@ export async function downloadInstallationsTemplateExcel(
       { header: headers[2], key: 'nomMw', width: 14 },
       { header: headers[3], key: 'relMw', width: 14 },
       { header: headers[4], key: 'loc', width: 22 },
-      { header: headers[5], key: 'cts', width: 14 },
-      { header: headers[6], key: 'trackers', width: 15 },
-      { header: headers[7], key: 'notes', width: 30 },
+      { header: headers[5], key: 'evacSet', width: 24 },
+      { header: headers[6], key: 'cts', width: 14 },
+      { header: headers[7], key: 'trackers', width: 15 },
+      { header: headers[8], key: 'notes', width: 30 },
     ];
     styleHeaderRow(ws, headers.length);
 
+    const setNameById = new Map(existingSubstations.map((s) => [s.id, s.name]));
+    existingSubstations.forEach((s, idx) => {
+      wsCat.getCell(idx + 1, 1).value = s.name;
+    });
+
     for (const inst of sourceInstallations) {
+      const evacSetName =
+        inst.evacuationSubstationName ||
+        (inst.evacuationSubstationId
+          ? setNameById.get(inst.evacuationSubstationId) ?? ''
+          : '');
+
       ws.addRow({
         name: inst.name,
         code: inst.code ?? '',
         nomMw: inst.nominalPowerMw ?? '',
         relMw: inst.releasedPowerMw ?? '',
         loc: inst.location ?? '',
+        evacSet: evacSetName,
         cts: inst.pvConfig?.ctCount ?? '',
         trackers: inst.pvConfig?.trackersCount ?? '',
         notes: inst.notes ?? '',
@@ -1061,7 +1213,19 @@ export async function downloadInstallationsTemplateExcel(
           error: 'Introduce únicamente valores numéricos en MW.',
         };
       }
-      for (const colIdx of [6, 7]) {
+      if (existingSubstations.length > 0) {
+        ws.getCell(r, 6).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [`'_Catalogos'!$A$1:$A$${existingSubstations.length}`],
+          showErrorMessage: false,
+          showInputMessage: true,
+          promptTitle: 'SET Asociada',
+          prompt:
+            'Elige una Subestación (SET) registrada en la app o escribe el nombre de la SET de evacuación.',
+        };
+      }
+      for (const colIdx of [7, 8]) {
         ws.getCell(r, colIdx).dataValidation = {
           type: 'whole',
           operator: 'greaterThanOrEqual',
@@ -1110,6 +1274,13 @@ export async function downloadInstallationsTemplateExcel(
           example: 'Sanlúcar la Mayor (Sevilla)',
         },
         {
+          field: 'SET Asociada',
+          requirement: 'Opcional (Desplegable / Texto)',
+          description:
+            'Subestación eléctrica (SET) de evacuación asociada a la planta solar. Si coincide con una SET ya creada en la app se vinculará automáticamente su referencia.',
+          example: 'SET Aljarafe 220 kV',
+        },
+        {
           field: 'Nº CTs',
           requirement: 'Opcional (Entero)',
           description: 'Cantidad total de Centros de Transformación (CTs / Power Stations) del campo solar.',
@@ -1130,9 +1301,9 @@ export async function downloadInstallationsTemplateExcel(
       ],
       workflowSteps: [
         {
-          stepTitle: 'Plantilla vacía o rellena',
+          stepTitle: 'Plantilla vacía o rellena con SET Asociada',
           detail:
-            'Puedes rellenar plantas nuevas desde una plantilla vacía o descargar las plantas actuales desde la app para actualizar potencias, CTs o Trackers en bloque.',
+            'Puedes rellenar plantas nuevas desde una plantilla vacía o descargar las plantas actuales desde la app para actualizar potencias, SET asociada, CTs o Trackers en bloque.',
         },
         {
           stepTitle: 'Validación y Anti-Duplicados',
@@ -1670,6 +1841,23 @@ export async function buildInstallationsDiffPlan(
     const nomRaw = getCellByAliases(row, ['nominal mw', 'potencia nominal']);
     const relRaw = getCellByAliases(row, ['liberada mw', 'potencia liberada']);
     const location = getCellByAliases(row, ['ubicacion', 'localizacion']);
+    const evacSetRaw =
+      kind !== 'substation'
+        ? getCellByAliases(row, [
+            'set asociada',
+            'set evacuacion',
+            'subestacion asociada',
+            'subestacion evacuacion',
+            'set de evacuacion',
+          ])
+        : '';
+    const matchedEvacSet = evacSetRaw
+      ? existingAll.find(
+          (i) =>
+            i.type === 'substation' &&
+            normalizeForSearch(i.name) === normalizeForSearch(evacSetRaw)
+        )
+      : undefined;
     const notes = sanitizeMultilineText(
       getCellByAliases(row, ['observaciones', 'notas'])
     );
@@ -1690,6 +1878,9 @@ export async function buildInstallationsDiffPlan(
       code,
       type: kind,
       location,
+      evacuationSubstationId: matchedEvacSet?.id,
+      evacuationSubstationName:
+        matchedEvacSet?.name ?? (evacSetRaw || undefined),
       nominalPowerMw,
       releasedPowerMw,
       notes,
@@ -1830,6 +2021,15 @@ export async function buildInstallationsDiffPlan(
     }
     if (location !== existing.location) {
       diffs.push(`Ubicación: ${existing.location || '—'} → ${location || '—'}`);
+    }
+    if (
+      kind !== 'substation' &&
+      ((payload.evacuationSubstationName as string | undefined) ?? '') !==
+        (existing.evacuationSubstationName ?? '')
+    ) {
+      diffs.push(
+        `SET Asociada: ${existing.evacuationSubstationName || '—'} → ${(payload.evacuationSubstationName as string | undefined) || '—'}`
+      );
     }
     if (kind === 'wind') {
       if (payload.turbineCount !== existing.turbineCount) {
@@ -1997,6 +2197,8 @@ export async function applyInstallationsDiffPlan(
         nominalPowerMw: p.nominalPowerMw as number | undefined,
         releasedPowerMw: p.releasedPowerMw as number | undefined,
         isHeaderSubstation: Boolean(p.isHeaderSubstation),
+        evacuationSubstationId: p.evacuationSubstationId as string | undefined,
+        evacuationSubstationName: p.evacuationSubstationName as string | undefined,
         turbineCount: p.turbineCount as number | undefined,
         turbineTechnologists: (p.turbineTechnologists as string[]) ?? [],
         turbineTechAssignments: p.turbineTechAssignments as
@@ -2629,6 +2831,38 @@ export async function buildNetworkSmartDiffPlan(params: {
     }
     const gwLocal = gwLocalRaw && isValidIpv4(gwLocalRaw) ? gwLocalRaw : undefined;
 
+    const ethLocalPort = normalizeEthPortLabel(
+      getCellByAliases(row, [
+        'boca eth',
+        'boca eth propia',
+        'eth origen',
+        'puerto eth',
+        'boca propia',
+      ])
+    );
+    const connectedToDeviceName =
+      getCellByAliases(row, [
+        'conectado a',
+        'conectado a dispositivo',
+        'dispositivo destino',
+        'equipo destino',
+      ]) || undefined;
+    const ethRemotePort = normalizeEthPortLabel(
+      getCellByAliases(row, [
+        'boca eth destino',
+        'eth destino',
+        'puerto destino',
+        'boca destino',
+      ])
+    );
+    const unifyHostName =
+      getCellByAliases(row, [
+        'unificado en equipo',
+        'equipo fisico',
+        'host fisico',
+        'unificar en',
+      ]) || undefined;
+
     const notes = sanitizeMultilineText(
       getCellByAliases(row, ['observaciones', 'notas'])
     );
@@ -2644,8 +2878,16 @@ export async function buildNetworkSmartDiffPlan(params: {
       gwCorp,
       ipLocal: ipLocalParsed,
       gwLocal,
+      ethLocalPort,
+      connectedToDeviceName,
+      ethRemotePort,
+      unifyHostName,
       notes,
     };
+
+    const ethDesc = connectedToDeviceName
+      ? `${ethLocalPort ? `${ethLocalPort} ` : ''}↔ ${connectedToDeviceName}${ethRemotePort ? ` (${ethRemotePort})` : ''}`
+      : '';
 
     if (!matched) {
       const ipDesc = [
@@ -2659,7 +2901,7 @@ export async function buildNetworkSmartDiffPlan(params: {
         rowIndex: rowNumber,
         action: 'add',
         title: devName,
-        detail: `${DEVICE_ROLE_LABELS[role]}${cabinetName ? ` · Armario: ${cabinetName}` : ''}${ipDesc ? ` · ${ipDesc}` : ''}`,
+        detail: `${DEVICE_ROLE_LABELS[role]}${cabinetName ? ` · Armario: ${cabinetName}` : ''}${ipDesc ? ` · ${ipDesc}` : ''}${ethDesc ? ` · Enlace: ${ethDesc}` : ''}${unifyHostName ? ` · Unificado en: ${unifyHostName}` : ''}`,
         validationErrors: errors,
         payload: rowPayload,
       });
@@ -2722,6 +2964,12 @@ export async function buildNetworkSmartDiffPlan(params: {
 
     if ((matched.notes ?? '') !== notes) {
       diffs.push('Observaciones actualizadas');
+    }
+    if (connectedToDeviceName) {
+      diffs.push(`Enlace ETH: ${ethDesc}`);
+    }
+    if (unifyHostName) {
+      diffs.push(`Unificado en: ${unifyHostName}`);
     }
 
     if (diffs.length > 0) {
@@ -2957,6 +3205,23 @@ export async function applyNetworkSmartDiffPlan(params: {
         }
       };
 
+      const existingDevsInInst = await database.devices
+        .where('installationId')
+        .equals(installationId)
+        .toArray();
+      const devIdByNormName = new Map<string, string>(
+        existingDevsInInst.map((d) => [normalizeForSearch(d.name), d.id])
+      );
+
+      interface PendingPostRelation {
+        deviceId: string;
+        unifyHostName?: string;
+        ethLocalPort?: string;
+        connectedToDeviceName?: string;
+        ethRemotePort?: string;
+      }
+      const pendingRelations: PendingPostRelation[] = [];
+
       for (const item of plan.entries) {
         if (item.duplicateResolution === 'skip_row') continue;
         if (item.validationErrors.length > 0) {
@@ -2974,6 +3239,10 @@ export async function applyNetworkSmartDiffPlan(params: {
           gwCorp?: string;
           ipLocal?: { address: string; prefixLength: number } | null;
           gwLocal?: string;
+          ethLocalPort?: string;
+          connectedToDeviceName?: string;
+          ethRemotePort?: string;
+          unifyHostName?: string;
           notes: string;
         };
 
@@ -2996,6 +3265,7 @@ export async function applyNetworkSmartDiffPlan(params: {
             createdAt: now,
             updatedAt: now,
           });
+          devIdByNormName.set(normalizeForSearch(p.name), devId);
           await upsertDeviceIps(
             devId,
             p.ipCorp,
@@ -3003,6 +3273,13 @@ export async function applyNetworkSmartDiffPlan(params: {
             p.ipLocal,
             p.gwLocal
           );
+          pendingRelations.push({
+            deviceId: devId,
+            unifyHostName: p.unifyHostName,
+            ethLocalPort: p.ethLocalPort,
+            connectedToDeviceName: p.connectedToDeviceName,
+            ethRemotePort: p.ethRemotePort,
+          });
           addedCnt += 1;
         } else if (item.action === 'modify' && item.targetEntityId) {
           const curDev = await database.devices.get(item.targetEntityId);
@@ -3018,6 +3295,7 @@ export async function applyNetworkSmartDiffPlan(params: {
             notes: p.notes,
             updatedAt: now,
           });
+          devIdByNormName.set(normalizeForSearch(curDev.name), curDev.id);
           await upsertDeviceIps(
             curDev.id,
             p.ipCorp,
@@ -3025,7 +3303,120 @@ export async function applyNetworkSmartDiffPlan(params: {
             p.ipLocal,
             p.gwLocal
           );
+          pendingRelations.push({
+            deviceId: curDev.id,
+            unifyHostName: p.unifyHostName,
+            ethLocalPort: p.ethLocalPort,
+            connectedToDeviceName: p.connectedToDeviceName,
+            ethRemotePort: p.ethRemotePort,
+          });
           modifiedCnt += 1;
+        }
+      }
+
+      const curConns = await database.connections
+        .where('installationId')
+        .equals(installationId)
+        .toArray();
+      const seenPairKeys = new Set<string>(
+        curConns.map((c) => {
+          const [a, b] = [c.sourceDeviceId, c.targetDeviceId].sort();
+          return `${a}::${b}::${c.sourcePortLabel ?? ''}::${c.targetPortLabel ?? ''}`;
+        })
+      );
+
+      for (const rel of pendingRelations) {
+        if (rel.unifyHostName !== undefined) {
+          const cleanHost = rel.unifyHostName.trim();
+          const hostId = cleanHost
+            ? devIdByNormName.get(normalizeForSearch(cleanHost))
+            : undefined;
+          if (hostId && hostId !== rel.deviceId) {
+            const childDev = await database.devices.get(rel.deviceId);
+            const hostDev = await database.devices.get(hostId);
+            if (childDev && hostDev) {
+              await database.devices.put({
+                ...childDev,
+                parentDeviceId: hostId,
+                groupId: childDev.groupId ?? hostDev.groupId,
+                updatedAt: now,
+              });
+            }
+          } else if (!cleanHost) {
+            const childDev = await database.devices.get(rel.deviceId);
+            if (childDev && childDev.parentDeviceId) {
+              await database.devices.put({
+                ...childDev,
+                parentDeviceId: undefined,
+                updatedAt: now,
+              });
+            }
+          }
+        }
+
+        if (rel.connectedToDeviceName) {
+          const targetId = devIdByNormName.get(
+            normalizeForSearch(rel.connectedToDeviceName)
+          );
+          if (targetId && targetId !== rel.deviceId) {
+            const [a, b] = [rel.deviceId, targetId].sort();
+            const pairKey = `${a}::${b}::${rel.ethLocalPort ?? ''}::${rel.ethRemotePort ?? ''}`;
+            if (!seenPairKeys.has(pairKey)) {
+              seenPairKeys.add(pairKey);
+              let srcIfaceId: string | undefined;
+              let dstIfaceId: string | undefined;
+
+              if (rel.ethLocalPort) {
+                const ifA: NetworkInterface = {
+                  id: generateId(),
+                  deviceId: rel.deviceId,
+                  installationId,
+                  name: rel.ethLocalPort,
+                  kind: 'physical',
+                  portLabel: rel.ethLocalPort,
+                  hidden: false,
+                  notes: '',
+                  createdAt: now,
+                  updatedAt: now,
+                };
+                await database.interfaces.add(ifA);
+                srcIfaceId = ifA.id;
+              }
+              if (rel.ethRemotePort) {
+                const ifB: NetworkInterface = {
+                  id: generateId(),
+                  deviceId: targetId,
+                  installationId,
+                  name: rel.ethRemotePort,
+                  kind: 'physical',
+                  portLabel: rel.ethRemotePort,
+                  hidden: false,
+                  notes: '',
+                  createdAt: now,
+                  updatedAt: now,
+                };
+                await database.interfaces.add(ifB);
+                dstIfaceId = ifB.id;
+              }
+
+              const newConn: Connection = {
+                id: generateId(),
+                installationId,
+                sourceDeviceId: rel.deviceId,
+                sourceInterfaceId: srcIfaceId,
+                sourcePortLabel: rel.ethLocalPort,
+                targetDeviceId: targetId,
+                targetInterfaceId: dstIfaceId,
+                targetPortLabel: rel.ethRemotePort,
+                mediumType: 'ethernet',
+                validationState: 'confirmed',
+                notes: 'Creado desde Plantilla de Red',
+                createdAt: now,
+                updatedAt: now,
+              };
+              await database.connections.add(newConn);
+            }
+          }
         }
       }
 
@@ -3091,4 +3482,304 @@ export async function applyNetworkSmartDiffPlan(params: {
     modified: modifiedCnt,
     deleted: deletedCnt,
   };
+}
+
+
+export async function upgradeLegacyTemplateWorkbookAndLegend(
+  rawBuffer: ArrayBuffer,
+  originalFileName: string,
+  database: PSPnetDatabase = db
+): Promise<string> {
+  const parsedIn = XLSX.read(rawBuffer, { type: 'array' });
+  const dataSheetName =
+    parsedIn.SheetNames.find((sn) => {
+      const n = normalizeForSearch(sn);
+      return (
+        !sn.startsWith('_') &&
+        !n.includes('catalogo') &&
+        !n.includes('leyenda') &&
+        !n.includes('manual')
+      );
+    }) ?? parsedIn.SheetNames[0];
+
+  if (!dataSheetName) {
+    throw new Error('El archivo Excel no contiene ninguna hoja de datos.');
+  }
+
+  const wsIn = parsedIn.Sheets[dataSheetName];
+  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsIn, {
+    defval: '',
+    raw: false,
+  });
+  const headersIn =
+    rawRows.length > 0
+      ? Object.keys(rawRows[0])
+      : (
+          XLSX.utils.sheet_to_json<unknown[]>(wsIn, { header: 1 })[0] ?? []
+        ).map((c) => String(c ?? ''));
+
+  const normalizedRows: Array<Record<string, string>> = rawRows.map((r) => {
+    const cleanRec: Record<string, string> = {};
+    for (const [k, v] of Object.entries(r)) {
+      let s = sanitizeText(String(v ?? ''));
+      if (s && /\b(ip|mask|mascara|gw|gateway)\b/i.test(k)) {
+        s = recoverExcelDotStrippedIpv4(s);
+      }
+      cleanRec[k] = s;
+    }
+    return cleanRec;
+  });
+
+  const detected = detectTemplateKindFromSheet(dataSheetName, headersIn);
+  const wbOut = new ExcelJS.Workbook();
+  wbOut.creator = 'PSPnet Manager';
+  const baseSlug = originalFileName.replace(/\.(xlsx|xls|csv)$/i, '');
+
+  if (detected.family === 'network') {
+    const ws = wbOut.addWorksheet('Plantilla_Red');
+    const headers = [
+      'Dispositivo*',
+      'Tipo*',
+      'Proveedor',
+      'Modelo',
+      'Nº Serie',
+      'Armario',
+      'IP CORP',
+      'Mask',
+      'Gateway',
+      'IP Local',
+      'Mask Local',
+      'GW Local',
+      'Boca ETH',
+      'Conectado a',
+      'Boca ETH Destino',
+      'Unificado en Equipo',
+      'Observaciones',
+    ];
+    ws.columns = [
+      { header: headers[0], key: 'deviceName', width: 24 },
+      { header: headers[1], key: 'roleLabel', width: 34 },
+      { header: headers[2], key: 'vendor', width: 16 },
+      { header: headers[3], key: 'model', width: 16 },
+      { header: headers[4], key: 'serialNumber', width: 16 },
+      { header: headers[5], key: 'cabinet', width: 22 },
+      { header: headers[6], key: 'ipCorp', width: 16, style: { numFmt: '@' } },
+      { header: headers[7], key: 'maskCorp', width: 17, style: { numFmt: '@' } },
+      { header: headers[8], key: 'gwCorp', width: 16, style: { numFmt: '@' } },
+      { header: headers[9], key: 'ipLocal', width: 16, style: { numFmt: '@' } },
+      { header: headers[10], key: 'maskLocal', width: 17, style: { numFmt: '@' } },
+      { header: headers[11], key: 'gwLocal', width: 16, style: { numFmt: '@' } },
+      { header: headers[12], key: 'ethLocal', width: 13 },
+      { header: headers[13], key: 'connectedTo', width: 22 },
+      { header: headers[14], key: 'ethRemote', width: 16 },
+      { header: headers[15], key: 'unifyHost', width: 22 },
+      { header: headers[16], key: 'notes', width: 28 },
+    ];
+    styleHeaderRow(ws, headers.length);
+
+    const wsCat = wbOut.addWorksheet('_Catalogos');
+    wsCat.state = 'veryHidden';
+    const roleOptions = SELECTABLE_DEVICE_ROLES.map(
+      (r) => DEVICE_ROLE_LABELS[r]
+    ).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+    roleOptions.forEach((lbl, idx) => {
+      wsCat.getCell(idx + 1, 1).value = lbl;
+    });
+    for (let portNum = 1; portNum <= 48; portNum += 1) {
+      wsCat.getCell(portNum, 2).value = portNum;
+    }
+
+    for (const row of normalizedRows) {
+      ws.addRow({
+        deviceName: getCellByAliases(row, ['dispositivo', 'equipo', 'nombre']),
+        roleLabel:
+          getCellByAliases(row, ['tipo', 'rol']) || DEVICE_ROLE_LABELS.other,
+        vendor: getCellByAliases(row, ['proveedor', 'fabricante']),
+        model: getCellByAliases(row, ['modelo']),
+        serialNumber: getCellByAliases(row, ['n serie', 'no serie', 'serie']),
+        cabinet: getCellByAliases(row, ['armario', 'ubicacion']),
+        ipCorp: getCellByAliases(row, ['ip corp', 'ip nat']),
+        maskCorp: recoverExcelDotStrippedIpv4(
+          getCellByAliases(row, ['mask', 'mascara'])
+        ),
+        gwCorp: getCellByAliases(row, ['gateway', 'gw']),
+        ipLocal: getCellByAliases(row, ['ip local', 'ip planta']),
+        maskLocal: recoverExcelDotStrippedIpv4(
+          getCellByAliases(row, ['mask local', 'mascara local'])
+        ),
+        gwLocal: getCellByAliases(row, ['gw local', 'gateway local']),
+        ethLocal: portLabelToTemplateCellValue(
+          getCellByAliases(row, ['boca eth', 'boca eth propia', 'eth origen'])
+        ),
+        connectedTo: getCellByAliases(row, [
+          'conectado a',
+          'conectado a dispositivo',
+        ]),
+        ethRemote: portLabelToTemplateCellValue(
+          getCellByAliases(row, ['boca eth destino', 'eth destino'])
+        ),
+        unifyHost: getCellByAliases(row, [
+          'unificado en equipo',
+          'equipo fisico',
+        ]),
+        notes: getCellByAliases(row, ['observaciones', 'notas']),
+      });
+    }
+
+    const maxR = Math.max(300, ws.rowCount + 50);
+    for (let r = 2; r <= maxR; r += 1) {
+      ws.getCell(r, 2).dataValidation = {
+        type: 'list',
+        allowBlank: false,
+        formulae: [`'_Catalogos'!$A$1:$A$${roleOptions.length}`],
+      };
+      for (const cIdx of [7, 8, 9, 10, 11, 12]) {
+        ws.getCell(r, cIdx).numFmt = '@';
+      }
+      for (const pCol of [13, 15]) {
+        ws.getCell(r, pCol).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [`'_Catalogos'!$B$1:$B$48`],
+          showErrorMessage: false,
+        };
+      }
+    }
+
+    buildStyledLegendAndManualSheet(wbOut, {
+      title: 'Manual de Uso y Leyenda — Plantilla de Red, Direccionamiento IP y Bocas ETH',
+      subtitleNotice:
+        'Leyenda y estructura actualizadas a v0.8.5 con columnas de Bocas ETH (1..48), Unificación en Equipo Físico y protección de puntos en máscaras IPv4.',
+      fields: [
+        { field: 'Dispositivo* / Tipo*', requirement: 'SÍ', description: 'Nombre del equipo y Rol técnico oficial.', example: 'Switch' },
+        { field: 'IP CORP / Mask / Gateway', requirement: 'Opcional (Texto IPv4)', description: 'IP corporativa/NAT, máscara con puntos conservados y gateway.', example: '10.205.33.8 / 255.255.255.240' },
+        { field: 'IP Local / Mask Local / GW Local', requirement: 'Opcional (Texto IPv4)', description: 'IP local de planta, máscara y gateway local.', example: '10.223.78.100 / 255.255.255.0' },
+        { field: 'Boca ETH / Conectado a / Boca ETH Destino', requirement: 'Opcional (1..48)', description: 'Bocas Ethernet (desplegable numérico 1..48) y dispositivo vecino para crear su conexión física.', example: '1 / Switch / 8' },
+        { field: 'Unificado en Equipo', requirement: 'Opcional', description: 'Servidor físico anfitrión donde se integra una iRMC o Máquina Virtual.', example: 'Hyper-V' },
+      ],
+      workflowSteps: [
+        { stepTitle: 'Archivo actualizado sin pérdida de datos', detail: 'Se han conservado todas tus filas, reparado las máscaras numéricas sin puntos y añadido las nuevas columnas y leyenda.' },
+      ],
+    });
+  } else if (detected.family === 'installations') {
+    const kind = detected.kind;
+    const existingSubstations = (
+      await database.installations.where('type').equals('substation').toArray()
+    ).sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+
+    if (kind === 'wind') {
+      const ws = wbOut.addWorksheet('Instalaciones_Eolica');
+      const headers = [
+        'Nombre*',
+        'Siglas',
+        'Nominal Mw',
+        'Liberada Mw',
+        'Ubicación',
+        'SET Asociada',
+        'Nº Aeros*',
+        'Tecnólogo*',
+        'Avifauna M',
+        'Avifauna A',
+        'Quirópteros',
+        'Observaciones',
+      ];
+      ws.columns = headers.map((h, idx) => ({
+        header: h,
+        key: `c${idx}`,
+        width: idx === 0 || idx === 5 || idx === 7 ? 25 : 16,
+      }));
+      styleHeaderRow(ws, headers.length);
+
+      const wsCat = wbOut.addWorksheet('_Catalogos');
+      wsCat.state = 'veryHidden';
+      const sortedTechs = [...WIND_TECHNOLOGISTS].sort((a, b) =>
+        a.localeCompare(b, 'es')
+      );
+      sortedTechs.forEach((t, idx) => {
+        wsCat.getCell(idx + 1, 1).value = t;
+      });
+      existingSubstations.forEach((s, idx) => {
+        wsCat.getCell(idx + 1, 2).value = s.name;
+      });
+
+      for (const row of normalizedRows) {
+        ws.addRow({
+          c0: getCellByAliases(row, ['nombre', 'parque']),
+          c1: getCellByAliases(row, ['siglas', 'codigo']),
+          c2: getCellByAliases(row, ['nominal mw']),
+          c3: getCellByAliases(row, ['liberada mw']),
+          c4: getCellByAliases(row, ['ubicacion']),
+          c5: getCellByAliases(row, ['set asociada', 'set evacuacion']),
+          c6: getCellByAliases(row, ['n aeros', 'no aeros', 'aeros']),
+          c7: getCellByAliases(row, ['tecnologo', 'tecnologos']),
+          c8: getCellByAliases(row, ['avifauna m']),
+          c9: getCellByAliases(row, ['avifauna a']),
+          c10: getCellByAliases(row, ['quiropteros']),
+          c11: getCellByAliases(row, ['observaciones', 'notas']),
+        });
+      }
+      buildStyledLegendAndManualSheet(wbOut, {
+        title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Eólicas (Actualizada)',
+        subtitleNotice: 'Incluye el campo «SET Asociada» y leyenda corregida.',
+        fields: [
+          { field: 'Nombre* / Siglas', requirement: 'SÍ / Opcional', description: 'Nombre único del parque eólico y siglas.', example: 'PE Saso Plano / ESP' },
+          { field: 'Ubicación / SET Asociada', requirement: 'Opcional', description: 'Municipio/provincia y Subestación (SET) de evacuación asociada.', example: 'Zaragoza / SET Saso Plano' },
+          { field: 'Nº Aeros* / Tecnólogo*', requirement: 'SÍ', description: 'Cantidad de máquinas (>=1) y fabricante(s).', example: '16 / Gamesa' },
+        ],
+        workflowSteps: [
+          { stepTitle: 'SET Asociada lista para cargar', detail: 'Rellena la columna «SET Asociada» y súbela en Plantillas Inteligentes.' },
+        ],
+      });
+    } else {
+      const ws = wbOut.addWorksheet('Instalaciones_Solar_FV');
+      const headers = [
+        'Nombre*',
+        'Siglas',
+        'Nominal Mw',
+        'Liberada Mw',
+        'Ubicación',
+        'SET Asociada',
+        'Nº CTs',
+        'Nº Trackers',
+        'Observaciones',
+      ];
+      ws.columns = headers.map((h, idx) => ({
+        header: h,
+        key: `c${idx}`,
+        width: idx === 0 || idx === 5 ? 26 : 16,
+      }));
+      styleHeaderRow(ws, headers.length);
+      for (const row of normalizedRows) {
+        ws.addRow({
+          c0: getCellByAliases(row, ['nombre', 'planta']),
+          c1: getCellByAliases(row, ['siglas', 'codigo']),
+          c2: getCellByAliases(row, ['nominal mw']),
+          c3: getCellByAliases(row, ['liberada mw']),
+          c4: getCellByAliases(row, ['ubicacion']),
+          c5: getCellByAliases(row, ['set asociada', 'set evacuacion']),
+          c6: getCellByAliases(row, ['n cts', 'cts']),
+          c7: getCellByAliases(row, ['n trackers', 'trackers']),
+          c8: getCellByAliases(row, ['observaciones', 'notas']),
+        });
+      }
+      buildStyledLegendAndManualSheet(wbOut, {
+        title: 'Manual de Uso y Leyenda — Plantilla de Instalaciones Solar FV (Actualizada)',
+        subtitleNotice: 'Incluye el campo «SET Asociada» y leyenda corregida.',
+        fields: [
+          { field: 'Nombre* / Siglas', requirement: 'SÍ / Opcional', description: 'Nombre único de la planta fotovoltaica y siglas.', example: 'PFV Aljarafe / ALJ' },
+          { field: 'Ubicación / SET Asociada', requirement: 'Opcional', description: 'Emplazamiento y Subestación (SET) asociada.', example: 'Sevilla / SET Aljarafe' },
+        ],
+        workflowSteps: [
+          { stepTitle: 'SET Asociada lista para cargar', detail: 'Rellena la columna «SET Asociada» y súbela en Plantillas Inteligentes.' },
+        ],
+      });
+    }
+  } else {
+    throw new Error('Esta plantilla de Aerogeneradores ya cuenta con la última estructura y leyenda vigente.');
+  }
+
+  const outName = `${baseSlug}_Actualizada.xlsx`;
+  const buffer = await wbOut.xlsx.writeBuffer();
+  triggerBlobDownload(buffer as ArrayBuffer, outName);
+  return outName;
 }

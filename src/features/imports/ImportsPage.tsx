@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   ShieldAlert,
+  RefreshCw,
   Sun,
   Upload,
   Wind,
@@ -38,6 +39,7 @@ import {
   downloadNetworkSmartTemplateExcel,
   downloadTurbinesSmartTemplateExcel,
   parseNumericTurbineToAeCode,
+  upgradeLegacyTemplateWorkbookAndLegend,
   type DiffChangeEntry,
   type DuplicateResolutionMode,
   type InstallationTemplateKind,
@@ -71,6 +73,7 @@ export const ImportsPage: React.FC = () => {
   );
 
   const allTurbines = useLiveQuery(() => db.windTurbines.toArray(), [], []);
+  const allDevicesInDb = useLiveQuery(() => db.devices.toArray(), [], []);
 
   const installations = useMemo(
     () =>
@@ -139,10 +142,11 @@ export const ImportsPage: React.FC = () => {
 
   const effectiveDestinationMode =
     selectableTargetParks.length === 0 ? 'new' : destinationMode;
-  const effectiveInstId =
-    selectableTargetParks.some((i) => i.id === targetInstId)
-      ? targetInstId
-      : selectableTargetParks[0]?.id || '';
+  const effectiveInstId = selectableTargetParks.some(
+    (i) => i.id === targetInstId
+  )
+    ? targetInstId
+    : '';
   const activeSheet: ParsedWorkbookSheet | undefined = sheets[selectedSheetIdx];
 
   const matchedExistingByNewName = useMemo(() => {
@@ -219,10 +223,7 @@ export const ImportsPage: React.FC = () => {
             cleanFile.includes(normalizeForSearch(inst.name)) &&
             normalizeForSearch(inst.name).length >= 3
         );
-        if (foundWind) {
-          setDestinationMode('existing');
-          setTargetInstId(foundWind.id);
-        }
+
       } else {
         setImportSection('network_template');
         const cleanFile = normalizeForSearch(
@@ -233,10 +234,7 @@ export const ImportsPage: React.FC = () => {
             cleanFile.includes(normalizeForSearch(inst.name)) &&
             normalizeForSearch(inst.name).length >= 3
         );
-        if (foundInst) {
-          setDestinationMode('existing');
-          setTargetInstId(foundInst.id);
-        } else if (!newInstName.trim()) {
+        if (!foundInst && !newInstName.trim()) {
           setNewInstName(
             file.name
               .replace(/\.(xlsx|xls|csv)$/i, '')
@@ -262,6 +260,55 @@ export const ImportsPage: React.FC = () => {
     }
   };
 
+  const handleUpgradeExistingExcelLegend = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const outName = await upgradeLegacyTemplateWorkbookAndLegend(
+        buf,
+        file.name
+      );
+      setFeedback(
+        `Plantilla y leyenda actualizadas correctamente: descargado «${outName}» con los nuevos campos y máscaras protegidas.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar la leyenda del Excel seleccionado.'
+      );
+    }
+  };
+
+  const handleSetNetworkEntryUnifyHost = (
+    entryKey: string,
+    hostName: string
+  ) => {
+    setDiffModalPlan((prev) => {
+      if (!prev || prev.domain !== 'network') return prev;
+      return {
+        ...prev,
+        entries: prev.entries.map((e) =>
+          e.key === entryKey
+            ? {
+                ...e,
+                payload: {
+                  ...e.payload,
+                  unifyHostName: hostName || undefined,
+                },
+              }
+            : e
+        ),
+      };
+    });
+  };
+
   const handleAnalyzeAndReviewChanges = async () => {
     if (!activeSheet) return;
     setErrorMsg(null);
@@ -283,6 +330,12 @@ export const ImportsPage: React.FC = () => {
         setManuallyEditingKeys(new Set());
         setDiffModalPlan(plan);
         return;
+      }
+
+      if (effectiveDestinationMode === 'existing' && !effectiveInstId) {
+        throw new Error(
+          'Selecciona primero la instalación destino en el desplegable «2. Instalación destino *» (o pulsa «+ Crear nueva instalación»).'
+        );
       }
 
       const resolvedExistingId =
@@ -786,18 +839,34 @@ export const ImportsPage: React.FC = () => {
 
       {/* RECUADRO 1: CARGA DE PLANTILLAS INTELIGENTES OFICIALES (CON ICONO, TÍTULO Y SUBTÍTULO) */}
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
-        <div className="flex items-center gap-2.5 border-b border-slate-200/80 pb-3.5 dark:border-[#223042]">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-            <FileSpreadsheet className="h-4 w-4" />
-          </span>
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Cargar Plantilla Inteligente Oficial en la App
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-              Sube una Plantilla Oficial de Red, Instalaciones o Aerogeneradores (.xlsx / .csv) para validar campos obligatorios, controlar duplicados y aplicar cambios diferenciales.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5 dark:border-[#223042]">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+              <FileSpreadsheet className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Cargar Plantilla Inteligente Oficial en la App
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                Sube una Plantilla Oficial de Red, Instalaciones o Aerogeneradores (.xlsx / .csv) para validar campos obligatorios, controlar duplicados y aplicar cambios diferenciales.
+              </p>
+            </div>
           </div>
+
+          <label
+            title="Sube un Excel de plantilla anterior para añadirle automáticamente los nuevos campos (SET Asociada / Bocas ETH), reparar máscaras sin puntos y regenerar su pestaña Leyenda_y_Manual"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-900 transition hover:bg-sky-500/20 dark:text-sky-200"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-sky-500" />
+            <span>Actualizar leyenda / campos de un Excel</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => void handleUpgradeExistingExcelLegend(e)}
+              className="hidden"
+            />
+          </label>
         </div>
 
         <div className="grid grid-cols-1 gap-4 text-xs md:grid-cols-3">
@@ -872,6 +941,7 @@ export const ImportsPage: React.FC = () => {
                   onChange={(e) => setTargetInstId(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
+                  <option value="">— Selecciona una instalación destino —</option>
                   {selectableTargetParks.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.name}
@@ -1461,6 +1531,62 @@ export const ImportsPage: React.FC = () => {
                           </button>
                         </div>
                       )}
+
+                      {/* Si es Plantilla de Red, permitir Unificar dentro de equipo físico (ej. iRMC o VM Core dentro de Servidor físico Hyper-V) */}
+                      {!isSkipped && diffModalPlan.domain === 'network' && (() => {
+                        const existingHostNames = diffModalPlan.targetInstallationId
+                          ? allDevicesInDb
+                              .filter(
+                                (d) =>
+                                  d.installationId ===
+                                    diffModalPlan.targetInstallationId &&
+                                  !d.parentDeviceId &&
+                                  d.role !== 'device_cluster' &&
+                                  normalizeForSearch(d.name) !==
+                                    normalizeForSearch(it.title)
+                              )
+                              .map((d) => d.name)
+                          : [];
+                        const planHostNames = diffModalPlan.entries
+                          .filter(
+                            (peer) =>
+                              peer.key !== it.key &&
+                              peer.duplicateResolution !== 'skip_row' &&
+                              !(peer.payload.unifyHostName as string | undefined)
+                          )
+                          .map((peer) => peer.title);
+                        const uniqueHosts = Array.from(
+                          new Set([...planHostNames, ...existingHostNames])
+                        ).sort((a, b) => a.localeCompare(b, 'es'));
+                        const currentUnify =
+                          (it.payload.unifyHostName as string | undefined) ?? '';
+
+                        if (uniqueHosts.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white/80 px-2.5 py-1.5 text-[11px] dark:border-[#2a3a4e] dark:bg-[#121a24]">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">
+                              Unificar dentro de equipo físico (ej. iRMC o Máquina Virtual):
+                            </span>
+                            <select
+                              value={currentUnify}
+                              onChange={(e) =>
+                                handleSetNetworkEntryUnifyHost(
+                                  it.key,
+                                  e.target.value
+                                )
+                              }
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                            >
+                              <option value="">— Equipo independiente —</option>
+                              {uniqueHosts.map((hName) => (
+                                <option key={hName} value={hName}>
+                                  Unificado en: {hName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })()}
 
                       {/* Si es Parque Eólico con VARIOS TECNÓLOGOS, permitir asignar qué aeros pertenecen a cada tecnólogo aquí mismo */}
                       {!isSkipped &&

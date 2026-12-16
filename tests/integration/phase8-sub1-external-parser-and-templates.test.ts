@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { initializeDatabase, PSPnetDatabase } from '../../src/storage/db';
 import { InstallationRepository } from '../../src/storage/repositories/installationRepository';
 import { buildLocalZipArchiveBytes } from '../../src/utils/localZipArchive';
+import { parsePrefixOrMask, recoverExcelDotStrippedIpv4 } from '../../src/domain/ipv4/ipv4Engine';
+import { ConnectionRepository } from '../../src/storage/repositories/connectionRepository';
 import {
   inspectExternalDocumentStructure,
   normalizeCanonicalInstallationName,
@@ -384,5 +386,127 @@ iRMC: 10.205.19.72</Text></Shape>
     expect(instsInDb[0].name).toBe('PE Saso Plano');
     const diagsInDb = await emptyDb.diagrams.toArray();
     expect(diagsInDb).toHaveLength(1);
+  });
+
+  it('v0.8.5: recupera máscaras sin puntos de Excel español (255255255240 -> /28), detecta cuadrados discontinuos con nombre rojo como armarios, crea aeros con tecnólogo/SET asociada y valida sugerencias en Esquemas', async () => {
+    expect(recoverExcelDotStrippedIpv4('255255255240')).toBe('255.255.255.240');
+    expect(recoverExcelDotStrippedIpv4(255255255240)).toBe('255.255.255.240');
+    expect(parsePrefixOrMask('255255255240')).toBe(28);
+    expect(parsePrefixOrMask(255255255240)).toBe(28);
+
+    const encoder = new TextEncoder();
+    const pageXml = `<?xml version="1.0" encoding="utf-8"?>
+      <PageContents>
+        <Shapes>
+          <Shape ID="1" NameU="DashedBox">
+            <Cell N="PinX" V="5.0"/><Cell N="PinY" V="4.0"/>
+            <Cell N="Width" V="4.0"/><Cell N="Height" V="3.0"/>
+            <Cell N="LinePattern" V="7"/>
+          </Shape>
+          <Shape ID="2" NameU="RedLabel">
+            <Cell N="PinX" V="5.0"/><Cell N="PinY" V="5.1"/>
+            <Cell N="Width" V="1.8"/><Cell N="Height" V="0.3"/>
+            <Section N="Character"><Row><Cell N="Color" V="#ff0000"/></Row></Section>
+            <Text>RACK COMUNICACIONES</Text>
+          </Shape>
+          <Shape ID="3" NameU="InsideDev">
+            <Cell N="PinX" V="4.8"/><Cell N="PinY" V="3.8"/>
+            <Cell N="Width" V="0.6"/><Cell N="Height" V="0.6"/>
+            <Text>Hyper-V
+10.205.33.14</Text>
+          </Shape>
+          <Shape ID="4" NameU="ChildVm">
+            <Cell N="PinX" V="5.2"/><Cell N="PinY" V="3.6"/>
+            <Cell N="Width" V="0.6"/><Cell N="Height" V="0.6"/>
+            <Text>Core
+10.205.33.3</Text>
+          </Shape>
+        </Shapes>
+      </PageContents>`;
+
+    const vsdxBytes = buildLocalZipArchiveBytes([
+      { path: 'visio/pages/page1.xml', data: encoder.encode(pageXml) },
+    ]);
+
+    const draft = await parseExternalDocumentToDraft({
+      fileName: 'PE_Saso_Plano.vsdx',
+      bytes: vsdxBytes,
+    });
+
+    expect(draft.cabinets.map((c) => c.name)).toContain('RACK COMUNICACIONES');
+    const hyperDev = draft.devices.find((d) => d.name === 'Hyper-V');
+    const coreDev = draft.devices.find((d) => d.name === 'Core');
+    expect(hyperDev?.cabinetName).toBe('RACK COMUNICACIONES');
+    expect(coreDev?.cabinetName).toBe('RACK COMUNICACIONES');
+
+    // Unificar Core dentro de Hyper-V, configurar 4 aeros Gamesa + SET Asociada + enlace ETH 1 <-> ETH 8
+    coreDev!.unifyIntoDeviceId = hyperDev!.id;
+    draft.installationName = 'PE Saso Plano';
+    draft.installationKind = 'wind';
+    draft.detectedTurbineCount = 4;
+    draft.detectedTechnologist = 'Gamesa';
+    draft.evacuationSubstationName = 'SET Saso Plano';
+    draft.avifaunaAutoList = 'ALL';
+    draft.avifaunaAutoTechnologist = 'DTBird';
+    draft.links.push({
+      id: 'lnk-1',
+      selected: true,
+      sourceDeviceName: 'Hyper-V',
+      sourcePortLabel: 'ETH 1',
+      targetDeviceName: 'Core',
+      targetPortLabel: 'ETH 2',
+      mediumType: 'ethernet',
+      sourceSection: 'Manual',
+    });
+
+    const db85 = new PSPnetDatabase(`test-v085-${Date.now()}`);
+    await initializeDatabase(db85);
+
+    const res = await importDraftDirectlyToInstallation({
+      draft,
+      installationId: CREATE_NEW_INSTALLATION_TARGET,
+      createDetectedLinks: true,
+      database: db85,
+    });
+
+    expect(res.installationCreated).toBe(true);
+    const createdInst = await db85.installations.get(res.installationId);
+    expect(createdInst?.evacuationSubstationName).toBe('SET Saso Plano');
+    expect(createdInst?.avifaunaConfig?.enabled).toBe(true);
+
+    const turbines = await db85.windTurbines
+      .where('installationId')
+      .equals(res.installationId)
+      .toArray();
+    expect(turbines).toHaveLength(4);
+    expect(turbines[0].technologist).toBe('Gamesa');
+
+    const devsInDb = await db85.devices
+      .where('installationId')
+      .equals(res.installationId)
+      .toArray();
+    const coreInDb = devsInDb.find((d) => d.name === 'Core');
+    const hyperInDb = devsInDb.find((d) => d.name === 'Hyper-V');
+    expect(coreInDb?.parentDeviceId).toBe(hyperInDb?.id);
+
+    // Probar validación masiva de sugerencias en Esquemas
+    const connRepo = new ConnectionRepository(db85);
+    await db85.connections.add({
+      id: 'sug-1',
+      installationId: res.installationId,
+      sourceDeviceId: hyperInDb!.id,
+      targetDeviceId: coreInDb!.id,
+      mediumType: 'ethernet',
+      validationState: 'suggested',
+      notes: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    const confirmedCnt = await connRepo.confirmAllSuggestedConnections(
+      res.installationId
+    );
+    expect(confirmedCnt).toBe(1);
+    const afterSug = await db85.connections.get('sug-1');
+    expect(afterSug?.validationState).toBe('confirmed');
   });
 });

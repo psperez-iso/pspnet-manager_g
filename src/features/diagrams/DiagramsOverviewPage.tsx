@@ -30,6 +30,7 @@ import {
   Cable,
   ClipboardPaste,
   Copy,
+  CheckCircle2,
   Eraser,
   Eye,
   FileDown,
@@ -2292,6 +2293,18 @@ const TopologyCanvasInner: React.FC<{
     );
   };
 
+  const handleValidateAllSuggested = async () => {
+    if (isCurrentModeLocked) return;
+    const confirmed = await connectionRepository.confirmAllSuggestedConnections(
+      installationId
+    );
+    setFeedback(
+      confirmed > 0
+        ? `Validadas y confirmadas ${confirmed} unión(es) sugeridas.`
+        : 'No había conexiones en estado Sugerido pendientes de validar.'
+    );
+  };
+
   const handleClearAllSuggested = async () => {
     setConfirmClearSuggestedOpen(false);
     const removed = await connectionRepository.deleteSuggestedConnections(
@@ -2993,7 +3006,7 @@ const TopologyCanvasInner: React.FC<{
               type="button"
               disabled={devices.length === 0 || isCurrentModeLocked}
               onClick={() => setAutoOrderDialogOpen(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 disabled:opacity-40 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-500/50 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-900 transition hover:bg-sky-500/25 disabled:opacity-40 dark:text-sky-200"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
               <span>Auto-ordenar</span>
@@ -3003,21 +3016,33 @@ const TopologyCanvasInner: React.FC<{
               type="button"
               disabled={devices.length < 2 || isCurrentModeLocked}
               onClick={() => void handleGenerateAutoConnections()}
-              className="inline-flex items-center gap-1 rounded-xl border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-semibold text-amber-900 disabled:opacity-40 dark:text-amber-200"
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-semibold text-amber-900 transition hover:bg-amber-500/25 disabled:opacity-40 dark:text-amber-200"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Unir red auto</span>
             </button>
 
             {suggestedLinksCount > 0 && !isCurrentModeLocked && (
-              <button
-                type="button"
-                onClick={() => setConfirmClearSuggestedOpen(true)}
-                className="inline-flex items-center gap-1 rounded-xl border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 font-semibold text-red-700 dark:text-red-300"
-              >
-                <Eraser className="h-3.5 w-3.5" />
-                <span>Quitar sugerencias ({suggestedLinksCount})</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleValidateAllSuggested()}
+                  title="Confirmar y validar todas las sugerencias automáticas de unión"
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-900 transition hover:bg-emerald-500/25 dark:text-emerald-200"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Validar sugerencias ({suggestedLinksCount})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearSuggestedOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 font-semibold text-red-700 transition hover:bg-red-500/25 dark:text-red-300"
+                >
+                  <Eraser className="h-3.5 w-3.5" />
+                  <span>Quitar sugerencias ({suggestedLinksCount})</span>
+                </button>
+              </>
             )}
           </div>
 

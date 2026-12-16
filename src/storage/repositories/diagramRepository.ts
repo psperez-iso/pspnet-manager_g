@@ -940,15 +940,18 @@ export class DiagramRepository {
               mode === 'simple' ? new Map() : hints.switchZoneCounts,
           },
         });
-        const fineAligned = computeSnapAlignAdjustment({
-          devices,
-          groups,
-          connections,
-          currentLayouts: rawComputed.nodeLayouts,
-          viewMode: mode,
-          adjustCabinetsToo: mode === 'with_cabinets',
-          compactSimpleNodes,
-        });
+        const fineAligned =
+          mode === 'simple'
+            ? rawComputed.nodeLayouts
+            : computeSnapAlignAdjustment({
+                devices,
+                groups,
+                connections,
+                currentLayouts: rawComputed.nodeLayouts,
+                viewMode: mode,
+                adjustCabinetsToo: mode === 'with_cabinets',
+                compactSimpleNodes,
+              });
 
         await markPendingReviewIfValidated(
           this.database,

@@ -38,9 +38,12 @@ import { triggerBinaryDownload } from '../../utils/localZipArchive';
 import { normalizeForSearch, sanitizeText } from '../../utils/sanitize';
 import type { ExternalConversionDraft } from './externalDiagramParser';
 import { normalizeCanonicalInstallationName } from './externalDiagramParser';
+import { recordConfirmedDraftIntoLearningMemory } from './localDiagramLearningService';
 
 const XLSX_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export const CREATE_NEW_INSTALLATION_TARGET = '__create_new__';
 
 function styleSmartTemplateHeader(
   ws: ExcelJS.Worksheet,
@@ -77,14 +80,44 @@ function buildSafeFileSlug(raw: string): string {
   return clean || 'Parque';
 }
 
+function extractPortNumberOrText(portLabel?: string): number | string {
+  if (!portLabel) return '';
+  const m = portLabel.trim().match(/^eth\s*0*(\d{1,2})$/i);
+  if (m) return Number(m[1]);
+  if (/^\d{1,2}$/.test(portLabel.trim())) return Number(portLabel.trim());
+  return portLabel.trim();
+}
+
+function parseDraftFaunaField(
+  raw: string | undefined,
+  totalTurbines: number
+): { all: boolean; listStr: string } {
+  const clean = sanitizeText(raw ?? '');
+  if (!clean) return { all: false, listStr: '' };
+  if (clean.toUpperCase() === 'ALL' || clean.toUpperCase() === 'TODOS') {
+    return { all: true, listStr: '' };
+  }
+  const tokens = clean
+    .split(/[,;\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const formatted = tokens.map((tok) =>
+    /^\d+$/.test(tok)
+      ? formatCanonicalTurbineCode(Number(tok), totalTurbines || 99)
+      : tok.toUpperCase()
+  );
+  return { all: false, listStr: formatted.join(', ') };
+}
+
 /**
- * 1. Genera el archivo oficial `Plantilla_Red_<Instalacion>.xlsx` relleno con todos los dispositivos,
- * armarios y direcciones IP del borrador, con las mismas 13 columnas y desplegables `_Catalogos`
- * que el importador oficial de Plantillas Inteligentes de PSPnet Manager.
+ * 1. Genera `Plantilla_Red_<Instalacion>.xlsx` rellena con dispositivos, armarios, IPs (formato Texto `@`),
+ * bocas ETH (desplegable numérico 1..48) y unificación en equipo físico.
  */
 export async function buildFilledNetworkTemplateFromDraft(
   draft: ExternalConversionDraft
 ): Promise<{ fileName: string; bytes: Uint8Array; rowsCount: number }> {
+  recordConfirmedDraftIntoLearningMemory(draft.devices);
+
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PSPnet Manager';
 
@@ -102,6 +135,10 @@ export async function buildFilledNetworkTemplateFromDraft(
     'IP Local',
     'Mask Local',
     'GW Local',
+    'Boca ETH',
+    'Conectado a',
+    'Boca ETH Destino',
+    'Unificado en Equipo',
     'Observaciones',
   ];
 
@@ -112,13 +149,17 @@ export async function buildFilledNetworkTemplateFromDraft(
     { header: headers[3], key: 'model', width: 16 },
     { header: headers[4], key: 'serialNumber', width: 16 },
     { header: headers[5], key: 'cabinet', width: 24 },
-    { header: headers[6], key: 'ipCorp', width: 16 },
-    { header: headers[7], key: 'maskCorp', width: 16 },
-    { header: headers[8], key: 'gwCorp', width: 16 },
-    { header: headers[9], key: 'ipLocal', width: 16 },
-    { header: headers[10], key: 'maskLocal', width: 16 },
-    { header: headers[11], key: 'gwLocal', width: 16 },
-    { header: headers[12], key: 'notes', width: 34 },
+    { header: headers[6], key: 'ipCorp', width: 16, style: { numFmt: '@' } },
+    { header: headers[7], key: 'maskCorp', width: 17, style: { numFmt: '@' } },
+    { header: headers[8], key: 'gwCorp', width: 16, style: { numFmt: '@' } },
+    { header: headers[9], key: 'ipLocal', width: 16, style: { numFmt: '@' } },
+    { header: headers[10], key: 'maskLocal', width: 17, style: { numFmt: '@' } },
+    { header: headers[11], key: 'gwLocal', width: 16, style: { numFmt: '@' } },
+    { header: headers[12], key: 'ethLocal', width: 13 },
+    { header: headers[13], key: 'connectedTo', width: 22 },
+    { header: headers[14], key: 'ethRemote', width: 16 },
+    { header: headers[15], key: 'unifyHost', width: 22 },
+    { header: headers[16], key: 'notes', width: 34 },
   ];
   styleSmartTemplateHeader(ws, headers.length);
 
@@ -130,8 +171,13 @@ export async function buildFilledNetworkTemplateFromDraft(
   roleOptions.forEach((lbl, idx) => {
     wsCat.getCell(idx + 1, 1).value = lbl;
   });
+  for (let p = 1; p <= 48; p += 1) {
+    wsCat.getCell(p, 2).value = p;
+  }
 
   const activeDevices = draft.devices.filter((d) => d.selected);
+  const devNameById = new Map(draft.devices.map((d) => [d.id, d.name]));
+  const activeLinks = draft.links.filter((l) => l.selected);
   let rowsCount = 0;
 
   for (const dev of activeDevices) {
@@ -148,6 +194,30 @@ export async function buildFilledNetworkTemplateFromDraft(
     const primaryCorp = corpIps[0];
     const primaryLocal = localIps[0];
 
+    const matchedLink = activeLinks.find(
+      (l) =>
+        normalizeForSearch(l.sourceDeviceName) ===
+          normalizeForSearch(dev.name) ||
+        normalizeForSearch(l.targetDeviceName) === normalizeForSearch(dev.name)
+    );
+    let ethLocalVal: number | string = '';
+    let connectedToVal = '';
+    let ethRemoteVal: number | string = '';
+    if (matchedLink) {
+      if (
+        normalizeForSearch(matchedLink.sourceDeviceName) ===
+        normalizeForSearch(dev.name)
+      ) {
+        ethLocalVal = extractPortNumberOrText(matchedLink.sourcePortLabel);
+        connectedToVal = matchedLink.targetDeviceName;
+        ethRemoteVal = extractPortNumberOrText(matchedLink.targetPortLabel);
+      } else {
+        ethLocalVal = extractPortNumberOrText(matchedLink.targetPortLabel);
+        connectedToVal = matchedLink.sourceDeviceName;
+        ethRemoteVal = extractPortNumberOrText(matchedLink.sourcePortLabel);
+      }
+    }
+
     const extraNotesParts: string[] = [];
     if (dev.notes) extraNotesParts.push(dev.notes);
     if (dev.incomingPorts) {
@@ -156,11 +226,7 @@ export async function buildFilledNetworkTemplateFromDraft(
     if (dev.outgoingPorts) {
       extraNotesParts.push(`Puertos OUT: ${dev.outgoingPorts}`);
     }
-    // Si el usuario decidió conservar un servidor multi-IP sin separar, documentamos sus IPs secundarias en Observaciones para no perder ninguna referencia en el Excel
-    const extraIps = [
-      ...corpIps.slice(1),
-      ...localIps.slice(1),
-    ];
+    const extraIps = [...corpIps.slice(1), ...localIps.slice(1)];
     if (extraIps.length > 0) {
       const formattedExtras = extraIps
         .map((ip) =>
@@ -185,6 +251,12 @@ export async function buildFilledNetworkTemplateFromDraft(
       ipLocal: primaryLocal ? primaryLocal.address : '',
       maskLocal: primaryLocal ? primaryLocal.maskDisplay : '',
       gwLocal: primaryLocal?.gateway ?? '',
+      ethLocal: ethLocalVal,
+      connectedTo: connectedToVal,
+      ethRemote: ethRemoteVal,
+      unifyHost: dev.unifyIntoDeviceId
+        ? devNameById.get(dev.unifyIntoDeviceId) ?? ''
+        : '',
       notes: extraNotesParts.join(' | '),
     });
     rowsCount += 1;
@@ -197,6 +269,16 @@ export async function buildFilledNetworkTemplateFromDraft(
       allowBlank: false,
       formulae: [`=_Catalogos!$A$1:$A$${roleOptions.length}`],
     };
+    for (const cIdx of [7, 8, 9, 10, 11, 12]) {
+      ws.getCell(r, cIdx).numFmt = '@';
+    }
+    for (const pCol of [13, 15]) {
+      ws.getCell(r, pCol).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: ['=_Catalogos!$B$1:$B$48'],
+      };
+    }
   }
 
   const slug = buildSafeFileSlug(
@@ -212,8 +294,7 @@ export async function buildFilledNetworkTemplateFromDraft(
 }
 
 /**
- * 2. Genera el archivo oficial `Plantilla_Instalaciones_<Eolica|Solar_FV|SET>_<Slug>.xlsx`
- * relleno con el nombre normalizado (`PE ...`, `PFV ...` o `SET ...`), siglas y parámetros detectados.
+ * 2. Genera `Plantilla_Instalaciones_<Eolica|Solar_FV|SET>_<Slug>.xlsx` incluyendo `SET Asociada` y Avifauna/Quirópteros.
  */
 export async function buildFilledInstallationTemplateFromDraft(
   draft: ExternalConversionDraft
@@ -245,6 +326,7 @@ export async function buildFilledInstallationTemplateFromDraft(
       'Nominal Mw',
       'Liberada Mw',
       'Ubicación',
+      'SET Asociada',
       'Nº Aeros*',
       'Tecnólogo*',
       'Avifauna M',
@@ -258,12 +340,13 @@ export async function buildFilledInstallationTemplateFromDraft(
       { header: headers[2], key: 'nomMw', width: 14 },
       { header: headers[3], key: 'relMw', width: 14 },
       { header: headers[4], key: 'loc', width: 22 },
-      { header: headers[5], key: 'aeros', width: 13 },
-      { header: headers[6], key: 'tech', width: 24 },
-      { header: headers[7], key: 'aviM', width: 18 },
-      { header: headers[8], key: 'aviA', width: 18 },
-      { header: headers[9], key: 'chiro', width: 18 },
-      { header: headers[10], key: 'notes', width: 32 },
+      { header: headers[5], key: 'evacSet', width: 24 },
+      { header: headers[6], key: 'aeros', width: 13 },
+      { header: headers[7], key: 'tech', width: 24 },
+      { header: headers[8], key: 'aviM', width: 18 },
+      { header: headers[9], key: 'aviA', width: 18 },
+      { header: headers[10], key: 'chiro', width: 18 },
+      { header: headers[11], key: 'notes', width: 32 },
     ];
     styleSmartTemplateHeader(ws, headers.length);
 
@@ -280,18 +363,19 @@ export async function buildFilledInstallationTemplateFromDraft(
       nomMw: draft.nominalPowerMw ?? '',
       relMw: draft.releasedPowerMw ?? '',
       loc: draft.installationLocation || '',
+      evacSet: draft.evacuationSubstationName || '',
       aeros:
         draft.detectedTurbineCount ??
         (draft.turbines.filter((t) => t.selected).length || 1),
-      tech: draft.detectedTechnologist || techList[0],
-      aviM: '',
-      aviA: '',
-      chiro: '',
+      tech: draft.detectedTechnologist || '',
+      aviM: draft.avifaunaManualList || '',
+      aviA: draft.avifaunaAutoList || '',
+      chiro: draft.chiropteraList || '',
       notes: `Generada desde ${draft.sourceFileName}`,
     });
 
     for (let r = 2; r <= 120; r += 1) {
-      ws.getCell(r, 7).dataValidation = {
+      ws.getCell(r, 8).dataValidation = {
         type: 'list',
         allowBlank: true,
         formulae: [`=_Catalogos!$A$1:$A$${techList.length}`],
@@ -304,6 +388,7 @@ export async function buildFilledInstallationTemplateFromDraft(
       'Nominal Mw',
       'Liberada Mw',
       'Ubicación',
+      'SET Asociada',
       'Nº CTs',
       'Nº Trackers',
       'Observaciones',
@@ -314,9 +399,10 @@ export async function buildFilledInstallationTemplateFromDraft(
       { header: headers[2], key: 'nomMw', width: 14 },
       { header: headers[3], key: 'relMw', width: 14 },
       { header: headers[4], key: 'loc', width: 22 },
-      { header: headers[5], key: 'cts', width: 14 },
-      { header: headers[6], key: 'trackers', width: 15 },
-      { header: headers[7], key: 'notes', width: 32 },
+      { header: headers[5], key: 'evacSet', width: 24 },
+      { header: headers[6], key: 'cts', width: 14 },
+      { header: headers[7], key: 'trackers', width: 15 },
+      { header: headers[8], key: 'notes', width: 32 },
     ];
     styleSmartTemplateHeader(ws, headers.length);
 
@@ -326,6 +412,7 @@ export async function buildFilledInstallationTemplateFromDraft(
       nomMw: draft.nominalPowerMw ?? '',
       relMw: draft.releasedPowerMw ?? '',
       loc: draft.installationLocation || '',
+      evacSet: draft.evacuationSubstationName || '',
       cts: draft.detectedCtCount ?? '',
       trackers: draft.detectedTrackerCount ?? '',
       notes: `Generada desde ${draft.sourceFileName}`,
@@ -378,9 +465,6 @@ export async function buildFilledInstallationTemplateFromDraft(
   };
 }
 
-/**
- * 3. Genera el archivo oficial `Plantilla_Aerogeneradores_<Slug>.xlsx` cuando el documento incluye aerogeneradores.
- */
 export async function buildFilledTurbinesTemplateFromDraft(
   draft: ExternalConversionDraft
 ): Promise<{ fileName: string; bytes: Uint8Array; rowsCount: number }> {
@@ -437,20 +521,45 @@ export async function buildFilledTurbinesTemplateFromDraft(
     });
 
   const selectedTurbines = draft.turbines.filter((t) => t.selected);
-  for (const tb of selectedTurbines) {
-    ws.addRow({
-      num: tb.turbineNumber,
-      tech: tb.technologist || draft.detectedTechnologist || '',
-      model: tb.model || '',
-      plc: tb.plcType || '',
-      sw: '',
-      alarms: '',
-      aviMode: 'Ninguna',
-      aviTech: '',
-      chiro: 'NO',
-      chiroTech: '',
-      notes: tb.notes || '',
-    });
+  const countToEmit =
+    selectedTurbines.length > 0
+      ? selectedTurbines.length
+      : draft.installationKind === 'wind' && (draft.detectedTurbineCount ?? 0) > 0
+        ? draft.detectedTurbineCount!
+        : 0;
+
+  if (selectedTurbines.length > 0) {
+    for (const tb of selectedTurbines) {
+      ws.addRow({
+        num: tb.turbineNumber,
+        tech: tb.technologist || draft.detectedTechnologist || '',
+        model: tb.model || '',
+        plc: tb.plcType || '',
+        sw: '',
+        alarms: '',
+        aviMode: 'Ninguna',
+        aviTech: '',
+        chiro: 'NO',
+        chiroTech: '',
+        notes: tb.notes || '',
+      });
+    }
+  } else {
+    for (let n = 1; n <= countToEmit; n += 1) {
+      ws.addRow({
+        num: n,
+        tech: draft.detectedTechnologist || '',
+        model: '',
+        plc: '',
+        sw: '',
+        alarms: '',
+        aviMode: 'Ninguna',
+        aviTech: draft.avifaunaAutoTechnologist || '',
+        chiro: 'NO',
+        chiroTech: draft.chiropteraTechnologist || '',
+        notes: '',
+      });
+    }
   }
 
   const slug = buildSafeFileSlug(draft.installationName || 'Parque_Eolico');
@@ -459,7 +568,7 @@ export async function buildFilledTurbinesTemplateFromDraft(
   return {
     fileName,
     bytes: new Uint8Array(ab),
-    rowsCount: selectedTurbines.length,
+    rowsCount: countToEmit,
   };
 }
 
@@ -488,18 +597,9 @@ export async function downloadFilledTurbinesTemplateFromDraft(
 }
 
 /**
- * Volcado atómico directo a una instalación existente en IndexedDB (con punto en «Deshacer cambio»)
- * creando armarios, subredes CIDR, dispositivos, todas sus IPs (locales, NAT, gestión, telecontrol)
- * y opcionalmente los enlaces/bocas detectados en el plano.
- */
-export const CREATE_NEW_INSTALLATION_TARGET = '__create_new__';
-
-/**
- * Volcado atómico directo desde el borrador revisado hacia IndexedDB (con punto único en «Deshacer cambio»):
- * - Si `installationId` es `CREATE_NEW_INSTALLATION_TARGET` (o no se pasa), crea automáticamente la nueva
- *   Instalación con su prefijo normativo (`PE`, `PFV` o `SET`), su esquema principal y sus aerogeneradores base,
- *   seguido de todos los armarios, subredes CIDR, dispositivos, direcciones IPv4 y enlaces opcionales.
- * - Si se indica el `id` de una instalación existente, incorpora en ella los armarios, subredes, equipos, IPs y enlaces.
+ * Volcado atómico directo a IndexedDB (creando instalación nueva + sus aeros AE01..AEN con tecnólogo/fauna/SET asociada,
+ * o volcando sobre una existente), aplicando también Unificación en Equipo Físico (`parentDeviceId`) y bocas ETH,
+ * y registrando el aprendizaje progresivo local.
  */
 export async function importDraftDirectlyToInstallation(params: {
   draft: ExternalConversionDraft;
@@ -519,11 +619,12 @@ export async function importDraftDirectlyToInstallation(params: {
   const {
     draft,
     installationId,
-    createDetectedLinks = false,
+    createDetectedLinks = true,
     database = db,
   } = params;
 
   database.assertWritable();
+  recordConfirmedDraftIntoLearningMemory(draft.devices);
 
   const shouldCreateNew =
     !installationId || installationId === CREATE_NEW_INSTALLATION_TARGET;
@@ -541,14 +642,22 @@ export async function importDraftDirectlyToInstallation(params: {
     draft.installationKind
   );
 
-  // Si pidió crear nueva pero ya existe una con exactamente el mismo nombre normalizado, reutilizarla de forma segura
+  const allInsts = await database.installations.toArray();
   let matchedBySameName: Installation | undefined;
   if (shouldCreateNew && canonicalNewName) {
-    const allInsts = await database.installations.toArray();
     matchedBySameName = allInsts.find(
       (i) => normalizeForSearch(i.name) === normalizeForSearch(canonicalNewName)
     );
   }
+
+  const matchedEvacSet = draft.evacuationSubstationName
+    ? allInsts.find(
+        (i) =>
+          i.type === 'substation' &&
+          normalizeForSearch(i.name) ===
+            normalizeForSearch(draft.evacuationSubstationName!)
+      )
+    : undefined;
 
   const targetExisting = existingInst ?? matchedBySameName;
   const effectiveInstallationId = targetExisting?.id ?? generateId();
@@ -580,15 +689,27 @@ export async function importDraftDirectlyToInstallation(params: {
         const windTurbineCount =
           draft.installationKind === 'wind'
             ? Math.max(
-                1,
-                draft.detectedTurbineCount ??
-                  (selectedDraftTurbines.length || 1)
+                0,
+                draft.detectedTurbineCount ?? selectedDraftTurbines.length
               )
             : undefined;
         const windTech =
-          draft.installationKind === 'wind'
-            ? [draft.detectedTechnologist || WIND_TECHNOLOGISTS[0]]
-            : undefined;
+          draft.installationKind === 'wind' && draft.detectedTechnologist?.trim()
+            ? [draft.detectedTechnologist.trim()]
+            : [];
+
+        const aviM = parseDraftFaunaField(
+          draft.avifaunaManualList,
+          windTurbineCount ?? 0
+        );
+        const aviA = parseDraftFaunaField(
+          draft.avifaunaAutoList,
+          windTurbineCount ?? 0
+        );
+        const chiro = parseDraftFaunaField(
+          draft.chiropteraList,
+          windTurbineCount ?? 0
+        );
 
         const newInst: Installation = {
           id: effectiveInstallationId,
@@ -597,6 +718,10 @@ export async function importDraftDirectlyToInstallation(params: {
           type: draft.installationKind,
           location: sanitizeText(draft.installationLocation),
           status: 'in_preparation',
+          evacuationSubstationId: matchedEvacSet?.id,
+          evacuationSubstationName:
+            matchedEvacSet?.name ??
+            (draft.evacuationSubstationName?.trim() || undefined),
           nominalPowerMw: draft.nominalPowerMw,
           releasedPowerMw:
             draft.installationKind !== 'substation'
@@ -614,6 +739,27 @@ export async function importDraftDirectlyToInstallation(params: {
                   ctCount: draft.detectedCtCount,
                   invertersCount: draft.detectedInverterCount,
                   trackersCount: draft.detectedTrackerCount,
+                }
+              : undefined,
+          avifaunaConfig:
+            draft.installationKind === 'wind' &&
+            (aviM.all || aviA.all || aviM.listStr || aviA.listStr)
+              ? {
+                  enabled: true,
+                  allTurbinesAuto: aviA.all,
+                  allTurbinesManual: !aviA.all && aviM.all,
+                  autoTurbinesList: aviA.listStr,
+                  manualTurbinesList: aviM.listStr,
+                  autoTechnologist: draft.avifaunaAutoTechnologist || undefined,
+                }
+              : undefined,
+          chiropteraConfig:
+            draft.installationKind === 'wind' && (chiro.all || chiro.listStr)
+              ? {
+                  enabled: true,
+                  allTurbinesAuto: chiro.all,
+                  autoTurbinesList: chiro.listStr,
+                  technologist: draft.chiropteraTechnologist || undefined,
                 }
               : undefined,
           customFields: {},
@@ -699,9 +845,7 @@ export async function importDraftDirectlyToInstallation(params: {
                 totalHint
               ),
               technologist:
-                tb.technologist ||
-                draft.detectedTechnologist ||
-                WIND_TECHNOLOGISTS[0],
+                tb.technologist || draft.detectedTechnologist || '',
               model: tb.model || '',
               plcType: tb.plcType || '',
               swVersion: '',
@@ -714,7 +858,8 @@ export async function importDraftDirectlyToInstallation(params: {
             };
             await database.windTurbines.add(wt);
           }
-        } else {
+        } else if (newInst.type === 'wind' && (windTurbineCount ?? 0) > 0) {
+          // Sincroniza y crea todos los aerogeneradores AE01..AEN con su tecnólogo y configuración de avifauna/quirópteros
           await syncInstallationToWindTurbines(database, newInst);
         }
 
@@ -754,7 +899,6 @@ export async function importDraftDirectlyToInstallation(params: {
         groupByName.set(normalizeForSearch(g.name), g);
       }
 
-      // 1. Crear armarios nuevos
       const requiredCabNames = new Map<string, Group['type']>();
       for (const cab of draft.cabinets) {
         if (cab.selected && cab.name.trim()) {
@@ -792,7 +936,6 @@ export async function importDraftDirectlyToInstallation(params: {
         }
       }
 
-      // 2. Crear subredes CIDR nuevas
       const netByCidr = new Map<string, Network>();
       for (const n of existingNets) {
         netByCidr.set(n.cidr, n);
@@ -800,11 +943,13 @@ export async function importDraftDirectlyToInstallation(params: {
 
       for (const net of draft.networks) {
         if (!net.selected) continue;
-        const [addr] = net.cidr.split('/');
+        const [addr, rawPref] = net.cidr.split('/');
         const addrInt = parseIpv4ToInt(addr);
         if (addrInt === null) continue;
-        const spec = computeNetworkFromIpAndPrefix(addrInt, net.prefixLength);
-        const canonicalCidr = `${spec.networkAddress}/${net.prefixLength}`;
+        const pLen = rawPref ? Number(rawPref) || net.prefixLength : net.prefixLength;
+        const safePrefix = Math.min(32, Math.max(8, pLen));
+        const spec = computeNetworkFromIpAndPrefix(addrInt, safePrefix);
+        const canonicalCidr = `${spec.networkAddress}/${safePrefix}`;
         if (netByCidr.has(canonicalCidr)) continue;
 
         const newNet: Network = {
@@ -815,7 +960,7 @@ export async function importDraftDirectlyToInstallation(params: {
           cidr: canonicalCidr,
           networkInt: spec.networkInt,
           broadcastInt: spec.broadcastInt,
-          prefixLength: net.prefixLength,
+          prefixLength: safePrefix,
           defaultGateway: net.gateway,
           vlanId: net.vlanId,
           zoneOrVrf: net.vrfScope,
@@ -828,12 +973,12 @@ export async function importDraftDirectlyToInstallation(params: {
         networksCreated += 1;
       }
 
-      // 3. Crear o reutilizar dispositivos e insertar sus direcciones IPv4
       const deviceByName = new Map<string, Device>();
       for (const d of existingDevs) {
         deviceByName.set(normalizeForSearch(d.name), d);
       }
       const existingIpAddrs = new Set(existingIps.map((i) => i.address));
+      const createdDbDevByDraftId = new Map<string, Device>();
 
       for (const dDraft of draft.devices) {
         if (!dDraft.selected || !dDraft.name.trim()) continue;
@@ -869,6 +1014,7 @@ export async function importDraftDirectlyToInstallation(params: {
           deviceByName.set(normName, targetDev);
           devicesCreated += 1;
         }
+        createdDbDevByDraftId.set(dDraft.id, targetDev);
 
         let firstLocalIpId: string | undefined;
         for (const ipDraft of dDraft.ips) {
@@ -917,7 +1063,22 @@ export async function importDraftDirectlyToInstallation(params: {
         }
       }
 
-      // 4. Crear enlaces/bocas opcionales si el usuario activó la casilla
+      // Aplicar Unificación dentro de equipo físico (`parentDeviceId`) elegida en el borrador
+      for (const dDraft of draft.devices) {
+        if (!dDraft.selected || !dDraft.unifyIntoDeviceId) continue;
+        const childDb = createdDbDevByDraftId.get(dDraft.id);
+        const hostDb = createdDbDevByDraftId.get(dDraft.unifyIntoDeviceId);
+        if (childDb && hostDb && childDb.id !== hostDb.id) {
+          await database.devices.put({
+            ...childDb,
+            parentDeviceId: hostDb.id,
+            groupId: childDb.groupId ?? hostDb.groupId,
+            updatedAt: ts,
+          });
+        }
+      }
+
+      // Crear enlaces/bocas ETH definidos o detectados
       if (createDetectedLinks) {
         for (const lnk of draft.links) {
           if (!lnk.selected) continue;
@@ -930,6 +1091,7 @@ export async function importDraftDirectlyToInstallation(params: {
           if (!srcDev || !dstDev || srcDev.id === dstDev.id) continue;
 
           let srcIfaceId: string | undefined;
+          let dstIfaceId: string | undefined;
           if (lnk.sourcePortLabel) {
             const iface: NetworkInterface = {
               id: generateId(),
@@ -946,6 +1108,22 @@ export async function importDraftDirectlyToInstallation(params: {
             await database.interfaces.add(iface);
             srcIfaceId = iface.id;
           }
+          if (lnk.targetPortLabel) {
+            const ifaceT: NetworkInterface = {
+              id: generateId(),
+              deviceId: dstDev.id,
+              installationId: effectiveInstallationId,
+              name: lnk.targetPortLabel,
+              kind: 'physical',
+              portLabel: lnk.targetPortLabel,
+              hidden: false,
+              notes: '',
+              createdAt: ts,
+              updatedAt: ts,
+            };
+            await database.interfaces.add(ifaceT);
+            dstIfaceId = ifaceT.id;
+          }
 
           const conn: Connection = {
             id: generateId(),
@@ -954,10 +1132,11 @@ export async function importDraftDirectlyToInstallation(params: {
             sourceInterfaceId: srcIfaceId,
             sourcePortLabel: lnk.sourcePortLabel,
             targetDeviceId: dstDev.id,
+            targetInterfaceId: dstIfaceId,
             targetPortLabel: lnk.targetPortLabel,
             mediumType: lnk.mediumType,
-            validationState: 'suggested',
-            notes: `Detectado desde ${draft.sourceFileName}`,
+            validationState: 'confirmed',
+            notes: `Importado desde ${draft.sourceFileName}`,
             createdAt: ts,
             updatedAt: ts,
           };

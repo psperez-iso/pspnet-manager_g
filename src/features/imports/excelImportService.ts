@@ -3,6 +3,7 @@ import {
   isValidIpv4,
   parseIpv4ToInt,
   parsePrefixOrMask,
+  recoverExcelDotStrippedIpv4,
 } from '../../domain/ipv4/ipv4Engine';
 import type { DeviceRole } from '../../domain/models/catalogs';
 import type {
@@ -314,7 +315,14 @@ export function parseWorkbookBuffer(buffer: ArrayBuffer): ParsedWorkbookSheet[] 
       let hasAnyValue = false;
 
       rawHeaders.forEach((h, cIdx) => {
-        const val = sanitizeText(String(rawRow[cIdx] ?? ''));
+        let val = sanitizeText(String(rawRow[cIdx] ?? ''));
+        const normH = normalizeForSearch(h);
+        if (
+          val &&
+          /\b(ip|mask|mascara|subnet|gw|gateway)\b/.test(normH)
+        ) {
+          val = recoverExcelDotStrippedIpv4(val);
+        }
         record[h] = val;
         if (val.length > 0) hasAnyValue = true;
       });

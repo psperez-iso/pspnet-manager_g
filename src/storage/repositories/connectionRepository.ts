@@ -483,6 +483,57 @@ export class ConnectionRepository {
     return { createdCount };
   }
 
+  async confirmAllSuggestedConnections(installationId: string): Promise<number> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        'Validación de sugerencias de uniones en esquema'
+      );
+    }
+    let confirmedCount = 0;
+
+    await this.database.transaction(
+      'rw',
+      getSnapshotTransactionTables(this.database),
+      async () => {
+        const all = await this.database.connections
+          .where('installationId')
+          .equals(installationId)
+          .toArray();
+        const suggested = all.filter((c) => c.validationState === 'suggested');
+        if (suggested.length === 0) return;
+
+        const now = nowIso();
+        await this.database.connections.bulkPut(
+          suggested.map((c) => ({
+            ...c,
+            validationState: 'confirmed',
+            updatedAt: now,
+          }))
+        );
+        confirmedCount = suggested.length;
+
+        await markPendingReviewIfValidated(
+          this.database,
+          installationId,
+          `Validadas ${confirmedCount} sugerencias de unión en esquema`
+        );
+
+        await this.database.changeLogs.add({
+          id: generateId(),
+          timestamp: now,
+          installationId,
+          operation: 'update',
+          entityType: 'connection',
+          entityId: installationId,
+          summary: `Validadas y confirmadas ${confirmedCount} sugerencia(s) automáticas de conexión en el esquema.`,
+        });
+      }
+    );
+
+    return confirmedCount;
+  }
+
   /**
    * Elimina de golpe todas las conexiones en estado «Sugerido» de la instalación
    * conservando intactos los enlaces confirmados y pendientes de validar, y permitiendo Deshacer.
