@@ -354,6 +354,14 @@ export const updatePreferencesSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  interPlantLinkDefaultColorHex: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  interPlantLinkDefaultDashStyle: z
+    .enum(['solid', 'dashed', 'dotted'])
+    .optional(),
+  interPlantLinkDefaultLabel: z.string().max(60).optional(),
   installationTypeColors: z.record(z.string(), z.string()).optional(),
   customWindTechnologists: z.array(z.string()).optional(),
   removedDefaultWindTechnologists: z.array(z.string()).optional(),
@@ -468,6 +476,7 @@ export const createConnectionInputSchema = z
     sourceInterfaceId: optionalCleanString,
     sourcePortLabel: optionalCleanString,
     sourceIpId: optionalCleanString,
+    targetInstallationId: optionalCleanString,
     targetDeviceId: z.string().min(1, 'El dispositivo destino es obligatorio.'),
     targetInterfaceId: optionalCleanString,
     targetPortLabel: optionalCleanString,
@@ -477,6 +486,7 @@ export const createConnectionInputSchema = z
     protocolLabel: optionalCleanString,
     validationState: z.enum(CONNECTION_STATES).optional().default('confirmed'),
     isNatLink: z.boolean().optional(),
+    isInterPlantLink: z.boolean().optional(),
     label: optionalCleanString,
     notes: z
       .string()

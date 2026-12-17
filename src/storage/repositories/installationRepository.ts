@@ -570,7 +570,12 @@ export class InstallationRepository {
         await this.database.interfaces.where('installationId').equals(id).delete();
         await this.database.networks.where('installationId').equals(id).delete();
         await this.database.ipAddresses.where('installationId').equals(id).delete();
-        await this.database.connections.where('installationId').equals(id).delete();
+        const crossConns = (await this.database.connections.toArray()).filter(
+          (c) => c.installationId === id || c.targetInstallationId === id
+        );
+        if (crossConns.length > 0) {
+          await this.database.connections.bulkDelete(crossConns.map((c) => c.id));
+        }
         await this.database.diagrams.where('installationId').equals(id).delete();
         await this.database.validationVersions.where('installationId').equals(id).delete();
         await this.database.diagnosticSessions.where('installationId').equals(id).delete();

@@ -198,6 +198,8 @@ export interface Connection {
   sourceInterfaceId?: string;
   sourcePortLabel?: string;
   sourceIpId?: string;
+  /** Si este enlace une dispositivos de dos instalaciones distintas, ID de la instalación donde reside `targetDeviceId` */
+  targetInstallationId?: string;
   targetDeviceId: string;
   targetInterfaceId?: string;
   targetPortLabel?: string;
@@ -207,6 +209,8 @@ export interface Connection {
   protocolLabel?: string;
   validationState: ConnectionValidationState;
   isNatLink?: boolean;
+  /** Marca que se trata de una línea de interconexión entre dos plantas que comparten red/VLAN */
+  isInterPlantLink?: boolean;
   label?: string;
   notes: string;
   createdAt: string;
@@ -215,7 +219,7 @@ export interface Connection {
 
 export interface NodeLayoutEntry {
   entityId: string;
-  entityKind: 'device' | 'group' | 'bus' | 'cloud';
+  entityKind: 'device' | 'group' | 'bus' | 'cloud' | 'plant_frame';
   x: number;
   y: number;
   width?: number;
@@ -288,6 +292,7 @@ export interface DiagramLayerFlags {
   showSuggestedLinks: boolean;
   showNatIps: boolean;
   showUnconnectedDevices?: boolean;
+  showPlantFrames?: boolean;
 }
 
 export interface FreeRealisticNodeVisual {
@@ -344,6 +349,9 @@ export interface Diagram {
   /** Iconos realistas 3D personalizados por cada conjunto agrupado (clusterId o autoClusterRoleKey) exclusivos de esta instalación */
   clusterRealisticIcons?: Record<string, string>;
   cabinetStyles?: Record<string, CabinetVisualStyleOverride>;
+  isSharedDiagram?: boolean;
+  sharedInstallationIds?: string[];
+  plantFrameLabels?: Record<string, string>;
   lockedModes?: Partial<Record<DiagramCabinetViewMode, boolean>>;
   unconfiguredInLockedModes?: Partial<Record<DiagramCabinetViewMode, string[]>>;
   createdAt: string;
@@ -497,6 +505,9 @@ export interface AppSettings {
   dashboardWidgets?: DashboardWidgetId[];
   clusterBoxColorHex?: string;
   freeLinkDefaultColorHex?: string;
+  interPlantLinkDefaultColorHex?: string;
+  interPlantLinkDefaultDashStyle?: EdgeLineDashStyle;
+  interPlantLinkDefaultLabel?: string;
   pdfDefaultTheme?: ThemeMode;
   subnetColorRules: SubnetColorRule[];
   lastBackupAt?: string;

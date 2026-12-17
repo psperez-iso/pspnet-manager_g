@@ -227,6 +227,9 @@ export function inferRoleFromText(rawRole: string, deviceName: string): DeviceRo
   if (combined.includes('vm') || combined.includes('virtual')) return 'vm';
   if (combined.includes('scada')) return 'scada';
   if (combined.includes('hmi')) return 'hmi';
+  if (combined.includes('lonwork') || combined.includes('ilon') || combined.includes('i.lon') || combined.includes('u60') || combined.includes('smartserver') || combined.includes('loytec') || combined.includes('echelon')) return 'lonwork';
+  if (combined.includes('switch embebido') || combined.includes('embedded switch')) return 'embedded_switch';
+  if (combined.includes('servidor embebido') || combined.includes('embedded server')) return 'embedded_server';
   if (combined.includes('nport') || combined.includes('moxa') || combined.includes('conversor')) {
     return 'nport_gateway';
   }

@@ -40,6 +40,7 @@ import {
 import { DEFAULT_SUBNET_COLOR_RULES } from '../../domain/models/defaults';
 import type {
   CabinetBorderStyle,
+  EdgeLineDashStyle,
   CustomDeviceTypeDefinition,
   SubnetColorRule,
 } from '../../domain/models/entities';
@@ -773,6 +774,12 @@ export const AdminPage: React.FC = () => {
   const customDeviceTypes = settings?.customDeviceTypes ?? [];
   const clusterBoxColor = settings?.clusterBoxColorHex ?? '#f59e0b';
   const freeLinkDefaultColor = settings?.freeLinkDefaultColorHex ?? '#0ea5e9';
+  const interPlantDefaultColor =
+    settings?.interPlantLinkDefaultColorHex ?? '#ec4899';
+  const interPlantDefaultDash =
+    settings?.interPlantLinkDefaultDashStyle ?? 'solid';
+  const interPlantDefaultLabel =
+    settings?.interPlantLinkDefaultLabel ?? 'enlace';
   const cabinetDefaultColor = settings?.cabinetDefaultColorHex ?? '#a855f7';
   const cabinetDefaultBorderStyle =
     settings?.cabinetDefaultBorderStyle ?? 'dashed';
@@ -1603,6 +1610,9 @@ export const AdminPage: React.FC = () => {
                 installationTypeColors: { ...DEFAULT_INSTALLATION_TYPE_COLORS },
                 clusterBoxColorHex: '#f59e0b',
                 freeLinkDefaultColorHex: '#0ea5e9',
+                interPlantLinkDefaultColorHex: '#ec4899',
+                interPlantLinkDefaultDashStyle: 'solid',
+                interPlantLinkDefaultLabel: 'enlace',
                 cabinetDefaultColorHex: '#a855f7',
                 cabinetDefaultBorderStyle: 'dashed',
               });
@@ -1617,7 +1627,7 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {/* 1. Recuadros de Armarios con botón circular individual de restaurar */}
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-start justify-between gap-2">
@@ -1752,6 +1762,85 @@ export const AdminPage: React.FC = () => {
               value={freeLinkDefaultColor}
               onChange={(hex) =>
                 void updateVisualPreferences({ freeLinkDefaultColorHex: hex })
+              }
+              disabled={readOnly}
+              compact
+            />
+          </div>
+
+          {/* 4. Líneas de Interconexión entre plantas (por defecto rosa #ec4899 y etiqueta «enlace») */}
+          <div className="space-y-2.5 rounded-xl border border-pink-500/35 bg-pink-500/[0.04] p-3.5 text-xs dark:border-pink-500/30 dark:bg-[#182230]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="block font-bold text-slate-900 dark:text-white">
+                  Línea de Interconexión entre plantas
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  Color, trazo y etiqueta por defecto (ej. «enlace»).
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <select
+                  disabled={readOnly}
+                  value={interPlantDefaultDash}
+                  onChange={(e) =>
+                    void updateVisualPreferences({
+                      interPlantLinkDefaultDashStyle:
+                        e.target.value as EdgeLineDashStyle,
+                    })
+                  }
+                  aria-label="Trazo predeterminado de línea de interconexión"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                >
+                  <option value="solid">Continuo</option>
+                  <option value="dashed">Discontinuo</option>
+                  <option value="dotted">Punteado</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  title="Restaurar estilo predeterminado de línea de interconexión (rosa y «enlace»)"
+                  onClick={async () => {
+                    await updateVisualPreferences({
+                      interPlantLinkDefaultColorHex: '#ec4899',
+                      interPlantLinkDefaultDashStyle: 'solid',
+                      interPlantLinkDefaultLabel: 'enlace',
+                    });
+                    setFeedback(
+                      'Estilo de línea de interconexión restaurado (rosa · «enlace»).'
+                    );
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Etiqueta:
+              </span>
+              <input
+                type="text"
+                disabled={readOnly}
+                value={interPlantDefaultLabel}
+                onChange={(e) =>
+                  void updateVisualPreferences({
+                    interPlantLinkDefaultLabel: e.target.value,
+                  })
+                }
+                placeholder="enlace"
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+              />
+            </div>
+
+            <AppColorPalettePicker
+              value={interPlantDefaultColor}
+              onChange={(hex) =>
+                void updateVisualPreferences({
+                  interPlantLinkDefaultColorHex: hex,
+                })
               }
               disabled={readOnly}
               compact

@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   Filter,
   Layers,
+  Link2,
   Network,
   Server,
   Shield,
@@ -26,6 +27,7 @@ import {
   type InstallationType,
 } from '../../domain/models/catalogs';
 import { installationRepository } from '../../storage/repositories/installationRepository';
+import { connectionRepository } from '../../storage/repositories/connectionRepository';
 import {
   downloadMasterDocumentationPackageZip,
   downloadSingleExportDocument,
@@ -64,6 +66,8 @@ export const DocumentExportsPage: React.FC = () => {
   const [singleInstallationId, setSingleInstallationId] = useState<string>(
     urlInstallationId
   );
+  const [includeInterconnectedGroup, setIncludeInterconnectedGroup] =
+    useState<boolean>(false);
   const [customSelectedIds, setCustomSelectedIds] = useState<Set<string>>(
     new Set()
   );
@@ -96,6 +100,17 @@ export const DocumentExportsPage: React.FC = () => {
     }
   }, [installations, singleInstallationId, urlInstallationId]);
 
+  const interconnectedClusterIds = useLiveQuery(
+    async (): Promise<string[]> =>
+      singleInstallationId
+        ? connectionRepository.getInterconnectedClusterInstallationIds(
+            singleInstallationId
+          )
+        : [],
+    [singleInstallationId],
+    [] as string[]
+  );
+
   const substationsForFilter = useMemo(
     () => installations.filter((i) => i.type === 'substation'),
     [installations]
@@ -119,10 +134,19 @@ export const DocumentExportsPage: React.FC = () => {
   const resolvedTargetIds: string[] | 'all' = useMemo(() => {
     if (scopeMode === 'all') return 'all';
     if (scopeMode === 'single') {
+      if (includeInterconnectedGroup && interconnectedClusterIds.length > 1) {
+        return interconnectedClusterIds;
+      }
       return singleInstallationId ? [singleInstallationId] : [];
     }
     return Array.from(customSelectedIds);
-  }, [customSelectedIds, scopeMode, singleInstallationId]);
+  }, [
+    customSelectedIds,
+    includeInterconnectedGroup,
+    interconnectedClusterIds,
+    scopeMode,
+    singleInstallationId,
+  ]);
 
   const effectiveSelectedCount =
     resolvedTargetIds === 'all'
@@ -489,18 +513,54 @@ export const DocumentExportsPage: React.FC = () => {
                   </div>
 
                   {scopeMode === 'single' && (
-                    <select
-                      aria-label="Seleccionar instalación única"
-                      value={singleInstallationId}
-                      onChange={(e) => setSingleInstallationId(e.target.value)}
-                      className="min-w-[230px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
-                    >
-                      {installations.map((inst) => (
-                        <option key={inst.id} value={inst.id}>
-                          {inst.name} {inst.code ? `(${inst.code})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                    <>
+                      <select
+                        aria-label="Seleccionar instalación única"
+                        value={singleInstallationId}
+                        onChange={(e) => {
+                          setSingleInstallationId(e.target.value);
+                          setIncludeInterconnectedGroup(false);
+                        }}
+                        className="min-w-[230px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                      >
+                        {installations.map((inst) => (
+                          <option key={inst.id} value={inst.id}>
+                            {inst.name} {inst.code ? `(${inst.code})` : ''}
+                          </option>
+                        ))}
+                      </select>
+
+                      {interconnectedClusterIds.length > 1 && (
+                        <div className="inline-flex rounded-xl border border-pink-500/40 bg-pink-500/[0.06] p-0.5 dark:bg-[#182230]">
+                          <button
+                            type="button"
+                            onClick={() => setIncludeInterconnectedGroup(false)}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                              !includeInterconnectedGroup
+                                ? 'bg-white text-slate-900 shadow-sm dark:bg-[#212e40] dark:text-white'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            Individual
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIncludeInterconnectedGroup(true)}
+                            title="Exportar conjuntamente todas las plantas que comparten infraestructura de red interconectada con esta instalación"
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                              includeInterconnectedGroup
+                                ? 'bg-pink-500 text-white shadow-sm'
+                                : 'text-pink-700 dark:text-pink-300'
+                            }`}
+                          >
+                            <Link2 className="h-3 w-3" />
+                            <span>
+                              Conjunta ({interconnectedClusterIds.length} plantas)
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

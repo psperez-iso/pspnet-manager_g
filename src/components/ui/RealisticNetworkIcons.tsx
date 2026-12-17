@@ -1218,6 +1218,188 @@ export const RealisticDeviceIllustration: React.FC<{
         </div>
       );
 
+    case 'real_lon_switch':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 92 64" className="h-full w-full drop-shadow-md">
+            <polygon points="12,10 20,5 80,5 76,10" fill="#0284c7" />
+            <rect x="10" y="10" width="68" height="48" rx="3.5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
+            <rect x="14" y="14" width="60" height="9" rx="1.5" fill="#0369a1" />
+            <text x="44" y="20.6" textAnchor="middle" fontSize="6.4" fontWeight="900" fontFamily="sans-serif" fill="#ffffff">
+              LONWORK SWITCH
+            </text>
+            {[16, 30, 44, 58].map((px) => (
+              <g key={`top-${px}`}>
+                <rect x={px} y="27" width="10" height="8.5" rx="1.2" fill="#1e293b" stroke="#7dd3fc" strokeWidth="1" />
+                <circle cx={px + 2.5} cy="25.2" r="1.1" fill="#22c55e" />
+                <rect x={px} y="41" width="10" height="8.5" rx="1.2" fill="#1e293b" stroke="#f59e0b" strokeWidth="1" />
+                <circle cx={px + 7.5} cy="39.2" r="1.1" fill="#f59e0b" />
+              </g>
+            ))}
+          </svg>
+        </div>
+      );
+
+    case 'real_lon_ilon':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 88 66" className="h-full w-full drop-shadow-md">
+            <rect x="24" y="4" width="40" height="7" rx="1.5" fill="#16a34a" stroke="#bbf7d0" strokeWidth="1" />
+            {[29, 36, 43, 50, 57].map((tx) => (
+              <circle key={tx} cx={tx} cy="7.5" r="1.3" fill="#052e16" />
+            ))}
+            <rect x="18" y="11" width="52" height="49" rx="4" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.5" />
+            <rect x="23" y="16" width="42" height="11" rx="2" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
+            <text x="44" y="23.8" textAnchor="middle" fontSize="7.4" fontWeight="900" fontFamily="sans-serif" fill="#38bdf8">
+              i.LON
+            </text>
+            {[27, 35, 43, 51, 59].map((lx, idx) => (
+              <circle key={lx} cx={lx} cy="33" r="1.8" fill={idx < 3 ? '#22c55e' : '#f59e0b'} />
+            ))}
+            <rect x="27" y="40" width="14" height="12" rx="1.5" fill="#0f172a" stroke="#cbd5e1" strokeWidth="1.1" />
+            <rect x="47" y="40" width="14" height="12" rx="1.5" fill="#0f172a" stroke="#22c55e" strokeWidth="1.1" />
+          </svg>
+        </div>
+      );
+
+    case 'real_lon_router':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 92 64" className="h-full w-full drop-shadow-md">
+            <polygon points="10,12 18,6 82,6 78,12" fill="#475569" />
+            <rect x="8" y="12" width="72" height="45" rx="3.5" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.5" />
+            <rect x="13" y="16" width="62" height="10" rx="1.5" fill="#78350f" />
+            <text x="44" y="23.2" textAnchor="middle" fontSize="6.6" fontWeight="900" fontFamily="sans-serif" fill="#fde68a">
+              LONWORK ROUTER
+            </text>
+            {[14, 25, 36, 47, 58, 68].map((bx, i) => (
+              <g key={bx}>
+                <rect x={bx} y="34" width="8.5" height="11" rx="1.2" fill="#0f172a" stroke={i < 2 ? '#38bdf8' : '#22c55e'} strokeWidth="1.1" />
+                <circle cx={bx + 4.2} cy="30.5" r="1.3" fill={i < 2 ? '#38bdf8' : '#22c55e'} />
+              </g>
+            ))}
+          </svg>
+        </div>
+      );
+
+    case 'real_lon_smartserver':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 62" className="h-full w-full drop-shadow-md">
+            <polygon points="8,14 16,8 88,8 84,14" fill="#0f766e" />
+            <rect x="6" y="14" width="80" height="40" rx="4" fill="#0f172a" stroke="#2dd4bf" strokeWidth="1.6" />
+            <rect x="12" y="19" width="68" height="10" rx="1.8" fill="#134e4a" />
+            <text x="46" y="26.2" textAnchor="middle" fontSize="7" fontWeight="900" fontFamily="sans-serif" fill="#5eead4">
+              SMART SERVER
+            </text>
+            {[12, 24, 36, 48, 60, 72].map((cx, idx) => (
+              <g key={cx}>
+                <rect
+                  x={cx}
+                  y="35"
+                  width="9"
+                  height="11"
+                  rx="1.3"
+                  fill="#1e293b"
+                  stroke={idx < 2 ? '#38bdf8' : idx === 2 ? '#a855f7' : '#10b981'}
+                  strokeWidth="1.1"
+                />
+                <circle cx={cx + 4.5} cy="32.2" r="1.2" fill="#22c55e" />
+              </g>
+            ))}
+          </svg>
+        </div>
+      );
+
+    case 'real_lon_u60':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 60" className="h-full w-full drop-shadow-md">
+            <rect x="4" y="23" width="12" height="14" rx="1.8" fill="#cbd5e1" stroke="#475569" strokeWidth="1.2" />
+            <rect x="6.5" y="26" width="3" height="2.6" fill="#0f172a" />
+            <rect x="6.5" y="31.4" width="3" height="2.6" fill="#0f172a" />
+            <rect x="16" y="25.5" width="7" height="9" rx="1.2" fill="#334155" />
+            <text x="10" y="20" textAnchor="middle" fontSize="5.8" fontWeight="900" fontFamily="monospace" fill="#38bdf8">
+              USB
+            </text>
+            <path d="M23,30 C28,30 28,30 33,30" stroke="#38bdf8" strokeWidth="3.2" strokeLinecap="round" />
+            <rect x="33" y="13" width="44" height="34" rx="5" fill="#1e293b" stroke="#10b981" strokeWidth="1.6" />
+            <text x="55" y="27.5" textAnchor="middle" fontSize="8.8" fontWeight="900" fontFamily="sans-serif" fill="#f8fafc">
+              U60
+            </text>
+            <text x="55" y="36" textAnchor="middle" fontSize="5.8" fontWeight="bold" fontFamily="sans-serif" fill="#34d399">
+              USB ↔ LON FT
+            </text>
+            <circle cx="41" cy="20" r="1.8" fill="#22c55e" />
+            <circle cx="69" cy="20" r="1.8" fill="#f59e0b" />
+            <rect x="77" y="22" width="11" height="16" rx="1.8" fill="#16a34a" stroke="#bbf7d0" strokeWidth="1.1" />
+            <line x1="88" y1="26.5" x2="94" y2="26.5" stroke="#f59e0b" strokeWidth="2" />
+            <line x1="88" y1="33.5" x2="94" y2="33.5" stroke="#f59e0b" strokeWidth="2" />
+          </svg>
+        </div>
+      );
+
+    case 'real_embedded_server':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 62" className="h-full w-full drop-shadow-md">
+            {[14, 21, 28, 35, 42, 49, 56, 63, 70, 77].map((fx) => (
+              <rect key={fx} x={fx} y="7" width="3.6" height="7" rx="0.8" fill="#64748b" />
+            ))}
+            <rect x="8" y="14" width="80" height="38" rx="3.5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.6" />
+            <rect x="13" y="19" width="34" height="8.5" rx="1.5" fill="#0f172a" />
+            <text x="30" y="25.3" textAnchor="middle" fontSize="5.9" fontWeight="900" fontFamily="sans-serif" fill="#7dd3fc">
+              EMBEDDED SRV
+            </text>
+            <circle cx="76" cy="23" r="2.2" fill="#22c55e" />
+            <circle cx="82" cy="23" r="2.2" fill="#38bdf8" />
+            {[14, 28, 42, 56, 70].map((px, i) => (
+              <rect
+                key={px}
+                x={px}
+                y="33"
+                width="10.5"
+                height="12"
+                rx="1.3"
+                fill="#0f172a"
+                stroke={i < 3 ? '#38bdf8' : i === 3 ? '#a855f7' : '#f59e0b'}
+                strokeWidth="1.1"
+              />
+            ))}
+          </svg>
+        </div>
+      );
+
+    case 'real_embedded_switch':
+      return (
+        <div className={className}>
+          <svg viewBox="0 0 96 60" className="h-full w-full drop-shadow-md">
+            <polygon points="10,14 18,8 86,8 82,14" fill="#334155" />
+            <rect x="8" y="14" width="80" height="38" rx="3.5" fill="#0f172a" stroke="#10b981" strokeWidth="1.6" />
+            <text x="40" y="23.5" fontSize="6.4" fontWeight="900" fontFamily="sans-serif" fill="#6ee7b7">
+              EMBEDDED SWITCH
+            </text>
+            <circle cx="75" cy="21" r="1.9" fill="#22c55e" />
+            <circle cx="81" cy="21" r="1.9" fill="#f59e0b" />
+            {[13, 22, 31, 40, 49, 58, 67, 76].map((px, i) => (
+              <g key={px}>
+                <rect
+                  x={px}
+                  y="30"
+                  width="7"
+                  height="14"
+                  rx="1"
+                  fill="#1e293b"
+                  stroke={i >= 6 ? '#38bdf8' : '#34d399'}
+                  strokeWidth="1"
+                />
+                <circle cx={px + 3.5} cy="27.5" r="1" fill="#22c55e" />
+              </g>
+            ))}
+          </svg>
+        </div>
+      );
+
     case 'real_cloud_wan':
     default:
       return (

@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import {
   Handle,
   NodeResizer,
@@ -14,6 +14,8 @@ import {
   FolderTree,
   Layers,
   Palette,
+  Check,
+  Link2,
   Pencil,
   Shield,
   Trash2,
@@ -126,7 +128,7 @@ export interface DeviceNodeData extends Record<string, unknown> {
   onDeleteFromDiagram?: (deviceId: string) => void;
   onResizeEnd?: (
     entityId: string,
-    kind: 'device' | 'group' | 'bus',
+    kind: 'device' | 'group' | 'bus' | 'plant_frame',
     width: number,
     height: number
   ) => void;
@@ -150,7 +152,7 @@ export interface GroupNodeData extends Record<string, unknown> {
   onEditCabinetStyle?: (groupId: string) => void;
   onResizeEnd?: (
     entityId: string,
-    kind: 'device' | 'group' | 'bus',
+    kind: 'device' | 'group' | 'bus' | 'plant_frame',
     width: number,
     height: number
   ) => void;
@@ -165,7 +167,7 @@ export interface VlanBusNodeData extends Record<string, unknown> {
   onDeleteBus?: (busId: string) => void;
   onResizeEnd?: (
     entityId: string,
-    kind: 'device' | 'group' | 'bus',
+    kind: 'device' | 'group' | 'bus' | 'plant_frame',
     width: number,
     height: number
   ) => void;
@@ -522,7 +524,15 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
         }`}
       >
         <div className="relative flex flex-col items-center justify-center">
-          {d.isSwitchBus
+          {d.isSwitchBus ||
+          d.role === 'switch' ||
+          d.role === 'embedded_switch' ||
+          d.role === 'embedded_server' ||
+          d.role === 'router' ||
+          d.role === 'firewall' ||
+          (d.role === 'lonwork' &&
+            d.realisticIconOverride !== 'real_lon_u60' &&
+            d.iconOverride !== 'lon_u60')
             ? renderPerimeterHandles(d.editMode, false)
             : renderSimpleFourHandles(d.editMode)}
 
@@ -1642,3 +1652,175 @@ export const FreeRealisticNode: React.FC<NodeProps> = memo(
 
 FreeRealisticNode.displayName = 'FreeRealisticNode';
 
+
+export interface PlantFrameNodeData extends Record<string, unknown> {
+  installationId: string;
+  title: string;
+  deviceCount: number;
+  editMode: boolean;
+  canStyleFrame?: boolean;
+  defaultColorHex?: string;
+  defaultBorderStyle?: CabinetBorderStyle;
+  styleOverride?: CabinetVisualStyleOverride;
+  onRenameFrame?: (installationId: string, nextTitle: string) => void;
+  onEditFrameStyle?: (installationId: string) => void;
+  onResizeEnd?: (
+    entityId: string,
+    kind: 'device' | 'group' | 'bus' | 'plant_frame',
+    width: number,
+    height: number
+  ) => void;
+}
+
+export const PlantContainerFrameNode: React.FC<NodeProps> = memo(
+  ({ data, selected }) => {
+    const pf = data as PlantFrameNodeData;
+    const [editingTitle, setEditingTitle] = useState(false);
+    const [draftTitle, setDraftTitle] = useState(pf.title);
+
+    const effColor =
+      pf.styleOverride?.colorHex || pf.defaultColorHex || '#ec4899';
+    const effBorderStyle: CabinetBorderStyle =
+      pf.styleOverride?.borderStyle || pf.defaultBorderStyle || 'dashed';
+    const effBorderWidth = pf.styleOverride?.borderWidth ?? 2;
+    const effFillAlpha =
+      pf.styleOverride?.fillOpacityPercent !== undefined
+        ? Math.max(0, Math.min(0.35, pf.styleOverride.fillOpacityPercent / 100))
+        : 0.035;
+
+    const commitTitle = () => {
+      const clean = draftTitle.trim();
+      if (clean && clean !== pf.title) {
+        pf.onRenameFrame?.(pf.installationId, clean);
+      } else {
+        setDraftTitle(pf.title);
+      }
+      setEditingTitle(false);
+    };
+
+    return (
+      <div
+        style={{
+          borderColor:
+            selected && pf.editMode
+              ? effColor
+              : `${effColor}99`,
+          borderStyle: effBorderStyle,
+          borderWidth: `${effBorderWidth}px`,
+          backgroundColor: `${effColor}${Math.round(effFillAlpha * 255)
+            .toString(16)
+            .padStart(2, '0')}`,
+        }}
+        className="relative h-full w-full rounded-3xl p-4 transition"
+      >
+        {pf.editMode && (
+          <NodeResizer
+            isVisible={Boolean(selected)}
+            minWidth={380}
+            minHeight={260}
+            lineStyle={{ borderColor: effColor }}
+            handleStyle={{ backgroundColor: effColor, borderColor: '#ffffff' }}
+            handleClassName="!h-3.5 !w-3.5 !rounded !border-2"
+            onResizeEnd={(_evt, params) => {
+              pf.onResizeEnd?.(
+                `plant::${pf.installationId}`,
+                'plant_frame',
+                params.width,
+                params.height
+              );
+            }}
+          />
+        )}
+
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white/95 px-3.5 py-2 shadow-sm dark:border-[#223042] dark:bg-[#121a24]/95">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              style={{
+                backgroundColor: `${effColor}22`,
+                color: effColor,
+              }}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </span>
+
+            {editingTitle ? (
+              <div className="nodrag flex items-center gap-1">
+                <input
+                  type="text"
+                  autoFocus
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitTitle();
+                    if (e.key === 'Escape') {
+                      setDraftTitle(pf.title);
+                      setEditingTitle(false);
+                    }
+                  }}
+                  className="w-48 rounded-lg border border-pink-500 bg-white px-2 py-0.5 text-xs font-bold text-slate-900 dark:bg-[#182230] dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={commitTitle}
+                  className="rounded-lg bg-emerald-500 p-1 text-slate-950 hover:bg-emerald-400"
+                >
+                  <Check className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <div className="min-w-0">
+                <span className="block truncate text-xs font-extrabold tracking-wide text-slate-900 dark:text-white">
+                  {pf.title}
+                </span>
+                <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                  Instalación interconectada · {pf.deviceCount} equipos
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="nodrag flex items-center gap-1.5">
+            {pf.canStyleFrame && !editingTitle && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDraftTitle(pf.title);
+                  setEditingTitle(true);
+                }}
+                title="Editar título del marco de esta instalación"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-slate-200"
+              >
+                <Pencil className="h-2.5 w-2.5" />
+                <span>Título</span>
+              </button>
+            )}
+
+            {pf.canStyleFrame && pf.onEditFrameStyle && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  pf.onEditFrameStyle?.(pf.installationId);
+                }}
+                title="Personalizar color, opacidad y tipo de línea del marco de esta instalación"
+                style={{
+                  borderColor: `${effColor}70`,
+                  backgroundColor: `${effColor}18`,
+                  color: effColor,
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold transition hover:opacity-85"
+              >
+                <Palette className="h-3 w-3" />
+                <span>Estilo</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+
+PlantContainerFrameNode.displayName = 'PlantContainerFrameNode';

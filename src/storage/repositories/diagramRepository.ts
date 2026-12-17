@@ -55,6 +55,7 @@ const DEFAULT_DETAILED_FLAGS: DiagramLayerFlags = {
   showSuggestedLinks: true,
   showNatIps: true,
   showUnconnectedDevices: true,
+  showPlantFrames: true,
 };
 
 const DEFAULT_SIMPLE_FLAGS: DiagramLayerFlags = {
@@ -67,6 +68,7 @@ const DEFAULT_SIMPLE_FLAGS: DiagramLayerFlags = {
   showSuggestedLinks: true,
   showNatIps: true,
   showUnconnectedDevices: true,
+  showPlantFrames: true,
 };
 
 export function getDiagramModeNodeLayouts(
@@ -113,6 +115,11 @@ export function getDiagramModeLayerFlags(
   };
 }
 
+export function buildSharedDiagramVirtualKey(installationIds: string[]): string {
+  const uniqueSorted = Array.from(new Set(installationIds.filter(Boolean))).sort();
+  return `shared::${uniqueSorted.join('::')}`;
+}
+
 export class DiagramRepository {
   constructor(private readonly database: PSPnetDatabase = db) {}
 
@@ -134,9 +141,238 @@ export class DiagramRepository {
       freeRealisticLinks: d.freeRealisticLinks ?? [],
       clusterRealisticIcons: d.clusterRealisticIcons ?? {},
       cabinetStyles: d.cabinetStyles ?? {},
+      plantFrameLabels: d.plantFrameLabels ?? {},
       lockedModes: d.lockedModes ?? {},
       unconfiguredInLockedModes: d.unconfiguredInLockedModes ?? {},
     };
+  }
+
+  private async computeSharedMultiPlantAutoLayout(
+    installationIds: string[],
+    mode: DiagramCabinetViewMode,
+    existingLayouts: Record<string, NodeLayoutEntry>,
+    compactSimpleNodes: boolean
+  ): Promise<Record<string, NodeLayoutEntry>> {
+    const combined: Record<string, NodeLayoutEntry> = {};
+    let cursorX = 80;
+    const plantGapX = 160;
+    const padX = 56;
+    const padTop = 86;
+    const padBottom = 52;
+
+    for (const instId of installationIds) {
+      const [devs, grps, conns, hints] = await Promise.all([
+        this.database.devices.where('installationId').equals(instId).toArray(),
+        this.database.groups.where('installationId').equals(instId).toArray(),
+        this.database.connections
+          .where('installationId')
+          .equals(instId)
+          .toArray(),
+        this.buildMultiVlanHints(instId),
+      ]);
+
+      const intraConns = conns.filter(
+        (c) =>
+          !c.isInterPlantLink &&
+          (!c.targetInstallationId || c.targetInstallationId === instId)
+      );
+
+      const raw = computeDeterministicAutoLayout({
+        devices: devs,
+        groups: grps,
+        connections: intraConns,
+        existingLayouts,
+        options: {
+          viewMode: mode,
+          compactSimpleNodes,
+          vlanZoneHints: mode === 'simple' ? new Map() : hints.vlanZoneHints,
+          switchZoneCounts:
+            mode === 'simple' ? new Map() : hints.switchZoneCounts,
+        },
+      });
+
+      const localAligned =
+        mode === 'simple'
+          ? raw.nodeLayouts
+          : computeSnapAlignAdjustment({
+              devices: devs,
+              groups: grps,
+              connections: intraConns,
+              currentLayouts: raw.nodeLayouts,
+              viewMode: mode,
+              adjustCabinetsToo: mode === 'with_cabinets',
+              compactSimpleNodes,
+            });
+
+      const entries = Object.values(localAligned);
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+
+      for (const e of entries) {
+        if (e.hidden) continue;
+        const ew =
+          e.width ?? (e.entityKind === 'group' ? 420 : compactSimpleNodes ? 92 : 250);
+        const eh =
+          e.height ?? (e.entityKind === 'group' ? 280 : compactSimpleNodes ? 96 : 150);
+        if (e.x < minX) minX = e.x;
+        if (e.y < minY) minY = e.y;
+        if (e.x + ew > maxX) maxX = e.x + ew;
+        if (e.y + eh > maxY) maxY = e.y + eh;
+      }
+
+      if (!Number.isFinite(minX)) {
+        minX = 0;
+        minY = 120;
+        maxX = 360;
+        maxY = 360;
+      }
+
+      const shiftX = Math.round(cursorX + padX - minX);
+      const shiftY = Math.round(110 + padTop - minY);
+
+      for (const [k, entry] of Object.entries(localAligned)) {
+        combined[k] = {
+          ...entry,
+          x: entry.x + shiftX,
+          y: entry.y + shiftY,
+        };
+      }
+
+      const frameW = Math.max(420, Math.round(maxX - minX + padX * 2));
+      const frameH = Math.max(300, Math.round(maxY - minY + padTop + padBottom));
+      const frameKey = `plant::${instId}`;
+      const prevFrame = existingLayouts[frameKey];
+
+      combined[frameKey] = {
+        entityId: frameKey,
+        entityKind: 'plant_frame',
+        x: Math.round(cursorX),
+        y: 110,
+        width:
+          prevFrame?.manualSize && prevFrame.width
+            ? Math.max(frameW, prevFrame.width)
+            : frameW,
+        height:
+          prevFrame?.manualSize && prevFrame.height
+            ? Math.max(frameH, prevFrame.height)
+            : frameH,
+        manualSize: prevFrame?.manualSize ?? false,
+        hidden: false,
+      };
+
+      cursorX += combined[frameKey].width! + plantGapX;
+    }
+
+    return combined;
+  }
+
+  /**
+   * Obtiene o inicializa el esquema conjunto independiente de un grupo de instalaciones interconectadas.
+   * Sus 3 modos (Con armarios, Sin armarios y Simple) y sus posiciones/bloqueos son 100 % independientes
+   * de los esquemas individuales de cada instalación.
+   */
+  async getOrCreateSharedDiagram(installationIds: string[]): Promise<Diagram> {
+    const sortedIds = Array.from(new Set(installationIds.filter(Boolean))).sort();
+    const virtualKey = buildSharedDiagramVirtualKey(sortedIds);
+
+    const existingList = await this.database.diagrams
+      .where('installationId')
+      .equals(virtualKey)
+      .toArray();
+    const found = existingList[0];
+    if (found) {
+      return this.normalizeDiagram(found);
+    }
+
+    const instObjs = await this.database.installations
+      .where('id')
+      .anyOf(sortedIds)
+      .toArray();
+    const titleNames = instObjs.map((i) => i.name).join(' + ');
+
+    const [layoutWithCabs, layoutNoCabs, layoutSimple] = await Promise.all([
+      this.computeSharedMultiPlantAutoLayout(
+        sortedIds,
+        'with_cabinets',
+        {},
+        false
+      ),
+      this.computeSharedMultiPlantAutoLayout(
+        sortedIds,
+        'without_cabinets',
+        {},
+        false
+      ),
+      this.computeSharedMultiPlantAutoLayout(sortedIds, 'simple', {}, true),
+    ]);
+
+    const now = nowIso();
+    const created: Diagram = {
+      id: generateId(),
+      installationId: virtualKey,
+      name: `Esquema interconectado — ${titleNames || 'Red compartida'}`,
+      isPrimary: false,
+      isSharedDiagram: true,
+      sharedInstallationIds: sortedIds,
+      plantFrameLabels: {},
+      viewport: { x: 0, y: 0, zoom: 0.72 },
+      viewMode: 'with_cabinets',
+      autoAdjustRouting: true,
+      nodeLayouts: layoutWithCabs,
+      nodeLayoutsNoCabinets: layoutNoCabs,
+      nodeLayoutsSimple: layoutSimple,
+      busSegments: [],
+      edgeLayouts: {},
+      edgeLayoutsNoCabinets: {},
+      edgeLayoutsSimple: {},
+      auxTableConfig: {
+        visible: false,
+        x: 40,
+        y: 40,
+        width: 680,
+        height: 290,
+        columns: [...DEFAULT_AUX_TABLE_COLUMNS],
+      },
+      layerFlags: { ...DEFAULT_DETAILED_FLAGS, showPlantFrames: true },
+      layerFlagsNoCabinets: {
+        ...DEFAULT_DETAILED_FLAGS,
+        showPlantFrames: true,
+      },
+      layerFlagsSimple: { ...DEFAULT_SIMPLE_FLAGS, showPlantFrames: true },
+      lockedModes: {},
+      unconfiguredInLockedModes: {},
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (!this.database.isReadOnly()) {
+      await this.database.diagrams.put(created);
+    }
+    return this.normalizeDiagram(created);
+  }
+
+  async renamePlantFrameInDiagram(
+    diagramId: string,
+    targetInstallationId: string,
+    nextTitle: string
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    const existing = await this.database.diagrams.get(diagramId);
+    if (!existing) throw new Error('Esquema no encontrado.');
+    const clean = sanitizeText(nextTitle);
+    const nextMap = { ...(existing.plantFrameLabels ?? {}) };
+    if (clean) nextMap[targetInstallationId] = clean;
+    else delete nextMap[targetInstallationId];
+
+    const updated = this.normalizeDiagram({
+      ...existing,
+      plantFrameLabels: nextMap,
+      updatedAt: nowIso(),
+    });
+    await this.database.diagrams.put(updated);
+    return updated;
   }
 
   async getOrCreatePrimaryDiagram(installationId: string): Promise<Diagram> {
@@ -358,7 +594,7 @@ export class DiagramRepository {
     diagramId: string,
     updates: Array<{
       entityId: string;
-      entityKind: 'device' | 'group' | 'bus' | 'free';
+      entityKind: 'device' | 'group' | 'bus' | 'free' | 'plant_frame';
       x?: number;
       y?: number;
       width?: number;
@@ -904,54 +1140,75 @@ export class DiagramRepository {
 
         const preserveHandles = options?.preserveManualHandles ?? false;
 
-        const [devices, groups, connections, hints] = await Promise.all([
-          this.database.devices
-            .where('installationId')
-            .equals(existing.installationId)
-            .toArray(),
-          this.database.groups
-            .where('installationId')
-            .equals(existing.installationId)
-            .toArray(),
-          this.database.connections
-            .where('installationId')
-            .equals(existing.installationId)
-            .toArray(),
-          this.buildMultiVlanHints(existing.installationId),
-        ]);
-
         const currentMap = getDiagramModeNodeLayouts(existing, mode);
         const modeFlags = getDiagramModeLayerFlags(existing, mode);
         const compactSimpleNodes =
           mode === 'simple' ||
           (!modeFlags.showDeviceNames && !modeFlags.showDeviceIps);
 
-        const rawComputed = computeDeterministicAutoLayout({
-          devices,
-          groups,
-          connections,
-          existingLayouts: currentMap,
-          options: {
-            viewMode: mode,
-            compactSimpleNodes,
-            vlanZoneHints:
-              mode === 'simple' ? new Map() : hints.vlanZoneHints,
-            switchZoneCounts:
-              mode === 'simple' ? new Map() : hints.switchZoneCounts,
-          },
-        });
-        const fineAligned =
-          mode === 'simple'
-            ? rawComputed.nodeLayouts
-            : computeSnapAlignAdjustment({
-                devices,
-                groups,
-                connections,
-                currentLayouts: rawComputed.nodeLayouts,
-                viewMode: mode,
-                adjustCabinetsToo: mode === 'with_cabinets',
-                compactSimpleNodes,
-              });
+        let fineAligned: Record<string, NodeLayoutEntry>;
+        if (
+          existing.isSharedDiagram &&
+          existing.sharedInstallationIds &&
+          existing.sharedInstallationIds.length > 0
+        ) {
+          fineAligned = await this.computeSharedMultiPlantAutoLayout(
+            existing.sharedInstallationIds,
+            mode,
+            currentMap,
+            compactSimpleNodes
+          );
+        } else {
+          const [devices, groups, connections, hints] = await Promise.all([
+            this.database.devices
+              .where('installationId')
+              .equals(existing.installationId)
+              .toArray(),
+            this.database.groups
+              .where('installationId')
+              .equals(existing.installationId)
+              .toArray(),
+            this.database.connections
+              .where('installationId')
+              .equals(existing.installationId)
+              .toArray(),
+            this.buildMultiVlanHints(existing.installationId),
+          ]);
+
+          const intraConns = connections.filter(
+            (c) =>
+              !c.isInterPlantLink &&
+              (!c.targetInstallationId ||
+                c.targetInstallationId === existing.installationId)
+          );
+
+          const rawComputed = computeDeterministicAutoLayout({
+            devices,
+            groups,
+            connections: intraConns,
+            existingLayouts: currentMap,
+            options: {
+              viewMode: mode,
+              compactSimpleNodes,
+              vlanZoneHints:
+                mode === 'simple' ? new Map() : hints.vlanZoneHints,
+              switchZoneCounts:
+                mode === 'simple' ? new Map() : hints.switchZoneCounts,
+            },
+          });
+          fineAligned =
+            mode === 'simple'
+              ? rawComputed.nodeLayouts
+              : computeSnapAlignAdjustment({
+                  devices,
+                  groups,
+                  connections: intraConns,
+                  currentLayouts: rawComputed.nodeLayouts,
+                  viewMode: mode,
+                  adjustCabinetsToo: mode === 'with_cabinets',
+                  compactSimpleNodes,
+                });
+        }
 
         await markPendingReviewIfValidated(
           this.database,

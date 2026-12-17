@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Palette, RotateCcw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Link2, Palette, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   CONNECTION_MEDIA,
   CONNECTION_MEDIUM_LABELS,
@@ -16,6 +16,7 @@ import type {
   DiagramCabinetViewMode,
   EdgeLineDashStyle,
   EdgeVisualStyleOverride,
+  Installation,
   IpAddress,
   Network,
 } from '../../domain/models/entities';
@@ -78,6 +79,8 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
   const { settings } = useAppContext();
   const showIds = Boolean(settings?.showTechnicalIds);
   const [isNatLink, setIsNatLink] = useState(false);
+  const [isInterPlantLink, setIsInterPlantLink] = useState(false);
+  const [targetInstallationId, setTargetInstallationId] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -115,7 +118,23 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setProtocolLabel(editingConnection.protocolLabel ?? '');
       setValidationState(editingConnection.validationState);
       setIsNatLink(Boolean(editingConnection.isNatLink));
-      setLabel(editingConnection.label ?? '');
+      const crossPlant = Boolean(
+        editingConnection.isInterPlantLink ||
+          (editingConnection.targetInstallationId &&
+            editingConnection.targetInstallationId !==
+              editingConnection.installationId)
+      );
+      setIsInterPlantLink(crossPlant);
+      setTargetInstallationId(
+        editingConnection.targetInstallationId ??
+          editingConnection.installationId
+      );
+      setLabel(
+        editingConnection.label ??
+          (crossPlant
+            ? settings?.interPlantLinkDefaultLabel ?? 'enlace'
+            : '')
+      );
       setNotes(editingConnection.notes);
       setCustomStrokeColor(currentEdgeStyle?.strokeColor ?? '');
       setCustomDashStyle(currentEdgeStyle?.dashStyle ?? 'auto');
@@ -140,7 +159,16 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setProtocolLabel('');
       setValidationState('confirmed');
       setIsNatLink(false);
-      setLabel('');
+      const srcObj = devices.find((d) => d.id === initialDraft.sourceDeviceId);
+      const tgtObj = devices.find((d) => d.id === initialDraft.targetDeviceId);
+      const crossDraft = Boolean(
+        srcObj && tgtObj && srcObj.installationId !== tgtObj.installationId
+      );
+      setIsInterPlantLink(crossDraft);
+      setTargetInstallationId(tgtObj?.installationId ?? installationId);
+      setLabel(
+        crossDraft ? settings?.interPlantLinkDefaultLabel ?? 'enlace' : ''
+      );
       setNotes('');
       setCustomStrokeColor('');
       setCustomDashStyle('auto');
@@ -161,6 +189,8 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setProtocolLabel('');
       setValidationState('confirmed');
       setIsNatLink(false);
+      setIsInterPlantLink(false);
+      setTargetInstallationId(installationId);
       setLabel('');
       setNotes('');
       setCustomStrokeColor('');
@@ -169,7 +199,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
       setCustomAnimated(false);
       setResetLabelRatiosRequested(false);
     }
-  }, [open, editingConnection, initialDraft, devices, currentEdgeStyle]);
+  }, [open, editingConnection, initialDraft, devices, currentEdgeStyle, installationId, settings?.interPlantLinkDefaultLabel]);
 
   const sourceInterfaces = useLiveQuery(
     () =>
@@ -207,12 +237,51 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
     [] as Network[]
   );
 
+  const allInstallationsInDb = useLiveQuery(
+    async (): Promise<Installation[]> => db.installations.toArray(),
+    [],
+    [] as Installation[]
+  );
+
+  const peerPlantDevices = useLiveQuery(
+    async (): Promise<Device[]> =>
+      isInterPlantLink && targetInstallationId
+        ? db.devices
+            .where('installationId')
+            .equals(targetInstallationId)
+            .toArray()
+        : [],
+    [isInterPlantLink, targetInstallationId],
+    [] as Device[]
+  );
+
+  const peerPlantIps = useLiveQuery(
+    async (): Promise<IpAddress[]> =>
+      isInterPlantLink && targetInstallationId
+        ? db.ipAddresses
+            .where('installationId')
+            .equals(targetInstallationId)
+            .toArray()
+        : [],
+    [isInterPlantLink, targetInstallationId],
+    [] as IpAddress[]
+  );
+
+  const effectiveSourceInstallationId =
+    editingConnection?.installationId ??
+    devices.find((d) => d.id === sourceDeviceId)?.installationId ??
+    installationId;
+
+  const selectableTargetDevices = isInterPlantLink
+    ? peerPlantDevices.filter((d) => !d.isHidden && d.role !== 'device_cluster')
+    : devices;
+
   const sourceDeviceIps = installationIps.filter(
     (ip) => ip.deviceId === sourceDeviceId
   );
-  const targetDeviceIps = installationIps.filter(
-    (ip) => ip.deviceId === targetDeviceId
-  );
+  const targetDeviceIps = (
+    isInterPlantLink ? peerPlantIps : installationIps
+  ).filter((ip) => ip.deviceId === targetDeviceId);
 
   if (!open) return null;
 
@@ -250,6 +319,10 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           sourceInterfaceId: sourceInterfaceId || undefined,
           sourcePortLabel: sourcePortLabel || undefined,
           sourceIpId: sourceIpId || undefined,
+          targetInstallationId: isInterPlantLink
+            ? targetInstallationId || undefined
+            : undefined,
+          targetDeviceId,
           targetInterfaceId: targetInterfaceId || undefined,
           targetPortLabel: targetPortLabel || undefined,
           targetIpId: targetIpId || undefined,
@@ -258,7 +331,12 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           protocolLabel: protocolLabel || undefined,
           validationState,
           isNatLink,
-          label: label || undefined,
+          isInterPlantLink,
+          label:
+            label ||
+            (isInterPlantLink
+              ? settings?.interPlantLinkDefaultLabel ?? 'enlace'
+              : undefined),
           notes,
         });
         targetEdgeId = editingConnection.id;
@@ -268,7 +346,10 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
             ? Number(associatedVlanIdText)
             : undefined;
         const createdConn = await connectionRepository.create({
-          installationId,
+          installationId: effectiveSourceInstallationId,
+          targetInstallationId: isInterPlantLink
+            ? targetInstallationId || undefined
+            : undefined,
           sourceDeviceId,
           sourceInterfaceId: sourceInterfaceId || undefined,
           sourcePortLabel: sourcePortLabel || undefined,
@@ -282,7 +363,12 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           protocolLabel: protocolLabel || undefined,
           validationState,
           isNatLink,
-          label: label || undefined,
+          isInterPlantLink,
+          label:
+            label ||
+            (isInterPlantLink
+              ? settings?.interPlantLinkDefaultLabel ?? 'enlace'
+              : undefined),
           notes,
         });
         targetEdgeId = createdConn.id;
@@ -526,11 +612,86 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
             </div>
           </div>
 
-          {/* Extremo B (Destino) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
-            <span className="block text-xs font-bold text-sky-700 uppercase dark:text-sky-400">
-              Extremo Destino
-            </span>
+          {/* Extremo B (Destino — misma planta o Interconexión con otra instalación) */}
+          <div
+            className={`rounded-xl border p-3.5 ${
+              isInterPlantLink
+                ? 'border-pink-500/45 bg-pink-500/[0.05] dark:bg-[#182230]'
+                : 'border-slate-200 bg-slate-50/70 dark:border-[#223042] dark:bg-[#182230]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className={`block text-xs font-bold uppercase ${
+                  isInterPlantLink
+                    ? 'text-pink-600 dark:text-pink-400'
+                    : 'text-sky-700 dark:text-sky-400'
+                }`}
+              >
+                {isInterPlantLink
+                  ? 'Extremo Destino (Interconexión con otra planta)'
+                  : 'Extremo Destino'}
+              </span>
+
+              {allInstallationsInDb.length > 1 && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-pink-700 dark:text-pink-300">
+                  <input
+                    type="checkbox"
+                    disabled={readOnly || submitting}
+                    checked={isInterPlantLink}
+                    onChange={(e) => {
+                      const nextVal = e.target.checked;
+                      setIsInterPlantLink(nextVal);
+                      if (nextVal) {
+                        const otherInst = allInstallationsInDb.find(
+                          (i) => i.id !== effectiveSourceInstallationId
+                        );
+                        setTargetInstallationId(otherInst?.id ?? '');
+                        setTargetDeviceId('');
+                        setTargetInterfaceId('');
+                        if (!label) {
+                          setLabel(
+                            settings?.interPlantLinkDefaultLabel ?? 'enlace'
+                          );
+                        }
+                      } else {
+                        setTargetInstallationId(effectiveSourceInstallationId);
+                      }
+                    }}
+                    className="h-3.5 w-3.5 rounded text-pink-500"
+                  />
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span>Interconexión con otra instalación</span>
+                </label>
+              )}
+            </div>
+
+            {isInterPlantLink && (
+              <div className="mt-2.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Instalación destino *
+                </label>
+                <select
+                  disabled={readOnly || submitting}
+                  value={targetInstallationId}
+                  onChange={(e) => {
+                    setTargetInstallationId(e.target.value);
+                    setTargetDeviceId('');
+                    setTargetInterfaceId('');
+                  }}
+                  className="mt-1 w-full rounded-xl border border-pink-500/45 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:bg-[#121a24] dark:text-white"
+                >
+                  <option value="">— Selecciona instalación vecina —</option>
+                  {allInstallationsInDb
+                    .filter((i) => i.id !== effectiveSourceInstallationId)
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
             <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label
@@ -541,7 +702,11 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                 </label>
                 <select
                   id="conn-tgt-dev"
-                  disabled={readOnly || submitting || Boolean(editingConnection)}
+                  disabled={
+                    readOnly ||
+                    submitting ||
+                    (Boolean(editingConnection) && !isInterPlantLink)
+                  }
                   value={targetDeviceId}
                   onChange={(e) => {
                     setTargetDeviceId(e.target.value);
@@ -550,7 +715,8 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   }}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                 >
-                  {devices.map((d) => (
+                  <option value="">— Seleccionar dispositivo —</option>
+                  {selectableTargetDevices.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels, settings?.customDeviceTypes)}{showIds ? ` · #${d.id.slice(0, 4)}` : ''})
                     </option>

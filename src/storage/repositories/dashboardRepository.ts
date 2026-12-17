@@ -165,7 +165,7 @@ export class DashboardRepository {
       totalDevices: visibleCount,
       hiddenDevices: hiddenCount,
       totalGroups: groups.filter((g) => !g.hidden).length,
-      totalDiagrams: diagrams.length,
+      totalDiagrams: diagrams.filter((d) => !d.isSharedDiagram).length,
       validatedInstallations,
       totalNetworks: networks.length,
       totalInterfaces: interfaces.filter((i) => !i.hidden).length,

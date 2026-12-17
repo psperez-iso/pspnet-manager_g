@@ -5,6 +5,14 @@ import { InstallationRepository } from '../../src/storage/repositories/installat
 import { buildLocalZipArchiveBytes } from '../../src/utils/localZipArchive';
 import { parsePrefixOrMask, recoverExcelDotStrippedIpv4 } from '../../src/domain/ipv4/ipv4Engine';
 import { ConnectionRepository } from '../../src/storage/repositories/connectionRepository';
+import { DiagramRepository } from '../../src/storage/repositories/diagramRepository';
+import { IpAddressRepository } from '../../src/storage/repositories/ipAddressRepository';
+import {
+  CABLE_PORT_TYPES,
+  DEVICE_ROLE_LABELS,
+  REALISTIC_ICON_KEYS,
+  TECH_LOGO_ICON_KEYS,
+} from '../../src/domain/models/catalogs';
 import {
   inspectExternalDocumentStructure,
   normalizeCanonicalInstallationName,
@@ -657,5 +665,161 @@ iRMC: 10.205.19.72</Text></Shape>
         globalThis.URL.revokeObjectURL = origRevoke;
       }
     }
+  });
+
+  it('v0.9.0: soporta roles Lonwork / Servidor Embebido / Switch Embebido, USB (U60), logos Loytec/Echelon e Interconexión independiente entre 2+ instalaciones con vigilancia de IPs compartidas', async () => {
+    expect(DEVICE_ROLE_LABELS.lonwork).toBe('Lonwork');
+    expect(DEVICE_ROLE_LABELS.embedded_server).toBe('Servidor Embebido');
+    expect(DEVICE_ROLE_LABELS.embedded_switch).toBe('Switch Embebido');
+    expect(CABLE_PORT_TYPES).toContain('usb');
+    expect(REALISTIC_ICON_KEYS).toContain('real_lon_u60');
+    expect(REALISTIC_ICON_KEYS).toContain('real_lon_smartserver');
+    expect(TECH_LOGO_ICON_KEYS).toContain('tlogo_loytec_official');
+    expect(TECH_LOGO_ICON_KEYS).toContain('tlogo_echelon_official');
+
+    const db90 = new PSPnetDatabase(`test-v090-${Date.now()}`);
+    await initializeDatabase(db90);
+
+    const instRepo = new InstallationRepository(db90);
+    const connRepo = new ConnectionRepository(db90);
+    const diagRepo = new DiagramRepository(db90);
+    const ipRepo = new IpAddressRepository(db90);
+
+    const p1 = await instRepo.create({ name: 'PE Norte', type: 'wind' });
+    const p2 = await instRepo.create({ name: 'PE Sur', type: 'wind' });
+    const p3 = await instRepo.create({ name: 'SET Colectora', type: 'substation' });
+
+    const now = new Date().toISOString();
+    await db90.devices.bulkAdd([
+      {
+        id: 'sw-p1',
+        installationId: p1.installation.id,
+        name: 'Switch Norte',
+        role: 'switch',
+        vendor: 'Cisco',
+        isHidden: false,
+        isVirtual: false,
+        customFields: {},
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'lon-p2',
+        installationId: p2.installation.id,
+        name: 'SmartServer Sur',
+        role: 'lonwork',
+        vendor: 'Echelon',
+        isHidden: false,
+        isVirtual: false,
+        customFields: {},
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'emb-p3',
+        installationId: p3.installation.id,
+        name: 'Switch Embebido SET',
+        role: 'embedded_switch',
+        vendor: 'Loytec',
+        isHidden: false,
+        isVirtual: false,
+        customFields: {},
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    // Crear 2 enlaces de interconexión (PE Norte <-> PE Sur <-> SET Colectora)
+    const link12 = await connRepo.create({
+      installationId: p1.installation.id,
+      targetInstallationId: p2.installation.id,
+      sourceDeviceId: 'sw-p1',
+      sourcePortLabel: 'FO 1',
+      targetDeviceId: 'lon-p2',
+      targetPortLabel: 'FO 1',
+      mediumType: 'fiber',
+      isInterPlantLink: true,
+    });
+    expect(link12.isInterPlantLink).toBe(true);
+    expect(link12.label).toBe('enlace');
+
+    await connRepo.create({
+      installationId: p2.installation.id,
+      targetInstallationId: p3.installation.id,
+      sourceDeviceId: 'lon-p2',
+      targetDeviceId: 'emb-p3',
+      mediumType: 'fiber',
+      isInterPlantLink: true,
+    });
+
+    const clusterIds = await connRepo.getInterconnectedClusterInstallationIds(
+      p1.installation.id
+    );
+    expect(clusterIds).toHaveLength(3);
+    expect(clusterIds).toContain(p2.installation.id);
+    expect(clusterIds).toContain(p3.installation.id);
+
+    // Verificar independencia total entre esquema individual y esquema interconectado conjunto
+    const indP1Before = await diagRepo.getOrCreatePrimaryDiagram(
+      p1.installation.id
+    );
+    await diagRepo.updateNodePositions(indP1Before.id, [
+      { entityId: 'sw-p1', entityKind: 'device', x: 111, y: 222 },
+    ]);
+
+    const sharedDiag = await diagRepo.getOrCreateSharedDiagram([
+      p1.installation.id,
+      p2.installation.id,
+    ]);
+    expect(sharedDiag.isSharedDiagram).toBe(true);
+    await diagRepo.updateNodePositions(sharedDiag.id, [
+      { entityId: 'sw-p1', entityKind: 'device', x: 888, y: 999 },
+    ]);
+    await diagRepo.renamePlantFrameInDiagram(
+      sharedDiag.id,
+      p1.installation.id,
+      'Marco Personalizado PE Norte'
+    );
+
+    const indP1After = await diagRepo.getOrCreatePrimaryDiagram(
+      p1.installation.id
+    );
+    expect(indP1After.nodeLayouts['sw-p1'].x).toBe(111);
+    expect(indP1After.nodeLayouts['sw-p1'].y).toBe(222);
+
+    const sharedAfter = await diagRepo.getOrCreateSharedDiagram([
+      p1.installation.id,
+      p2.installation.id,
+    ]);
+    expect(sharedAfter.nodeLayouts['sw-p1'].x).toBe(888);
+    expect(sharedAfter.plantFrameLabels?.[p1.installation.id]).toBe(
+      'Marco Personalizado PE Norte'
+    );
+
+    // Verificar vigilancia NO bloqueante de IP duplicada entre plantas interconectadas (permite guardarla y avisa con warning)
+    await ipRepo.create({
+      deviceId: 'sw-p1',
+      address: '10.223.78.50',
+      prefixOrMask: 24,
+      category: 'local',
+    });
+    await ipRepo.create({
+      deviceId: 'lon-p2',
+      address: '10.223.78.50',
+      prefixOrMask: 24,
+      category: 'local',
+    });
+    const detailedP2 = await ipRepo.listDetailedByDevice('lon-p2');
+    expect(detailedP2).toHaveLength(1);
+    expect(
+      detailedP2[0].issues.some(
+        (iss) =>
+          iss.severity === 'warning' &&
+          iss.message.includes('instalación interconectada')
+      )
+    ).toBe(true);
   });
 });

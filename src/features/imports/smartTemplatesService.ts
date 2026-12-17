@@ -546,6 +546,9 @@ export function resolveRoleFromLabelOrKey(raw: string): DeviceRole {
   if (norm.includes('rtu')) return 'rtu';
   if (norm.includes('plc')) return 'plc';
   if (norm.includes('tecnolog')) return 'technologist';
+  if (norm.includes('lonwork') || norm.includes('ilon') || norm.includes('u60') || norm.includes('smartserver') || norm.includes('loytec') || norm.includes('echelon')) return 'lonwork';
+  if (norm.includes('switch embebido') || norm.includes('embedded switch')) return 'embedded_switch';
+  if (norm.includes('servidor embebido') || norm.includes('embedded server')) return 'embedded_server';
   if (norm.includes('nport') || norm.includes('moxa') || norm.includes('conversor')) return 'nport_gateway';
   if (norm.includes('inversor') || norm.includes('inverter')) return 'inverter';
   if (norm.includes('tracker') || norm.includes('seguidor')) return 'tracker';

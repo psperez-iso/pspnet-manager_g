@@ -138,6 +138,10 @@ export class IpAddressRepository {
       interfaces,
       networks,
       settings,
+      allConnsGlobal,
+      allInstsGlobal,
+      allIpsGlobal,
+      allDevsGlobal,
     ] = await Promise.all([
       this.listByDevice(deviceId),
       this.database.ipAddresses
@@ -158,7 +162,54 @@ export class IpAddressRepository {
         .equals(device.installationId)
         .toArray(),
       this.database.appSettings.get('global'),
+      this.database.connections.toArray(),
+      this.database.installations.toArray(),
+      this.database.ipAddresses.toArray(),
+      this.database.devices.toArray(),
     ]);
+
+    // Calcular instalaciones vecinas interconectadas con `device.installationId` (BFS) para vigilar IPs duplicadas en red compartida (aviso no bloqueante)
+    const peerInstIds = new Set<string>();
+    const instAdj = new Map<string, Set<string>>();
+    for (const c of allConnsGlobal) {
+      if (
+        (c.isInterPlantLink ||
+          (c.targetInstallationId &&
+            c.targetInstallationId !== c.installationId)) &&
+        c.targetInstallationId
+      ) {
+        const a = instAdj.get(c.installationId) ?? new Set<string>();
+        a.add(c.targetInstallationId);
+        instAdj.set(c.installationId, a);
+        const b = instAdj.get(c.targetInstallationId) ?? new Set<string>();
+        b.add(c.installationId);
+        instAdj.set(c.targetInstallationId, b);
+      }
+    }
+    const bfsQ = [device.installationId];
+    const visitedInst = new Set<string>([device.installationId]);
+    while (bfsQ.length > 0) {
+      const cur = bfsQ.shift()!;
+      for (const nxt of instAdj.get(cur) ?? []) {
+        if (!visitedInst.has(nxt)) {
+          visitedInst.add(nxt);
+          peerInstIds.add(nxt);
+          bfsQ.push(nxt);
+        }
+      }
+    }
+    const instNameById = new Map(allInstsGlobal.map((i) => [i.id, i.name]));
+    const globalDevById = new Map(allDevsGlobal.map((d) => [d.id, d]));
+    const interPlantIpsByAddr = new Map<string, IpAddress[]>();
+    if (peerInstIds.size > 0) {
+      for (const gIp of allIpsGlobal) {
+        if (peerInstIds.has(gIp.installationId)) {
+          const arr = interPlantIpsByAddr.get(gIp.address) ?? [];
+          arr.push(gIp);
+          interPlantIpsByAddr.set(gIp.address, arr);
+        }
+      }
+    }
 
     const ifaceMap = new Map(interfaces.map((i) => [i.id, i]));
     const netMap = new Map(networks.map((n) => [n.id, n]));
@@ -208,6 +259,20 @@ export class IpAddressRepository {
         associatedNetworkVlan: assocNet?.vlanId,
         ipVlanId: ip.vlanId,
       });
+
+      const interPlantMatches = interPlantIpsByAddr.get(ip.address) ?? [];
+      if (interPlantMatches.length > 0) {
+        const crossLabels = interPlantMatches.map((m) => {
+          const pName = instNameById.get(m.installationId) ?? 'Otra planta';
+          const dName = globalDevById.get(m.deviceId)?.name ?? 'Equipo';
+          return `«${dName}» (${pName})`;
+        });
+        issues.unshift({
+          code: 'DUPLICATE_IP_IN_INSTALLATION',
+          severity: 'warning',
+          message: `Aviso de red compartida: esta IP también existe en instalación interconectada: ${crossLabels.join(', ')}.`,
+        });
+      }
 
       if (dupCount > 1) {
         const peerNames = duplicatePeers.map((p) => `«${p.deviceName}»`).join(', ');

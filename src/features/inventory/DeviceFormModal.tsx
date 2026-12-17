@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
   Cable,
+  Link2,
+  Trash2,
   Palette,
   Plus,
   RotateCcw,
@@ -19,7 +21,7 @@ import {
   type ConnectionValidationState,
   type DeviceRole,
 } from '../../domain/models/catalogs';
-import type { Device, Installation, IpAddress, Network } from '../../domain/models/entities';
+import type { Connection, Device, Installation, IpAddress, Network } from '../../domain/models/entities';
 import { groupRepository } from '../../storage/repositories/groupRepository';
 import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
@@ -60,6 +62,8 @@ const SUGGESTED_VENDORS = [
   'Gamesa',
   'Isotrol',
   'SDI',
+  'Loytec',
+  'Echelon',
   'Moxa',
   'Hirschmann',
   'Teltonika',
@@ -83,6 +87,21 @@ interface InlineCableDraft {
   remotePortNumber: string;
   remotePortName: string;
   validationState: ConnectionValidationState;
+}
+
+interface InlineInterPlantDraft {
+  id: string;
+  targetInstallationId: string;
+  targetInstallationName: string;
+  targetDeviceId: string;
+  targetDeviceName: string;
+  localPortType: CablePortType;
+  localPortNumber: string;
+  localPortName: string;
+  remotePortType: CablePortType;
+  remotePortNumber: string;
+  remotePortName: string;
+  label: string;
 }
 
 interface DeviceFormModalProps {
@@ -140,6 +159,20 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     useState<ConnectionValidationState>('confirmed');
   const [cableIpOrVlanToken, setCableIpOrVlanToken] = useState<string>('');
 
+  // Interconexión con otra instalación (red compartida entre plantas)
+  const [interPlantDrafts, setInterPlantDrafts] = useState<
+    InlineInterPlantDraft[]
+  >([]);
+  const [interTargetInstId, setInterTargetInstId] = useState<string>('');
+  const [interTargetDevId, setInterTargetDevId] = useState<string>('');
+  const [interLocalPortType, setInterLocalPortType] =
+    useState<CablePortType>('fiber');
+  const [interLocalPortNumber, setInterLocalPortNumber] = useState('1');
+  const [interRemotePortType, setInterRemotePortType] =
+    useState<CablePortType>('fiber');
+  const [interRemotePortNumber, setInterRemotePortNumber] = useState('1');
+  const [interLinkLabel, setInterLinkLabel] = useState<string>('enlace');
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -154,6 +187,14 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     setRemotePortNumber('1');
     setCableStateInput('confirmed');
     setCableIpOrVlanToken('');
+    setInterPlantDrafts([]);
+    setInterTargetInstId('');
+    setInterTargetDevId('');
+    setInterLocalPortType('fiber');
+    setInterLocalPortNumber('1');
+    setInterRemotePortType('fiber');
+    setInterRemotePortNumber('1');
+    setInterLinkLabel(settings?.interPlantLinkDefaultLabel ?? 'enlace');
 
     if (editingDevice) {
       setInstallationId(editingDevice.installationId);
@@ -245,6 +286,44 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         : [],
     [installationId],
     [] as Network[]
+  );
+
+  const peerInstallationDevices = useLiveQuery(
+    async (): Promise<Device[]> =>
+      interTargetInstId
+        ? db.devices
+            .where('installationId')
+            .equals(interTargetInstId)
+            .toArray()
+        : [],
+    [interTargetInstId],
+    [] as Device[]
+  );
+
+  const existingInterPlantConns = useLiveQuery(
+    async (): Promise<Connection[]> =>
+      editingDevice
+        ? (
+            await connectionRepository.listInterPlantForInstallation(
+              editingDevice.installationId
+            )
+          ).filter(
+            (c) =>
+              c.sourceDeviceId === editingDevice.id ||
+              c.targetDeviceId === editingDevice.id
+          )
+        : [],
+    [editingDevice?.id],
+    [] as Connection[]
+  );
+
+  const allGlobalDevicesMap = useLiveQuery(
+    async (): Promise<Map<string, Device>> => {
+      const list = await db.devices.toArray();
+      return new Map(list.map((d) => [d.id, d]));
+    },
+    [existingInterPlantConns.length],
+    new Map<string, Device>()
   );
 
   const existingVendors = useLiveQuery(
@@ -351,6 +430,50 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   };
 
 
+
+  const handleAddInterPlantDraft = () => {
+    if (!interTargetInstId) {
+      setError('Selecciona la instalación vecina con la que deseas interconectar.');
+      return;
+    }
+    const targetInstObj = installations.find((i) => i.id === interTargetInstId);
+    const targetDevObj = peerInstallationDevices.find(
+      (d) => d.id === interTargetDevId
+    );
+    if (!targetInstObj || !targetDevObj) {
+      setError('Selecciona el dispositivo destino en la instalación vecina.');
+      return;
+    }
+    setError(null);
+    const locName = buildCanonicalPortName(
+      interLocalPortType,
+      interLocalPortNumber
+    );
+    const remName = buildCanonicalPortName(
+      interRemotePortType,
+      interRemotePortNumber
+    );
+    setInterPlantDrafts((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        targetInstallationId: targetInstObj.id,
+        targetInstallationName: targetInstObj.name,
+        targetDeviceId: targetDevObj.id,
+        targetDeviceName: targetDevObj.name,
+        localPortType: interLocalPortType,
+        localPortNumber: interLocalPortNumber,
+        localPortName: locName,
+        remotePortType: interRemotePortType,
+        remotePortNumber: interRemotePortNumber,
+        remotePortName: remName,
+        label:
+          sanitizeText(interLinkLabel) ||
+          (settings?.interPlantLinkDefaultLabel ?? 'enlace'),
+      },
+    ]);
+    setInterTargetDevId('');
+  };
 
   const handleInstallationChange = (nextInstId: string) => {
     setInstallationId(nextInstId);
@@ -538,6 +661,68 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             validationState: draft.validationState,
           });
         }
+      }
+
+      for (const ipDraft of interPlantDrafts) {
+        const localKind = mapPortTypeToInterfaceKind(ipDraft.localPortType);
+        const curIfs = await interfaceRepository.listByDevice(savedDevice.id);
+        let locIf = curIfs.find(
+          (i) =>
+            normalizeForSearch(i.name) ===
+            normalizeForSearch(ipDraft.localPortName)
+        );
+        if (!locIf) {
+          locIf = await interfaceRepository.create({
+            deviceId: savedDevice.id,
+            name: ipDraft.localPortName,
+            portLabel: ipDraft.localPortName,
+            kind: localKind,
+            validationState: 'confirmed',
+          });
+        }
+
+        const remoteKind = mapPortTypeToInterfaceKind(ipDraft.remotePortType);
+        const peerIfs = await interfaceRepository.listByDevice(
+          ipDraft.targetDeviceId
+        );
+        let remIf = peerIfs.find(
+          (i) =>
+            normalizeForSearch(i.name) ===
+            normalizeForSearch(ipDraft.remotePortName)
+        );
+        if (!remIf) {
+          remIf = await interfaceRepository.create({
+            deviceId: ipDraft.targetDeviceId,
+            name: ipDraft.remotePortName,
+            portLabel: ipDraft.remotePortName,
+            kind: remoteKind,
+            validationState: 'confirmed',
+          });
+        }
+
+        const lMed = mapPortTypeToMedium(ipDraft.localPortType);
+        const rMed = mapPortTypeToMedium(ipDraft.remotePortType);
+        const med =
+          lMed === 'fiber' || rMed === 'fiber'
+            ? 'fiber'
+            : lMed === 'serial' || rMed === 'serial'
+              ? 'serial'
+              : 'ethernet';
+
+        await connectionRepository.create({
+          installationId: savedDevice.installationId,
+          targetInstallationId: ipDraft.targetInstallationId,
+          sourceDeviceId: savedDevice.id,
+          sourceInterfaceId: locIf.id,
+          sourcePortLabel: locIf.name,
+          targetDeviceId: ipDraft.targetDeviceId,
+          targetInterfaceId: remIf.id,
+          targetPortLabel: remIf.name,
+          mediumType: med,
+          validationState: 'confirmed',
+          isInterPlantLink: true,
+          label: ipDraft.label || 'enlace',
+        });
       }
 
       onSaved(
@@ -1099,6 +1284,203 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* INTERCONEXIÓN CON OTRA INSTALACIÓN (RED COMPARTIDA ENTRE PLANTAS) */}
+          {installations.filter((i) => i.id !== installationId).length > 0 && (
+            <div className="rounded-xl border border-pink-500/35 bg-pink-500/[0.04] p-3.5 dark:border-pink-500/30 dark:bg-[#182230]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Link2 className="h-4 w-4 text-pink-500" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Interconexión con otra instalación (infraestructura / VLAN compartida)
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Une este equipo con un Switch/Router de otra planta para habilitar el esquema conjunto
+                </span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 items-end gap-2.5 lg:grid-cols-12">
+                <div className="lg:col-span-3">
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Instalación vecina
+                  </span>
+                  <select
+                    disabled={readOnly || submitting}
+                    value={interTargetInstId}
+                    onChange={(e) => {
+                      setInterTargetInstId(e.target.value);
+                      setInterTargetDevId('');
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                  >
+                    <option value="">— Elegir planta —</option>
+                    {installations
+                      .filter((i) => i.id !== installationId)
+                      .map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="lg:col-span-3">
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Dispositivo en esa planta
+                  </span>
+                  <select
+                    disabled={readOnly || submitting || !interTargetInstId}
+                    value={interTargetDevId}
+                    onChange={(e) => setInterTargetDevId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                  >
+                    <option value="">— Elegir equipo —</option>
+                    {peerInstallationDevices
+                      .filter((d) => !d.isHidden && d.role !== 'device_cluster')
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({getRoleDisplayLabel(d.role, settings?.roleCustomLabels)})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="lg:col-span-2">
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Mi boca
+                  </span>
+                  <PortSelectorControl
+                    portType={interLocalPortType}
+                    portNumberText={interLocalPortNumber}
+                    onChangePortType={setInterLocalPortType}
+                    onChangePortNumberText={setInterLocalPortNumber}
+                    disabled={readOnly || submitting}
+                    labelPrefix="Mi boca interconexión"
+                  />
+                </div>
+
+                <div className="lg:col-span-2">
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Boca destino
+                  </span>
+                  <PortSelectorControl
+                    portType={interRemotePortType}
+                    portNumberText={interRemotePortNumber}
+                    onChangePortType={setInterRemotePortType}
+                    onChangePortNumberText={setInterRemotePortNumber}
+                    disabled={readOnly || submitting}
+                    labelPrefix="Boca remota interconexión"
+                  />
+                </div>
+
+                <div className="lg:col-span-1">
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Texto
+                  </span>
+                  <input
+                    type="text"
+                    disabled={readOnly || submitting}
+                    value={interLinkLabel}
+                    onChange={(e) => setInterLinkLabel(e.target.value)}
+                    placeholder="enlace"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                  />
+                </div>
+
+                <div className="lg:col-span-1">
+                  <button
+                    type="button"
+                    disabled={readOnly || submitting}
+                    onClick={handleAddInterPlantDraft}
+                    title="Añadir interconexión entre plantas"
+                    className="inline-flex h-[34px] w-full items-center justify-center rounded-lg bg-pink-500 px-2.5 text-xs font-bold text-white hover:bg-pink-400"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {(existingInterPlantConns.length > 0 ||
+                interPlantDrafts.length > 0) && (
+                <div className="mt-2.5 space-y-1.5">
+                  {existingInterPlantConns.map((ec) => {
+                    const isSrc = ec.sourceDeviceId === editingDevice?.id;
+                    const peerDevId = isSrc
+                      ? ec.targetDeviceId
+                      : ec.sourceDeviceId;
+                    const peerDev = allGlobalDevicesMap.get(peerDevId);
+                    const peerInstId = isSrc
+                      ? ec.targetInstallationId
+                      : ec.installationId;
+                    const peerInst = installations.find(
+                      (i) => i.id === peerInstId
+                    );
+                    const myPort = isSrc
+                      ? ec.sourcePortLabel
+                      : ec.targetPortLabel;
+                    const theirPort = isSrc
+                      ? ec.targetPortLabel
+                      : ec.sourcePortLabel;
+                    return (
+                      <div
+                        key={ec.id}
+                        className="flex items-center justify-between rounded-lg border border-pink-500/35 bg-white px-3 py-1.5 text-xs dark:bg-[#121a24]"
+                      >
+                        <span className="font-mono">
+                          <strong className="text-pink-600 dark:text-pink-300">
+                            [{ec.label || 'enlace'}]
+                          </strong>{' '}
+                          {myPort || '—'} ↔{' '}
+                          <strong>{peerInst?.name ?? 'Otra planta'}</strong> ·{' '}
+                          {peerDev?.name ?? 'Equipo'} [{theirPort || '—'}]
+                        </span>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void connectionRepository.delete(ec.id)
+                            }
+                            className="inline-flex items-center gap-1 text-red-500 hover:underline"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Eliminar</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {interPlantDrafts.map((ipd) => (
+                    <div
+                      key={ipd.id}
+                      className="flex items-center justify-between rounded-lg border border-pink-500/45 bg-pink-500/10 px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-mono">
+                        <strong className="text-pink-700 dark:text-pink-300">
+                          [Nuevo · {ipd.label}]
+                        </strong>{' '}
+                        {ipd.localPortName} ↔{' '}
+                        <strong>{ipd.targetInstallationName}</strong> ·{' '}
+                        {ipd.targetDeviceName} [{ipd.remotePortName}]
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInterPlantDrafts((prev) =>
+                            prev.filter((x) => x.id !== ipd.id)
+                          )
+                        }
+                        className="text-red-500 hover:underline"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2 dark:border-[#223042] dark:bg-[#182230]">
             <div>

@@ -723,6 +723,94 @@ function renderFreestanding3dCompanyLogo(key: TechLogoIconKey) {
         </svg>
       );
 
+    case 'tlogo_loytec_official':
+      return (
+        <svg viewBox="0 0 154 56" className="h-full w-full drop-shadow-lg">
+          <rect x="8" y="15" width="12" height="26" rx="2" fill="#DC2626" />
+          <rect x="8" y="33" width="22" height="8" rx="2" fill="#DC2626" />
+          {renderExtruded3dText({
+            text: 'LOYTEC',
+            x: 92,
+            y: 36,
+            fontSize: 19.5,
+            frontFill: '#EF4444',
+            depthFill: '#7F1D1D',
+            highlightStroke: '#FECACA',
+            letterSpacing: 1.6,
+          })}
+        </svg>
+      );
+    case 'tlogo_loytec_dark':
+      return (
+        <svg viewBox="0 0 156 56" className="h-full w-full drop-shadow-lg">
+          {renderExtruded3dText({
+            text: 'LOYTEC',
+            x: 78,
+            y: 29,
+            fontSize: 17.5,
+            frontFill: '#F8FAFC',
+            depthFill: '#0F172A',
+            highlightStroke: '#EF4444',
+            letterSpacing: 1.8,
+          })}
+          {renderExtruded3dText({
+            text: 'LONWORK / IP',
+            x: 78,
+            y: 45,
+            fontSize: 9.2,
+            frontFill: '#F87171',
+            depthFill: '#450A0A',
+            letterSpacing: 1.2,
+          })}
+        </svg>
+      );
+    case 'tlogo_echelon_official':
+      return (
+        <svg viewBox="0 0 160 56" className="h-full w-full drop-shadow-lg">
+          <circle cx="20" cy="28" r="10" fill="none" stroke="#0284C7" strokeWidth="3.2" />
+          <path d="M14 28h12M16 23h9M16 33h9" stroke="#38BDF8" strokeWidth="2.2" strokeLinecap="round" />
+          {renderExtruded3dText({
+            text: 'ECHELON',
+            x: 96,
+            y: 35,
+            fontSize: 17.2,
+            frontFill: '#38BDF8',
+            depthFill: '#0C4A6E',
+            highlightStroke: '#E0F2FE',
+            letterSpacing: 1.4,
+          })}
+        </svg>
+      );
+    case 'tlogo_echelon_lonmark':
+      return (
+        <svg viewBox="0 0 160 56" className="h-full w-full drop-shadow-lg">
+          {renderExtruded3dText({
+            text: 'LONWORKS',
+            x: 80,
+            y: 35,
+            fontSize: 16.2,
+            frontFill: '#F59E0B',
+            depthFill: '#78350F',
+            highlightStroke: '#FEF3C7',
+            letterSpacing: 1.3,
+          })}
+        </svg>
+      );
+    case 'tlogo_renesas_lon':
+      return (
+        <svg viewBox="0 0 160 56" className="h-full w-full drop-shadow-lg">
+          {renderExtruded3dText({
+            text: 'RENESAS',
+            x: 80,
+            y: 35,
+            fontSize: 17.5,
+            frontFill: '#60A5FA',
+            depthFill: '#1E3A8A',
+            highlightStroke: '#DBEAFE',
+            letterSpacing: 1.5,
+          })}
+        </svg>
+      );
     case 'tlogo_artificial_vision':
     default:
       return (
@@ -1099,6 +1187,43 @@ function renderOfficialFlatCompanyLogo(key: TechLogoIconKey) {
         </svg>
       );
 
+    case 'tlogo_loytec_official':
+    case 'tlogo_loytec_dark':
+      return (
+        <svg viewBox="0 0 160 48" className="h-full w-full">
+          <rect x="10" y="11" width="9" height="24" rx="1.5" fill="#DC2626" />
+          <rect x="10" y="28" width="18" height="7" rx="1.5" fill="#DC2626" />
+          <text x="94" y="31" textAnchor="middle" fontSize="20" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="2" fill="#DC2626">
+            LOYTEC
+          </text>
+        </svg>
+      );
+    case 'tlogo_echelon_official':
+      return (
+        <svg viewBox="0 0 164 48" className="h-full w-full">
+          <circle cx="20" cy="24" r="9.5" fill="none" stroke="#0284C7" strokeWidth="2.8" />
+          <path d="M14 24h12M16 19.5h9M16 28.5h9" stroke="#0284C7" strokeWidth="2" strokeLinecap="round" />
+          <text x="98" y="30.5" textAnchor="middle" fontSize="18.5" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="1.8" fill="#0369A1">
+            ECHELON
+          </text>
+        </svg>
+      );
+    case 'tlogo_echelon_lonmark':
+      return (
+        <svg viewBox="0 0 164 48" className="h-full w-full">
+          <text x="82" y="30" textAnchor="middle" fontSize="17.5" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="1.6" fill="#D97706">
+            LONWORKS
+          </text>
+        </svg>
+      );
+    case 'tlogo_renesas_lon':
+      return (
+        <svg viewBox="0 0 164 48" className="h-full w-full">
+          <text x="82" y="30.5" textAnchor="middle" fontSize="19" fontWeight="900" fontFamily="Inter, sans-serif" letterSpacing="2" fill="#1D4ED8">
+            RENESAS
+          </text>
+        </svg>
+      );
     case 'tlogo_artificial_vision':
     default:
       return (
@@ -1440,6 +1565,46 @@ function renderPlaqueVariantLogo(key: TechLogoIconKey) {
         plateStroke: '#818cf8',
         accentBar: '#a5b4fc',
         children: <text x="45" y="33" textAnchor="middle" fontSize="9.2" fontWeight="900" fontFamily="sans-serif" fill="#c7d2fe">3D OBSERVER</text>,
+      });
+    case 'tlogo_loytec_official':
+      return render3dBrandPlaque({
+        topBevel: '#fca5a5',
+        plateFill: '#991b1b',
+        plateStroke: '#ef4444',
+        accentBar: '#ffffff',
+        children: <text x="45" y="33.5" textAnchor="middle" fontSize="12.5" fontWeight="900" fontFamily="sans-serif" letterSpacing="1.4" fill="#ffffff">LOYTEC</text>,
+      });
+    case 'tlogo_loytec_dark':
+      return render3dBrandPlaque({
+        topBevel: '#cbd5e1',
+        plateFill: '#0f172a',
+        plateStroke: '#ef4444',
+        accentBar: '#ef4444',
+        children: <text x="45" y="33.5" textAnchor="middle" fontSize="12.2" fontWeight="900" fontFamily="sans-serif" letterSpacing="1.4" fill="#f87171">LOYTEC</text>,
+      });
+    case 'tlogo_echelon_official':
+      return render3dBrandPlaque({
+        topBevel: '#7dd3fc',
+        plateFill: '#0c4a6e',
+        plateStroke: '#38bdf8',
+        accentBar: '#38bdf8',
+        children: <text x="45" y="33.5" textAnchor="middle" fontSize="11.5" fontWeight="900" fontFamily="sans-serif" letterSpacing="1.2" fill="#ffffff">ECHELON</text>,
+      });
+    case 'tlogo_echelon_lonmark':
+      return render3dBrandPlaque({
+        topBevel: '#fde68a',
+        plateFill: '#78350f',
+        plateStroke: '#f59e0b',
+        accentBar: '#fbbf24',
+        children: <text x="45" y="33.5" textAnchor="middle" fontSize="10.2" fontWeight="900" fontFamily="sans-serif" letterSpacing="1" fill="#fef3c7">LONWORKS</text>,
+      });
+    case 'tlogo_renesas_lon':
+      return render3dBrandPlaque({
+        topBevel: '#93c5fd',
+        plateFill: '#1e3a8a',
+        plateStroke: '#3b82f6',
+        accentBar: '#60a5fa',
+        children: <text x="45" y="33.5" textAnchor="middle" fontSize="11.4" fontWeight="900" fontFamily="sans-serif" letterSpacing="1.2" fill="#ffffff">RENESAS</text>,
       });
     case 'tlogo_artificial_vision':
     default:

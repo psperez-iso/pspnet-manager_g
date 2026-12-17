@@ -26,6 +26,8 @@ export type UpdateConnectionPatch = Partial<
     | 'sourceInterfaceId'
     | 'sourcePortLabel'
     | 'sourceIpId'
+    | 'targetInstallationId'
+    | 'targetDeviceId'
     | 'targetInterfaceId'
     | 'targetPortLabel'
     | 'targetIpId'
@@ -34,6 +36,7 @@ export type UpdateConnectionPatch = Partial<
     | 'protocolLabel'
     | 'validationState'
     | 'isNatLink'
+    | 'isInterPlantLink'
     | 'label'
     | 'notes'
   >
@@ -42,11 +45,100 @@ export type UpdateConnectionPatch = Partial<
 export class ConnectionRepository {
   constructor(private readonly database: PSPnetDatabase = db) {}
 
+  /**
+   * Lista únicamente los enlaces internos de una instalación (excluyendo enlaces inter-planta entre instalaciones distintas).
+   */
   async listByInstallation(installationId: string): Promise<Connection[]> {
-    return this.database.connections
+    const raw = await this.database.connections
       .where('installationId')
       .equals(installationId)
       .toArray();
+    return raw.filter(
+      (c) =>
+        !c.isInterPlantLink &&
+        (!c.targetInstallationId || c.targetInstallationId === installationId)
+    );
+  }
+
+  /**
+   * Lista todos los enlaces de interconexión entre instalaciones donde participa `installationId`
+   * (ya sea como instalación origen o como instalación destino).
+   */
+  async listInterPlantForInstallation(
+    installationId: string
+  ): Promise<Connection[]> {
+    const all = await this.database.connections.toArray();
+    return all.filter(
+      (c) =>
+        (c.isInterPlantLink ||
+          (c.targetInstallationId &&
+            c.targetInstallationId !== c.installationId)) &&
+        (c.installationId === installationId ||
+          c.targetInstallationId === installationId)
+    );
+  }
+
+  /**
+   * Devuelve mediante búsqueda en anchura (BFS) todas las instalaciones del grupo interconectado
+   * que comparten infraestructura de red con `seedInstallationId` (incluyendo `seedInstallationId` en primer lugar).
+   */
+  async getInterconnectedClusterInstallationIds(
+    seedInstallationId: string
+  ): Promise<string[]> {
+    if (!seedInstallationId) return [];
+    const [allConns, allInsts] = await Promise.all([
+      this.database.connections.toArray(),
+      this.database.installations.toArray(),
+    ]);
+    const validInstIds = new Set(allInsts.map((i) => i.id));
+    if (!validInstIds.has(seedInstallationId)) return [seedInstallationId];
+
+    const adj = new Map<string, Set<string>>();
+    for (const c of allConns) {
+      const dstInst = c.targetInstallationId;
+      if (
+        (c.isInterPlantLink || (dstInst && dstInst !== c.installationId)) &&
+        dstInst &&
+        dstInst !== c.installationId &&
+        validInstIds.has(c.installationId) &&
+        validInstIds.has(dstInst)
+      ) {
+        const s1 = adj.get(c.installationId) ?? new Set<string>();
+        s1.add(dstInst);
+        adj.set(c.installationId, s1);
+
+        const s2 = adj.get(dstInst) ?? new Set<string>();
+        s2.add(c.installationId);
+        adj.set(dstInst, s2);
+      }
+    }
+
+    const visited = new Set<string>([seedInstallationId]);
+    const queue = [seedInstallationId];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const nxt of adj.get(cur) ?? []) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return Array.from(visited);
+  }
+
+  /**
+   * Lista todas las conexiones (tanto internas como inter-planta) comprendidas entre un subconjunto activo de instalaciones.
+   */
+  async listForInstallationSet(
+    installationIds: string[]
+  ): Promise<Connection[]> {
+    const idSet = new Set(installationIds);
+    const all = await this.database.connections.toArray();
+    return all.filter((c) => {
+      const dstInst = c.targetInstallationId || c.installationId;
+      return idSet.has(c.installationId) && idSet.has(dstInst);
+    });
   }
 
   async getById(id: string): Promise<Connection | undefined> {
@@ -55,6 +147,7 @@ export class ConnectionRepository {
 
   private async validateEndpoints(params: {
     installationId: string;
+    targetInstallationId?: string;
     sourceDeviceId: string;
     sourceInterfaceId?: string;
     targetDeviceId: string;
@@ -62,6 +155,8 @@ export class ConnectionRepository {
   }): Promise<{
     sourceName: string;
     targetName: string;
+    effectiveTargetInstallationId: string;
+    isCrossPlant: boolean;
     resolvedSourcePort?: string;
     resolvedTargetPort?: string;
   }> {
@@ -73,8 +168,13 @@ export class ConnectionRepository {
     if (!srcDev || srcDev.installationId !== params.installationId) {
       throw new Error('El dispositivo de origen no pertenece a esta instalación.');
     }
-    if (!tgtDev || tgtDev.installationId !== params.installationId) {
-      throw new Error('El dispositivo de destino no pertenece a esta instalación.');
+    if (!tgtDev) {
+      throw new Error('El dispositivo de destino no existe.');
+    }
+    const expectedTgtInst =
+      params.targetInstallationId || tgtDev.installationId;
+    if (tgtDev.installationId !== expectedTgtInst) {
+      throw new Error('El dispositivo de destino no pertenece a la instalación destino seleccionada.');
     }
 
     let resolvedSourcePort: string | undefined;
@@ -98,6 +198,8 @@ export class ConnectionRepository {
     return {
       sourceName: srcDev.name,
       targetName: tgtDev.name,
+      effectiveTargetInstallationId: tgtDev.installationId,
+      isCrossPlant: tgtDev.installationId !== srcDev.installationId,
       resolvedSourcePort,
       resolvedTargetPort,
     };
@@ -119,6 +221,7 @@ export class ConnectionRepository {
       async () => {
         const endpoints = await this.validateEndpoints({
           installationId: validated.installationId,
+          targetInstallationId: validated.targetInstallationId,
           sourceDeviceId: validated.sourceDeviceId,
           sourceInterfaceId: validated.sourceInterfaceId,
           targetDeviceId: validated.targetDeviceId,
@@ -140,6 +243,9 @@ export class ConnectionRepository {
           sourcePortLabel:
             validated.sourcePortLabel ?? endpoints.resolvedSourcePort,
           sourceIpId: validated.sourceIpId,
+          targetInstallationId: endpoints.isCrossPlant
+            ? endpoints.effectiveTargetInstallationId
+            : undefined,
           targetDeviceId: validated.targetDeviceId,
           targetInterfaceId: validated.targetInterfaceId,
           targetPortLabel:
@@ -150,7 +256,12 @@ export class ConnectionRepository {
           protocolLabel: validated.protocolLabel,
           validationState: validated.validationState,
           isNatLink: validated.isNatLink,
-          label: validated.label,
+          isInterPlantLink: endpoints.isCrossPlant
+            ? true
+            : validated.isInterPlantLink,
+          label:
+            validated.label ??
+            (endpoints.isCrossPlant ? 'enlace' : undefined),
           notes: validated.notes,
           createdAt: now,
           updatedAt: now,
@@ -195,11 +306,19 @@ export class ConnectionRepository {
             ? sanitizeText(patch.targetInterfaceId) || undefined
             : existing.targetInterfaceId;
 
+        const nextTgtDevId = patch.targetDeviceId ?? existing.targetDeviceId;
+        const nextTgtInstId =
+          patch.targetInstallationId ?? existing.targetInstallationId;
         const endpoints = await this.validateEndpoints({
           installationId: existing.installationId,
+          targetInstallationId: nextTgtInstId,
           sourceDeviceId: existing.sourceDeviceId,
           sourceInterfaceId: nextSrcIfId,
-          targetDeviceId: existing.targetDeviceId,
+          targetDeviceId: nextTgtDevId,
+          targetInstallationId: endpoints.isCrossPlant
+            ? endpoints.effectiveTargetInstallationId
+            : undefined,
+          targetDeviceId: nextTgtDevId,
           targetInterfaceId: nextTgtIfId,
         });
 
@@ -245,6 +364,11 @@ export class ConnectionRepository {
           validationState: (patch.validationState ??
             existing.validationState) as ConnectionValidationState,
           isNatLink: 'isNatLink' in patch ? patch.isNatLink : existing.isNatLink,
+          isInterPlantLink: endpoints.isCrossPlant
+            ? true
+            : 'isInterPlantLink' in patch
+              ? patch.isInterPlantLink
+              : existing.isInterPlantLink,
           label:
             'label' in patch
               ? sanitizeText(patch.label) || undefined
@@ -621,8 +745,13 @@ export class ConnectionRepository {
           throw new Error('No se encontró el enlace a reconectar.');
         }
 
+        const nextSrcDevObj = await this.database.devices.get(
+          nextEndpoints.sourceDeviceId
+        );
+        const effSrcInstId =
+          nextSrcDevObj?.installationId ?? existing.installationId;
         const endpoints = await this.validateEndpoints({
-          installationId: existing.installationId,
+          installationId: effSrcInstId,
           sourceDeviceId: nextEndpoints.sourceDeviceId,
           sourceInterfaceId: nextEndpoints.sourceInterfaceId,
           targetDeviceId: nextEndpoints.targetDeviceId,
@@ -637,6 +766,13 @@ export class ConnectionRepository {
 
         updated = {
           ...existing,
+          installationId: effSrcInstId,
+          targetInstallationId: endpoints.isCrossPlant
+            ? endpoints.effectiveTargetInstallationId
+            : undefined,
+          isInterPlantLink: endpoints.isCrossPlant
+            ? true
+            : existing.isInterPlantLink,
           sourceDeviceId: nextEndpoints.sourceDeviceId,
           sourceInterfaceId: nextEndpoints.sourceInterfaceId,
           sourcePortLabel:

@@ -121,6 +121,13 @@ export const REALISTIC_ICON_KEYS = [
   'real_patch_panel',
   'real_fiber_panel',
   'real_nport_converter',
+  'real_lon_switch',
+  'real_lon_ilon',
+  'real_lon_router',
+  'real_lon_smartserver',
+  'real_lon_u60',
+  'real_embedded_server',
+  'real_embedded_switch',
   'real_media_converter',
   'real_vpn_gateway',
   // Servidores Rack (Fujitsu, IBM, HP, DELL), Torres, Virtualización y PCs
@@ -190,6 +197,13 @@ export const REALISTIC_ICON_LABELS: Record<RealisticIconKey, string> = {
   real_patch_panel: 'Patch Panel Cobre RJ45 (24 bocas)',
   real_fiber_panel: 'Panel / Bandeja de Fibras Ópticas (ODF)',
   real_nport_converter: 'Conversor Serie / Ethernet NPort',
+  real_lon_switch: 'Switch Lonwork Multipuerto (Loytec / Echelon)',
+  real_lon_ilon: 'iLON (Pasarela Lonwork Echelon i.LON)',
+  real_lon_router: 'Router Lonwork Multipuerto (Carril DIN)',
+  real_lon_smartserver: 'Smart Server Lonwork (IoT Multipuerto)',
+  real_lon_u60: 'U60 Lonwork (Interfaz USB ↔ FT-10)',
+  real_embedded_server: 'Servidor Embebido (Box PC Fanless Multipuerto)',
+  real_embedded_switch: 'Switch Embebido (Compacto Multipuerto)',
   real_media_converter: 'Conversor de Medios Fibra ↔ RJ45',
   real_vpn_gateway: 'Concentrador Túneles VPN / Cifrado',
   real_server_towers: 'Torres de Servidor Duales LED',
@@ -291,6 +305,12 @@ export const TECH_LOGO_ICON_KEYS = [
   'tlogo_bioseco',
   'tlogo_3d_observer',
   'tlogo_artificial_vision',
+  // Tecnólogos Lonwork y Control Embebido (Loytec, Echelon, LonMark, Renesas)
+  'tlogo_loytec_official',
+  'tlogo_loytec_dark',
+  'tlogo_echelon_official',
+  'tlogo_echelon_lonmark',
+  'tlogo_renesas_lon',
 ] as const;
 
 export type TechLogoIconKey = (typeof TECH_LOGO_ICON_KEYS)[number];
@@ -330,6 +350,11 @@ export const TECH_LOGO_ICON_LABELS: Record<TechLogoIconKey, string> = {
   tlogo_bioseco: 'Bioseco Bird Protection',
   tlogo_3d_observer: '3D Observer (Visión Avifauna)',
   tlogo_artificial_vision: 'Artificial Vision (Detección Óptica)',
+  tlogo_loytec_official: 'LOYTEC electronics (Oficial Lonwork)',
+  tlogo_loytec_dark: 'LOYTEC (Placa Técnica Industrial)',
+  tlogo_echelon_official: 'Echelon Corporation (Oficial Lonwork)',
+  tlogo_echelon_lonmark: 'LonMark / LonWorks (Estándar Control)',
+  tlogo_renesas_lon: 'Renesas / EnOcean (SmartServer / U60)',
 };
 
 export const DEFAULT_REALISTIC_ROLE_ICONS: Record<DeviceRole, RealisticIconKey> = {
@@ -349,6 +374,9 @@ export const DEFAULT_REALISTIC_ROLE_ICONS: Record<DeviceRole, RealisticIconKey> 
   plc: 'real_plc_controller',
   plc_rtu_ucs: 'real_ucs_bay',
   nport_gateway: 'real_nport_converter',
+  lonwork: 'real_lon_switch',
+  embedded_server: 'real_embedded_server',
+  embedded_switch: 'real_embedded_switch',
   meter: 'real_meter_panel',
   inverter: 'real_solar_inverter',
   tracker: 'real_solar_tracker',
@@ -472,6 +500,9 @@ export const DEVICE_ROLES = [
   'tracker',
   'meter',
   'nport_gateway',
+  'lonwork',
+  'embedded_server',
+  'embedded_switch',
   'ups',
   'weather_station',
   'vsat_modem',
@@ -508,6 +539,9 @@ export const DEVICE_ROLE_LABELS: Record<DeviceRole, string> = {
   tracker: 'Tracker / Seguidor Solar',
   meter: 'Contador / Analizador',
   nport_gateway: 'Conversor / Pasarela (NPort · ETH↔COM/Fibra)',
+  lonwork: 'Lonwork',
+  embedded_server: 'Servidor Embebido',
+  embedded_switch: 'Switch Embebido',
   ups: 'SAI / UPS',
   weather_station: 'Estación meteorológica',
   vsat_modem: 'Router / Módem VSAT',
@@ -553,6 +587,13 @@ export const BUILTIN_ICON_KEYS = [
   'cloud_wan',
   'vpn_lock',
   'activity',
+  'lon_switch',
+  'lon_ilon',
+  'lon_router',
+  'lon_smartserver',
+  'lon_u60',
+  'embedded_server_box',
+  'embedded_switch_pcb',
   // Informática, Servidores y Control Industrial
   'server',
   'rack_cabinet',
@@ -611,6 +652,13 @@ export const BUILTIN_ICON_LABELS: Record<BuiltinIconKey, string> = {
   cloud_wan: 'Nube / Red Operador',
   vpn_lock: 'Túnel VPN / Cifrado',
   activity: 'Conversor NPort (ETH ↔ Serie/FO)',
+  lon_switch: 'Switch Lonwork (Multipuerto)',
+  lon_ilon: 'iLON (Servidor / Pasarela Lonwork)',
+  lon_router: 'Router Lonwork (Multipuerto)',
+  lon_smartserver: 'Smart Server (Multipuerto Lonwork)',
+  lon_u60: 'U60 (Interfaz USB ↔ Bus Lonwork)',
+  embedded_server_box: 'Servidor Embebido (Box PC Industrial)',
+  embedded_switch_pcb: 'Switch Embebido (Compacto Multipuerto)',
   server: 'Servidor Físico Rack',
   rack_cabinet: 'Bastidor / Armario Rack IT',
   nas_storage: 'Cabina Almacenamiento / NAS',
@@ -660,6 +708,9 @@ export const DEFAULT_ROLE_ICON_MAP: Record<DeviceRole, BuiltinIconKey> = {
   ups: 'ups_power',
   meter: 'gauge',
   nport_gateway: 'activity',
+  lonwork: 'lon_switch',
+  embedded_server: 'embedded_server_box',
+  embedded_switch: 'embedded_switch_pcb',
   weather_station: 'meteo_station',
   device_cluster: 'cluster_stack',
   reserve: 'hard_drive',
@@ -787,6 +838,7 @@ export const CABLE_PORT_TYPES = [
   'com_485',
   'com_232',
   'com',
+  'usb',
   'sfp',
   'vsat',
 ] as const;
@@ -799,6 +851,7 @@ export const CABLE_PORT_TYPE_LABELS: Record<CablePortType, string> = {
   com_485: 'COM RS-485 (Serie)',
   com_232: 'COM RS-232 (Serie)',
   com: 'COM Genérico / DLMS',
+  usb: 'USB (Universal Serial Bus — ej. U60)',
   sfp: 'SFP / Uplink Óptico',
   vsat: 'Radio / VSAT',
 };
@@ -809,6 +862,7 @@ export const CABLE_PORT_PREFIX: Record<CablePortType, string> = {
   com_485: 'com',
   com_232: 'com',
   com: 'com',
+  usb: 'usb',
   sfp: 'sfp',
   vsat: 'rf',
 };
@@ -823,6 +877,7 @@ export function mapPortTypeToMedium(
     case 'com_485':
     case 'com_232':
     case 'com':
+    case 'usb':
       return 'serial';
     case 'vsat':
       return 'wireless_vsat';
@@ -839,6 +894,7 @@ export function mapPortTypeToInterfaceKind(
     case 'com_485':
     case 'com_232':
     case 'com':
+    case 'usb':
       return 'serial';
     case 'vsat':
       return 'wireless_vsat';

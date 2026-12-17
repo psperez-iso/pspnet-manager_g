@@ -131,8 +131,14 @@ async function loadScopedBundle(
   );
   const networks = allNetworks.filter((n) => selectedSet.has(n.installationId));
   const ipAddresses = allIps.filter((ip) => selectedSet.has(ip.installationId));
-  const connections = allConns.filter((c) => selectedSet.has(c.installationId));
-  const diagrams = allDiagrams.filter((d) => selectedSet.has(d.installationId));
+  const connections = allConns.filter(
+    (c) =>
+      selectedSet.has(c.installationId) ||
+      (c.targetInstallationId ? selectedSet.has(c.targetInstallationId) : false)
+  );
+  const diagrams = allDiagrams.filter(
+    (d) => !d.isSharedDiagram && selectedSet.has(d.installationId)
+  );
   const windTurbines = allTurbines.filter((t) =>
     selectedSet.has(t.installationId)
   );

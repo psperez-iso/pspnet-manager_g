@@ -11,7 +11,7 @@ import {
   type ConnectionMediumType,
   type ConnectionValidationState,
 } from '../../domain/models/catalogs';
-import type { EdgeVisualStyleOverride } from '../../domain/models/entities';
+import type { EdgeLineDashStyle, EdgeVisualStyleOverride } from '../../domain/models/entities';
 import {
   computeLowBendObstacleFreePath,
   interpolatePointAlongPolyline,
@@ -31,6 +31,10 @@ export interface TopologyEdgeData extends Record<string, unknown> {
   protocolLabel?: string;
   label?: string;
   isNatLink?: boolean;
+  isInterPlantLink?: boolean;
+  interPlantDefaultColor?: string;
+  interPlantDefaultDash?: EdgeLineDashStyle;
+  interPlantDefaultLabel?: string;
   isNonNetworkElementLink?: boolean;
   segmentColorOverride?: string;
   styleOverride?: EdgeVisualStyleOverride;
@@ -115,6 +119,10 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
       strokeColor = '#94a3b8';
     } else if (isPinkFiber) {
       strokeColor = '#ec4899';
+    } else if (d.isInterPlantLink) {
+      strokeColor = d.interPlantDefaultColor || '#ec4899';
+      if (d.interPlantDefaultDash === 'dashed') strokeDasharray = '8 5';
+      else if (d.interPlantDefaultDash === 'dotted') strokeDasharray = '2.5 3.5';
     } else if (d.isNatLink) {
       strokeColor = '#3b82f6';
       strokeDasharray = '5 3';
@@ -245,8 +253,8 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
       if (isGrayNonNetwork) {
         return 'border-slate-500 bg-slate-900/95 text-slate-200';
       }
-      if (isPinkFiber) {
-        return 'border-pink-500 bg-pink-950/95 text-pink-200';
+      if (d.isInterPlantLink || isPinkFiber) {
+        return 'border-pink-400 bg-pink-950/95 text-pink-100';
       }
       if (d.isNatLink) {
         return 'border-sky-400/80 bg-sky-950/95 text-sky-100';
@@ -259,7 +267,9 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
       centerParts.push('NAT');
     }
     if (d.label) centerParts.push(d.label);
-    else if (d.protocolLabel) centerParts.push(d.protocolLabel);
+    else if (d.isInterPlantLink) {
+      centerParts.push(d.interPlantDefaultLabel || 'enlace');
+    } else if (d.protocolLabel) centerParts.push(d.protocolLabel);
     if (isSuggested) centerParts.push('Sugerido');
     else if (isPending) centerParts.push('Pend. validar');
 
@@ -378,9 +388,11 @@ export const PortLabeledEdge: React.FC<EdgeProps> = memo(
                       ? 'border-amber-500/60 bg-amber-950/95 text-amber-200'
                       : isPending
                         ? 'border-purple-500/60 bg-purple-950/95 text-purple-200'
-                        : d.isNatLink
-                          ? 'border-sky-500/60 bg-sky-950/95 text-sky-200'
-                          : isPinkFiber
+                        : d.isInterPlantLink
+                          ? 'border-pink-400/80 bg-pink-950/95 text-pink-100'
+                          : d.isNatLink
+                            ? 'border-sky-500/60 bg-sky-950/95 text-sky-200'
+                            : isPinkFiber
                             ? 'border-pink-500/60 bg-pink-950/95 text-pink-200'
                             : isGrayNonNetwork
                               ? 'border-slate-500/60 bg-slate-900/95 text-slate-200'

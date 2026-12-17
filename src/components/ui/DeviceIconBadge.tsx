@@ -541,6 +541,110 @@ export function renderIconBySpec(
       return <Lock className={cls} />;
     case 'activity':
       return <Activity className={cls} />;
+
+    case 'lon_switch':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="2.5" y="4" width="19" height="16" rx="2" />
+          <line x1="2.5" y1="9" x2="21.5" y2="9" />
+          <rect x="4.5" y="11" width="2.5" height="3" rx="0.4" />
+          <rect x="8.5" y="11" width="2.5" height="3" rx="0.4" />
+          <rect x="13" y="11" width="2.5" height="3" rx="0.4" />
+          <rect x="17" y="11" width="2.5" height="3" rx="0.4" />
+          <rect x="6.5" y="15.5" width="2.5" height="2.6" rx="0.4" />
+          <rect x="11" y="15.5" width="2.5" height="2.6" rx="0.4" />
+          <rect x="15" y="15.5" width="2.5" height="2.6" rx="0.4" />
+          <circle cx="6" cy="6.5" r="0.8" fill="currentColor" />
+          <circle cx="9.5" cy="6.5" r="0.8" fill="currentColor" />
+          <path d="M14 6.5h4.5" />
+        </svg>
+      );
+
+    case 'lon_ilon':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="5" y="3" width="14" height="18" rx="2" />
+          <path d="M7.5 3v2.5h9V3" />
+          <circle cx="9" cy="9" r="0.8" fill="currentColor" />
+          <circle cx="12" cy="9" r="0.8" fill="currentColor" />
+          <circle cx="15" cy="9" r="0.8" fill="currentColor" />
+          <rect x="8.5" y="12.5" width="7" height="5" rx="0.8" />
+          <path d="M10.5 12.5v2M13.5 12.5v2" />
+        </svg>
+      );
+
+    case 'lon_router':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="3" y="4" width="18" height="16" rx="2.2" />
+          <path d="M7 9.5h10M14.5 7.5l2.5 2-2.5 2M9.5 11.5L7 9.5l2.5-2" />
+          <circle cx="6" cy="15.8" r="1.1" />
+          <circle cx="9.6" cy="15.8" r="1.1" />
+          <circle cx="13.2" cy="15.8" r="1.1" />
+          <circle cx="16.8" cy="15.8" r="1.1" />
+          <line x1="6" y1="4" x2="6" y2="2.3" />
+          <line x1="12" y1="4" x2="12" y2="2.3" />
+          <line x1="18" y1="4" x2="18" y2="2.3" />
+        </svg>
+      );
+
+    case 'lon_smartserver':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="2.5" y="5" width="19" height="14" rx="2.2" />
+          <rect x="5" y="8" width="6" height="4" rx="0.7" />
+          <circle cx="15" cy="9" r="0.8" fill="currentColor" />
+          <circle cx="18" cy="9" r="0.8" fill="currentColor" />
+          <rect x="4.5" y="14.2" width="2.4" height="2.6" rx="0.4" />
+          <rect x="8.2" y="14.2" width="2.4" height="2.6" rx="0.4" />
+          <rect x="11.9" y="14.2" width="2.4" height="2.6" rx="0.4" />
+          <rect x="15.6" y="14.2" width="3.4" height="2.6" rx="0.4" />
+          <line x1="6" y1="5" x2="6" y2="3.2" />
+          <line x1="10" y1="5" x2="10" y2="3.2" />
+        </svg>
+      );
+
+    case 'lon_u60':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="1.8" y="9.5" width="3.8" height="5" rx="0.6" />
+          <line x1="5.6" y1="12" x2="8.5" y2="12" />
+          <rect x="8.5" y="6.5" width="10.5" height="11" rx="2" />
+          <circle cx="12" cy="10.5" r="0.8" fill="currentColor" />
+          <circle cx="15.5" cy="10.5" r="0.8" fill="currentColor" />
+          <path d="M11 14.2h5.5" />
+          <path d="M19 10.2h3M19 13.8h3" />
+        </svg>
+      );
+
+    case 'embedded_server_box':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <path d="M4 7V5m3 2V5m3 2V5m3 2V5m3 2V5m3 2V5" />
+          <rect x="2.5" y="7" width="19" height="12" rx="2" />
+          <rect x="5" y="10.5" width="3" height="3" rx="0.5" />
+          <rect x="9.5" y="10.5" width="3" height="3" rx="0.5" />
+          <rect x="14" y="10.5" width="3" height="3" rx="0.5" />
+          <circle cx="19" cy="11" r="0.8" fill="currentColor" />
+          <circle cx="19" cy="14" r="0.8" fill="currentColor" />
+          <line x1="5" y1="16.2" x2="15" y2="16.2" />
+        </svg>
+      );
+
+    case 'embedded_switch_pcb':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={cls}>
+          <rect x="2.5" y="5.5" width="19" height="13" rx="2" />
+          <rect x="4.5" y="8.5" width="2.6" height="2.8" rx="0.4" />
+          <rect x="8.3" y="8.5" width="2.6" height="2.8" rx="0.4" />
+          <rect x="12.1" y="8.5" width="2.6" height="2.8" rx="0.4" />
+          <rect x="15.9" y="8.5" width="2.6" height="2.8" rx="0.4" />
+          <rect x="4.5" y="13.2" width="2.6" height="2.8" rx="0.4" />
+          <rect x="8.3" y="13.2" width="2.6" height="2.8" rx="0.4" />
+          <rect x="12.1" y="13.2" width="2.6" height="2.8" rx="0.4" />
+          <circle cx="17.5" cy="14.6" r="1.1" fill="currentColor" />
+        </svg>
+      );
     case 'server':
       return <Server className={cls} />;
 
