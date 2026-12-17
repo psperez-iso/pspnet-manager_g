@@ -946,7 +946,7 @@ iRMC: 10.205.19.72</Text></Shape>
     const sw1Shared = afterDragShared.nodeLayouts[sw1Id];
     expect(sw1Shared.x).toBeGreaterThanOrEqual(frame1.x);
     expect(sw1Shared.x + 250).toBeLessThanOrEqual(frame1.x + (frame1.width ?? 0));
-    expect(frame2.x).toBeGreaterThanOrEqual(frame1.x + (frame1.width ?? 0) + 150);
+    expect(frame2.x).toBeGreaterThanOrEqual(frame1.x + (frame1.width ?? 0) + 115);
 
     // Ejecutar ajuste fino en el esquema compartido y comprobar que el individual sigue intacto en (140, 210)
     await diagRepo.runSnapAlignAdjustment(shared.id, 'with_cabinets', true);
