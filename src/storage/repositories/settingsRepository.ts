@@ -4,6 +4,7 @@ import type {
   CabinetBorderStyle,
   CustomDeviceTypeDefinition,
   CustomRealisticIconDefinition,
+  EdgeLineDashStyle,
   MigrationHistoryEntry,
   TechLogoIndividualVariant,
   TechLogoRenderVariant,
@@ -110,6 +111,12 @@ export class SettingsRepository {
           existing.dashboardWidgets ?? [...DEFAULT_DASHBOARD_WIDGETS],
         clusterBoxColorHex: existing.clusterBoxColorHex ?? '#f59e0b',
         freeLinkDefaultColorHex: existing.freeLinkDefaultColorHex ?? '#0ea5e9',
+        interPlantLinkDefaultColorHex:
+          existing.interPlantLinkDefaultColorHex ?? '#ec4899',
+        interPlantLinkDefaultDashStyle:
+          existing.interPlantLinkDefaultDashStyle ?? 'solid',
+        interPlantLinkDefaultLabel:
+          existing.interPlantLinkDefaultLabel ?? 'enlace',
         pdfDefaultTheme: existing.pdfDefaultTheme ?? 'light',
       };
     }
@@ -164,6 +171,9 @@ export class SettingsRepository {
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
     freeLinkDefaultColorHex?: string;
+    interPlantLinkDefaultColorHex?: string;
+    interPlantLinkDefaultDashStyle?: EdgeLineDashStyle;
+    interPlantLinkDefaultLabel?: string;
     pdfDefaultTheme?: ThemeMode;
   }): Promise<AppSettings> {
     this.database.assertWritable();
@@ -334,6 +344,21 @@ export class SettingsRepository {
             : {}),
           ...(parsed.freeLinkDefaultColorHex !== undefined
             ? { freeLinkDefaultColorHex: parsed.freeLinkDefaultColorHex }
+            : {}),
+          ...(parsed.interPlantLinkDefaultColorHex !== undefined
+            ? {
+                interPlantLinkDefaultColorHex:
+                  parsed.interPlantLinkDefaultColorHex,
+              }
+            : {}),
+          ...(parsed.interPlantLinkDefaultDashStyle !== undefined
+            ? {
+                interPlantLinkDefaultDashStyle:
+                  parsed.interPlantLinkDefaultDashStyle,
+              }
+            : {}),
+          ...(parsed.interPlantLinkDefaultLabel !== undefined
+            ? { interPlantLinkDefaultLabel: parsed.interPlantLinkDefaultLabel }
             : {}),
           ...(parsed.pdfDefaultTheme !== undefined
             ? { pdfDefaultTheme: parsed.pdfDefaultTheme }

@@ -7,6 +7,7 @@ import { parsePrefixOrMask, recoverExcelDotStrippedIpv4 } from '../../src/domain
 import { ConnectionRepository } from '../../src/storage/repositories/connectionRepository';
 import { DiagramRepository } from '../../src/storage/repositories/diagramRepository';
 import { IpAddressRepository } from '../../src/storage/repositories/ipAddressRepository';
+import { SettingsRepository } from '../../src/storage/repositories/settingsRepository';
 import {
   CABLE_PORT_TYPES,
   DEVICE_ROLE_LABELS,
@@ -745,6 +746,22 @@ iRMC: 10.205.19.72</Text></Shape>
     });
     expect(link12.isInterPlantLink).toBe(true);
     expect(link12.label).toBe('enlace');
+
+    const updatedLink12 = await connRepo.update(link12.id, {
+      label: 'enlace fibra',
+    });
+    expect(updatedLink12.label).toBe('enlace fibra');
+    expect(updatedLink12.targetInstallationId).toBe(p2.installation.id);
+
+    const settingsRepo = new SettingsRepository(db90);
+    const updSettings = await settingsRepo.updatePreferences({
+      interPlantLinkDefaultColorHex: '#db2777',
+      interPlantLinkDefaultDashStyle: 'dashed',
+      interPlantLinkDefaultLabel: 'interconexion',
+    });
+    expect(updSettings.interPlantLinkDefaultColorHex).toBe('#db2777');
+    expect(updSettings.interPlantLinkDefaultDashStyle).toBe('dashed');
+    expect(updSettings.interPlantLinkDefaultLabel).toBe('interconexion');
 
     await connRepo.create({
       installationId: p2.installation.id,

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppSettings, CabinetBorderStyle, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, TechLogoIndividualVariant, TechLogoRenderVariant, ThemeMode } from '../domain/models/entities';
+import type { AppSettings, CabinetBorderStyle, EdgeLineDashStyle, CustomDeviceTypeDefinition, CustomRealisticIconDefinition, RoleIconMapping, TechLogoIndividualVariant, TechLogoRenderVariant, ThemeMode } from '../domain/models/entities';
 import type {
   DashboardWidgetId,
   InstallationColumnKey,
@@ -58,6 +58,9 @@ interface AppContextValue {
     dashboardWidgets?: DashboardWidgetId[];
     clusterBoxColorHex?: string;
     freeLinkDefaultColorHex?: string;
+    interPlantLinkDefaultColorHex?: string;
+    interPlantLinkDefaultDashStyle?: EdgeLineDashStyle;
+    interPlantLinkDefaultLabel?: string;
     pdfDefaultTheme?: ThemeMode;
   }) => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -176,6 +179,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dashboardWidgets?: DashboardWidgetId[];
       clusterBoxColorHex?: string;
       freeLinkDefaultColorHex?: string;
+      interPlantLinkDefaultColorHex?: string;
+      interPlantLinkDefaultDashStyle?: EdgeLineDashStyle;
+      interPlantLinkDefaultLabel?: string;
       pdfDefaultTheme?: ThemeMode;
     }) => {
       const updated = await settingsRepository.updatePreferences(patch);

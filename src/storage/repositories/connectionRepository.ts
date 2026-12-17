@@ -315,10 +315,6 @@ export class ConnectionRepository {
           sourceDeviceId: existing.sourceDeviceId,
           sourceInterfaceId: nextSrcIfId,
           targetDeviceId: nextTgtDevId,
-          targetInstallationId: endpoints.isCrossPlant
-            ? endpoints.effectiveTargetInstallationId
-            : undefined,
-          targetDeviceId: nextTgtDevId,
           targetInterfaceId: nextTgtIfId,
         });
 
@@ -337,6 +333,10 @@ export class ConnectionRepository {
               ? sanitizeText(patch.sourcePortLabel) ||
                 endpoints.resolvedSourcePort
               : existing.sourcePortLabel,
+          targetInstallationId: endpoints.isCrossPlant
+            ? endpoints.effectiveTargetInstallationId
+            : undefined,
+          targetDeviceId: nextTgtDevId,
           targetInterfaceId: nextTgtIfId,
           sourceIpId:
             'sourceIpId' in patch
