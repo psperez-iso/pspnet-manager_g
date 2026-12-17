@@ -89,6 +89,7 @@ import {
   computeNetworkFromIpAndPrefix,
   parseIpv4ToInt,
   resolveNetworkColor,
+  sortByCorporateTechnicalIpv4Priority,
 } from '../../domain/ipv4/ipv4Engine';
 import { normalizeForSearch } from '../../utils/sanitize';
 import { db } from '../../storage/db';
@@ -962,6 +963,13 @@ const TopologyCanvasInner: React.FC<{
       >
     >();
 
+    for (const [dId, subArr] of subnetsByDevice.entries()) {
+      subnetsByDevice.set(
+        dId,
+        sortByCorporateTechnicalIpv4Priority(subArr, (s) => s.subnetKey)
+      );
+    }
+
     for (const dev of visibleDevs) {
       if (dev.role !== 'switch') continue;
       const subs = subnetsByDevice.get(dev.id) ?? [];
@@ -1348,6 +1356,12 @@ const TopologyCanvasInner: React.FC<{
       });
       ipsByDevice.set(ip.deviceId, list);
     }
+    for (const [dId, ipLinesArr] of ipsByDevice.entries()) {
+      ipsByDevice.set(
+        dId,
+        sortByCorporateTechnicalIpv4Priority(ipLinesArr, (l) => l.display)
+      );
+    }
 
     const builtNodes: Node[] = [];
     const rootNodePositions = new Map<
@@ -1408,6 +1422,21 @@ const TopologyCanvasInner: React.FC<{
           draggable: canMoveTopology,
           zIndex: -2,
           data: pfData,
+        });
+
+        allObstacleBoxes.push({
+          id: frameKey,
+          x: fx,
+          y: fy,
+          width: fw,
+          height: fh,
+        });
+        allObstacleBoxes.push({
+          id: `plantHeader::${pId}`,
+          x: fx + 12,
+          y: fy + 10,
+          width: Math.max(160, fw - 24),
+          height: 54,
         });
       });
     }
@@ -1589,6 +1618,19 @@ const TopologyCanvasInner: React.FC<{
           dev.id,
           computeFallbackNodePosition(idxInGrp, activeLayoutMap[dev.groupId])
         );
+      } else if (
+        isInterconnectedView &&
+        activePlantIds.length > 1 &&
+        activeLayoutMap[`plant::${dev.installationId}`]
+      ) {
+        const pfBox = activeLayoutMap[`plant::${dev.installationId}`];
+        const colInPlant = ungroupedCounter % 2;
+        const rowInPlant = Math.floor(ungroupedCounter / 2);
+        tempPositions.set(dev.id, {
+          x: pfBox.x + 56 + colInPlant * 280,
+          y: pfBox.y + 96 + rowInPlant * 170,
+        });
+        ungroupedCounter += 1;
       } else {
         if (deg === 0 || isLockedNew) {
           tempPositions.set(dev.id, {
@@ -2051,6 +2093,19 @@ const TopologyCanvasInner: React.FC<{
       nodePositions: rootNodePositions,
     });
 
+    const interPlantPairCounts = new Map<string, number>();
+    const interPlantPairSeen = new Map<string, number>();
+    if (isInterconnectedView && activePlantIds.length > 1) {
+      for (const s of rawSpecs) {
+        const sInst = visibleDevMap.get(s.sourceRootId)?.installationId ?? '';
+        const tInst = visibleDevMap.get(s.targetRootId)?.installationId ?? '';
+        if (sInst && tInst && sInst !== tInst) {
+          const pk = sInst < tInst ? `${sInst}::${tInst}` : `${tInst}::${sInst}`;
+          interPlantPairCounts.set(pk, (interPlantPairCounts.get(pk) ?? 0) + 1);
+        }
+      }
+    }
+
     const builtEdges: Edge[] = rawSpecs.map((spec) => {
       const { conn } = spec;
       const routing = distributedMap.get(conn.id);
@@ -2079,6 +2134,14 @@ const TopologyCanvasInner: React.FC<{
 
       if (srcRootDev?.groupId) ownAllowedIds.add(`group::${srcRootDev.groupId}`);
       if (tgtRootDev?.groupId) ownAllowedIds.add(`group::${tgtRootDev.groupId}`);
+      if (isInterconnectedView && activePlantIds.length > 1) {
+        if (srcRootDev?.installationId) {
+          ownAllowedIds.add(`plant::${srcRootDev.installationId}`);
+        }
+        if (tgtRootDev?.installationId) {
+          ownAllowedIds.add(`plant::${tgtRootDev.installationId}`);
+        }
+      }
 
       const selfCoreObstacles: ObstacleBox[] = [];
       for (const selfId of [spec.sourceRootId, spec.targetRootId]) {
@@ -2142,7 +2205,24 @@ const TopologyCanvasInner: React.FC<{
         segmentColorOverride: spec.matchedVlanColor,
         styleOverride: activeEdgeLayoutMap[conn.id]?.styleOverride,
         canDragLabels: canEditLinesOrLabels,
-        routeLaneOffset: routing?.routeLaneOffset ?? 0,
+        routeLaneOffset: (() => {
+          const baseOffset = routing?.routeLaneOffset ?? 0;
+          if (!isInterconnectedView || activePlantIds.length <= 1) {
+            return baseOffset;
+          }
+          const sInst = srcRootDev?.installationId ?? '';
+          const tInst = tgtRootDev?.installationId ?? '';
+          if (sInst && tInst && sInst !== tInst) {
+            const pk = sInst < tInst ? `${sInst}::${tInst}` : `${tInst}::${sInst}`;
+            const total = interPlantPairCounts.get(pk) ?? 1;
+            if (total > 1) {
+              const idx = interPlantPairSeen.get(pk) ?? 0;
+              interPlantPairSeen.set(pk, idx + 1);
+              return Math.round((idx - (total - 1) / 2) * 30);
+            }
+          }
+          return baseOffset;
+        })(),
         obstacles: obstaclesForEdge,
         mediumType: conn.mediumType,
         validationState: conn.validationState,
@@ -2191,6 +2271,14 @@ const TopologyCanvasInner: React.FC<{
       const tgtDevForGrp = visibleDevMap.get(lk.targetId);
       if (srcDevForGrp?.groupId) allowed.add(`group::${srcDevForGrp.groupId}`);
       if (tgtDevForGrp?.groupId) allowed.add(`group::${tgtDevForGrp.groupId}`);
+      if (isInterconnectedView && activePlantIds.length > 1) {
+        if (srcDevForGrp?.installationId) {
+          allowed.add(`plant::${srcDevForGrp.installationId}`);
+        }
+        if (tgtDevForGrp?.installationId) {
+          allowed.add(`plant::${tgtDevForGrp.installationId}`);
+        }
+      }
 
       const freeEdgeData: TopologyEdgeData = {
         connectionId: lk.id,

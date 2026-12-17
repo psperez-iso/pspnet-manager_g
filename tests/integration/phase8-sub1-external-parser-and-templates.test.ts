@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { initializeDatabase, PSPnetDatabase } from '../../src/storage/db';
 import { InstallationRepository } from '../../src/storage/repositories/installationRepository';
 import { buildLocalZipArchiveBytes } from '../../src/utils/localZipArchive';
-import { parsePrefixOrMask, recoverExcelDotStrippedIpv4 } from '../../src/domain/ipv4/ipv4Engine';
+import { parsePrefixOrMask, recoverExcelDotStrippedIpv4, sortByCorporateTechnicalIpv4Priority } from '../../src/domain/ipv4/ipv4Engine';
+import { DeviceRepository } from '../../src/storage/repositories/deviceRepository';
 import { ConnectionRepository } from '../../src/storage/repositories/connectionRepository';
 import { DiagramRepository } from '../../src/storage/repositories/diagramRepository';
 import { IpAddressRepository } from '../../src/storage/repositories/ipAddressRepository';
@@ -838,5 +839,117 @@ iRMC: 10.205.19.72</Text></Shape>
           iss.message.includes('instalación interconectada')
       )
     ).toBe(true);
+  });
+
+  it('v0.9.3: prioriza color 10.205.x.x / 10.61.x.x en dispositivos con 2+ VLANs, crea instalación nueva con parámetros completos desde Plantilla y mantiene contención estricta sin solapamiento en esquemas interconectados sin afectar a los individuales', async () => {
+    // 1. Prioridad de subred 10.205.x.x y 10.61.x.x por defecto
+    const orderedIps = sortByCorporateTechnicalIpv4Priority(
+      ['172.16.0.1/24', '10.61.12.5/24', '10.205.33.28/24'],
+      (x) => x
+    );
+    expect(orderedIps[0]).toBe('10.205.33.28/24');
+    expect(orderedIps[1]).toBe('10.61.12.5/24');
+    expect(orderedIps[2]).toBe('172.16.0.1/24');
+
+    const db93 = new PSPnetDatabase(`test-v093-${Date.now()}`);
+    await initializeDatabase(db93);
+
+    // 2. Carga de plantilla creando instalación nueva con todos sus parámetros técnicos (MW, código, aeros, tecnólogo)
+    const netPlan = await buildNetworkSmartDiffPlan({
+      rows: [
+        {
+          'Dispositivo*': 'Switch',
+          'Tipo*': 'Switch',
+          Armario: 'Armario Isotrol',
+          'IP Local': '172.16.0.1',
+          'Mask Local': '255.255.255.0',
+          'IP CORP': '10.205.33.28',
+          Mask: '255.255.255.0',
+        },
+      ],
+      newInstallationName: 'PE Inter Nueva 1',
+      database: db93,
+    });
+
+    const applied = await applyNetworkSmartDiffPlan({
+      plan: netPlan,
+      applyDeletions: false,
+      newInstallationType: 'wind',
+      newInstallationParams: {
+        name: 'PE Inter Nueva 1',
+        code: 'PIN1',
+        type: 'wind',
+        location: 'Zaragoza',
+        status: 'in_preparation',
+        nominalPowerMw: 36,
+        releasedPowerMw: 34.5,
+        turbineCount: 5,
+        turbineTechnologists: ['Gamesa'],
+      },
+      database: db93,
+    });
+
+    const createdInst = await db93.installations.get(applied.installationId);
+    expect(createdInst?.code).toBe('PIN1');
+    expect(createdInst?.nominalPowerMw).toBe(36);
+    const autoTurbines = await db93.windTurbines
+      .where('installationId')
+      .equals(applied.installationId)
+      .toArray();
+    expect(autoTurbines).toHaveLength(5);
+
+    const devRepo = new DeviceRepository(db93);
+    const listedDevs = await devRepo.listFiltered({
+      installationId: applied.installationId,
+    });
+    expect(listedDevs).toHaveLength(1);
+    // El primer badge IP debe ser el 10.205.33.28 (verde #22c55e) y no 172.16.0.1
+    expect(listedDevs[0].ipBadges[0].address).toBe('10.205.33.28');
+
+    // 3. Contención estricta dentro del marco `plant::` y no afectación al esquema individual
+    const instRepo = new InstallationRepository(db93);
+    const p2 = await instRepo.create({ name: 'PE Inter Nueva 2', type: 'wind' });
+    const now = new Date().toISOString();
+    await db93.devices.add({
+      id: 'sw-inter-2',
+      installationId: p2.installation.id,
+      name: 'Switch Planta 2',
+      role: 'switch',
+      vendor: 'Cisco',
+      isHidden: false,
+      isVirtual: false,
+      customFields: {},
+      notes: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const diagRepo = new DiagramRepository(db93);
+    const ind1 = await diagRepo.getOrCreatePrimaryDiagram(applied.installationId);
+    const sw1Id = listedDevs[0].device.id;
+    await diagRepo.updateNodePositions(ind1.id, [
+      { entityId: sw1Id, entityKind: 'device', x: 140, y: 210 },
+    ]);
+
+    const shared = await diagRepo.getOrCreateSharedDiagram([
+      applied.installationId,
+      p2.installation.id,
+    ]);
+    // Mover el dispositivo mucho más a la derecha en el esquema compartido: su marco `plant::` debe expandirse para contenerlo y empujar el marco de la Planta 2 sin solaparse
+    const afterDragShared = await diagRepo.updateNodePositions(shared.id, [
+      { entityId: sw1Id, entityKind: 'device', x: 1150, y: 420 },
+    ]);
+    const frame1 = afterDragShared.nodeLayouts[`plant::${applied.installationId}`];
+    const frame2 = afterDragShared.nodeLayouts[`plant::${p2.installation.id}`];
+    const sw1Shared = afterDragShared.nodeLayouts[sw1Id];
+    expect(sw1Shared.x).toBeGreaterThanOrEqual(frame1.x);
+    expect(sw1Shared.x + 250).toBeLessThanOrEqual(frame1.x + (frame1.width ?? 0));
+    expect(frame2.x).toBeGreaterThanOrEqual(frame1.x + (frame1.width ?? 0) + 150);
+
+    // Ejecutar ajuste fino en el esquema compartido y comprobar que el individual sigue intacto en (140, 210)
+    await diagRepo.runSnapAlignAdjustment(shared.id, 'with_cabinets', true);
+    const ind1Check = await diagRepo.getOrCreatePrimaryDiagram(applied.installationId);
+    expect(ind1Check.nodeLayouts[sw1Id].x).toBe(140);
+    expect(ind1Check.nodeLayouts[sw1Id].y).toBe(210);
   });
 });

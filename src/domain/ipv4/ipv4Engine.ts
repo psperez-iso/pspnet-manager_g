@@ -401,3 +401,33 @@ export function evaluateIpCoherence(params: {
 
   return issues;
 }
+
+/**
+ * Prioridad cromática por defecto cuando un dispositivo (ej. Switch Multi-VLAN) tiene 2 o más IPs/subredes:
+ * 0 -> 10.205.x.x
+ * 1 -> 10.61.x.x
+ * 2 -> Resto de rangos (manteniendo orden relativo original)
+ */
+export function getCorporateTechnicalIpv4Priority(
+  addressOrCidr: string | undefined | null
+): number {
+  if (!addressOrCidr) return 2;
+  const clean = addressOrCidr.trim().replace(/^\[[^\]]+\]\s*/, '');
+  if (clean.startsWith('10.205.')) return 0;
+  if (clean.startsWith('10.61.')) return 1;
+  return 2;
+}
+
+export function sortByCorporateTechnicalIpv4Priority<T>(
+  items: readonly T[],
+  getAddressOrCidr: (item: T) => string | undefined | null
+): T[] {
+  return items
+    .map((item, index) => ({
+      item,
+      index,
+      rank: getCorporateTechnicalIpv4Priority(getAddressOrCidr(item)),
+    }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index))
+    .map((entry) => entry.item);
+}

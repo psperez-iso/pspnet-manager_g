@@ -2532,6 +2532,7 @@ export async function buildTurbinesSmartDiffPlan(params: {
 export async function applyTurbinesSmartDiffPlan(params: {
   plan: SmartDiffPlan;
   applyDeletions: boolean;
+  newInstallationParams?: CreateInstallationInput;
   database?: PSPnetDatabase;
 }): Promise<{
   installationId: string;
@@ -2540,7 +2541,7 @@ export async function applyTurbinesSmartDiffPlan(params: {
   deleted: number;
   skipped: number;
 }> {
-  const { plan, applyDeletions, database = db } = params;
+  const { plan, applyDeletions, newInstallationParams, database = db } = params;
 
   if (database === db) {
     await appActionUndoService.captureBeforeAction(
@@ -2550,27 +2551,26 @@ export async function applyTurbinesSmartDiffPlan(params: {
 
   let installationId = plan.targetInstallationId ?? '';
   if (!installationId) {
+    const createPayload: CreateInstallationInput = newInstallationParams
+      ? {
+          ...newInstallationParams,
+          name: newInstallationParams.name || plan.targetInstallationName,
+          type: 'wind',
+        }
+      : {
+          name: plan.targetInstallationName,
+          type: 'wind',
+          status: 'in_preparation',
+        };
     if (database === db) {
-      const created = await installationRepository.create({
-        name: plan.targetInstallationName,
-        type: 'wind',
-        status: 'in_preparation',
-      });
+      const created = await installationRepository.create(createPayload);
       installationId = created.installation.id;
     } else {
-      installationId = generateId();
-      const now = nowIso();
-      await database.installations.add({
-        id: installationId,
-        name: plan.targetInstallationName,
-        type: 'wind',
-        location: '',
-        status: 'in_preparation',
-        notes: '',
-        customFields: {},
-        createdAt: now,
-        updatedAt: now,
-      });
+      const tempRepo = new (installationRepository.constructor as new (
+        d: PSPnetDatabase
+      ) => typeof installationRepository)(database);
+      const created = await tempRepo.create(createPayload);
+      installationId = created.installation.id;
     }
   }
 
@@ -3221,6 +3221,7 @@ export async function applyNetworkSmartDiffPlan(params: {
   plan: SmartDiffPlan;
   applyDeletions: boolean;
   newInstallationType?: Installation['type'];
+  newInstallationParams?: CreateInstallationInput;
   database?: PSPnetDatabase;
 }): Promise<{
   installationId: string;
@@ -3232,6 +3233,7 @@ export async function applyNetworkSmartDiffPlan(params: {
     plan,
     applyDeletions,
     newInstallationType = 'wind',
+    newInstallationParams,
     database = db,
   } = params;
 
@@ -3243,27 +3245,26 @@ export async function applyNetworkSmartDiffPlan(params: {
 
   let installationId = plan.targetInstallationId ?? '';
   if (!installationId) {
+    const createPayload: CreateInstallationInput = newInstallationParams
+      ? {
+          ...newInstallationParams,
+          name: newInstallationParams.name || plan.targetInstallationName,
+          type: newInstallationParams.type ?? newInstallationType,
+        }
+      : {
+          name: plan.targetInstallationName,
+          type: newInstallationType,
+          status: 'in_preparation',
+        };
     if (database === db) {
-      const created = await installationRepository.create({
-        name: plan.targetInstallationName,
-        type: newInstallationType,
-        status: 'in_preparation',
-      });
+      const created = await installationRepository.create(createPayload);
       installationId = created.installation.id;
     } else {
-      installationId = generateId();
-      const now = nowIso();
-      await database.installations.add({
-        id: installationId,
-        name: plan.targetInstallationName,
-        type: newInstallationType,
-        location: '',
-        status: 'in_preparation',
-        notes: '',
-        customFields: {},
-        createdAt: now,
-        updatedAt: now,
-      });
+      const tempRepo = new (installationRepository.constructor as new (
+        d: PSPnetDatabase
+      ) => typeof installationRepository)(database);
+      const created = await tempRepo.create(createPayload);
+      installationId = created.installation.id;
     }
   }
 

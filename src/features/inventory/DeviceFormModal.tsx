@@ -27,6 +27,10 @@ import { deviceRepository } from '../../storage/repositories/deviceRepository';
 import { interfaceRepository } from '../../storage/repositories/interfaceRepository';
 import { db } from '../../storage/db';
 import { connectionRepository } from '../../storage/repositories/connectionRepository';
+import {
+  resolveNetworkColor,
+  sortByCorporateTechnicalIpv4Priority,
+} from '../../domain/ipv4/ipv4Engine';
 import { normalizeForSearch, sanitizeText } from '../../utils/sanitize';
 import {
   CustomFieldsEditor,
@@ -333,6 +337,21 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   );
 
   if (!open) return null;
+
+  const defaultDeviceIpColor = (() => {
+    if (editingDeviceIps.length === 0) return '#10b981';
+    const rules = settings?.subnetColorRules ?? [];
+    const netMap = new Map(installationNetworks.map((n) => [n.id, n]));
+    const prioritized = sortByCorporateTechnicalIpv4Priority(
+      editingDeviceIps,
+      (ip) => ip.address
+    );
+    const best = prioritized[0];
+    const assocNet = best.networkId ? netMap.get(best.networkId) : undefined;
+    return assocNet
+      ? resolveNetworkColor(assocNet.cidr, rules, assocNet.colorOverride)
+      : resolveNetworkColor(best.address, rules);
+  })();
 
   const vendorOptions = Array.from(
     new Set([...SUGGESTED_VENDORS, ...existingVendors])
@@ -1059,7 +1078,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     iconOverride={iconOverride}
                     roleDefaultIcons={settings?.roleDefaultIcons}
               customDeviceTypes={settings?.customDeviceTypes}
-                    accentColor={textColorOverride || settings?.roleTextColors?.[role] || '#10b981'}
+                    accentColor={textColorOverride || settings?.roleTextColors?.[role] || defaultDeviceIpColor}
                   />
                 </span>
                 <div>
@@ -1070,7 +1089,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     Icono y color de texto del dispositivo
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                    Haz clic en el icono para elegir entre los 36 símbolos renovables/redes, subir tu foto o usar colores de la app.
+                    Haz clic en el icono para elegir entre los 59 símbolos renovables/redes, subir tu foto o usar colores de la app.
                   </span>
                 </div>
               </button>
@@ -1287,21 +1306,22 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
           {/* INTERCONEXIÓN CON OTRA INSTALACIÓN (RED COMPARTIDA ENTRE PLANTAS) */}
           {installations.filter((i) => i.id !== installationId).length > 0 && (
-            <div className="rounded-xl border border-pink-500/35 bg-pink-500/[0.04] p-3.5 dark:border-pink-500/30 dark:bg-[#182230]">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Link2 className="h-4 w-4 text-pink-500" />
+                  <Link2 className="h-4 w-4 text-sky-500" />
                   <span className="text-xs font-bold text-slate-900 dark:text-white">
                     Interconexión con otra instalación (infraestructura / VLAN compartida)
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Une este equipo con un Switch/Router de otra planta para habilitar el esquema conjunto
                 </span>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 items-end gap-2.5 lg:grid-cols-12">
-                <div className="lg:col-span-3">
+              {/* Fila 1: Selección holgada de Instalación vecina y Dispositivo en esa planta */}
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
                   <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Instalación vecina
                   </span>
@@ -1312,7 +1332,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                       setInterTargetInstId(e.target.value);
                       setInterTargetDevId('');
                     }}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
                   >
                     <option value="">— Elegir planta —</option>
                     {installations
@@ -1325,7 +1345,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   </select>
                 </div>
 
-                <div className="lg:col-span-3">
+                <div>
                   <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Dispositivo en esa planta
                   </span>
@@ -1333,7 +1353,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     disabled={readOnly || submitting || !interTargetInstId}
                     value={interTargetDevId}
                     onChange={(e) => setInterTargetDevId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 disabled:opacity-50 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
                   >
                     <option value="">— Elegir equipo —</option>
                     {peerInstallationDevices
@@ -1345,8 +1365,11 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                       ))}
                   </select>
                 </div>
+              </div>
 
-                <div className="lg:col-span-2">
+              {/* Fila 2: Mi boca + Boca destino + Etiqueta + Botón Añadir sin solapamientos */}
+              <div className="mt-2.5 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-12">
+                <div className="lg:col-span-4">
                   <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Mi boca
                   </span>
@@ -1360,7 +1383,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   />
                 </div>
 
-                <div className="lg:col-span-2">
+                <div className="lg:col-span-4">
                   <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Boca destino
                   </span>
@@ -1374,9 +1397,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   />
                 </div>
 
-                <div className="lg:col-span-1">
+                <div className="lg:col-span-3">
                   <span className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Texto
+                    Etiqueta de línea
                   </span>
                   <input
                     type="text"
@@ -1384,7 +1407,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     value={interLinkLabel}
                     onChange={(e) => setInterLinkLabel(e.target.value)}
                     placeholder="enlace"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
                   />
                 </div>
 
@@ -1394,7 +1417,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     disabled={readOnly || submitting}
                     onClick={handleAddInterPlantDraft}
                     title="Añadir interconexión entre plantas"
-                    className="inline-flex h-[34px] w-full items-center justify-center rounded-lg bg-pink-500 px-2.5 text-xs font-bold text-white hover:bg-pink-400"
+                    className="inline-flex h-[34px] w-full items-center justify-center rounded-lg bg-emerald-500 px-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -1403,7 +1426,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
 
               {(existingInterPlantConns.length > 0 ||
                 interPlantDrafts.length > 0) && (
-                <div className="mt-2.5 space-y-1.5">
+                <div className="mt-3 space-y-1.5">
                   {existingInterPlantConns.map((ec) => {
                     const isSrc = ec.sourceDeviceId === editingDevice?.id;
                     const peerDevId = isSrc
@@ -1425,10 +1448,10 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     return (
                       <div
                         key={ec.id}
-                        className="flex items-center justify-between rounded-lg border border-pink-500/35 bg-white px-3 py-1.5 text-xs dark:bg-[#121a24]"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#121a24]"
                       >
-                        <span className="font-mono">
-                          <strong className="text-pink-600 dark:text-pink-300">
+                        <span className="font-mono text-slate-700 dark:text-slate-200">
+                          <strong className="text-sky-700 dark:text-sky-300">
                             [{ec.label || 'enlace'}]
                           </strong>{' '}
                           {myPort || '—'} ↔{' '}
@@ -1454,10 +1477,10 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   {interPlantDrafts.map((ipd) => (
                     <div
                       key={ipd.id}
-                      className="flex items-center justify-between rounded-lg border border-pink-500/45 bg-pink-500/10 px-3 py-1.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs"
                     >
-                      <span className="font-mono">
-                        <strong className="text-pink-700 dark:text-pink-300">
+                      <span className="font-mono text-slate-800 dark:text-slate-100">
+                        <strong className="text-emerald-700 dark:text-emerald-300">
                           [Nuevo · {ipd.label}]
                         </strong>{' '}
                         {ipd.localPortName} ↔{' '}

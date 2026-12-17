@@ -2,12 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   ListChecks,
   Network,
   Pencil,
   Plus,
+  Settings2,
   ShieldAlert,
   RefreshCw,
   Sun,
@@ -16,13 +19,21 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_AVIFAUNA_TECHNOLOGISTS,
+  DEFAULT_CHIROPTERA_TECHNOLOGISTS,
   DEVICE_ROLE_LABELS,
   INSTALLATION_TYPES,
   INSTALLATION_TYPE_LABELS,
   SELECTABLE_DEVICE_ROLES,
+  VALIDATION_STATUSES,
+  VALIDATION_STATUS_LABELS,
+  WIND_TECHNOLOGISTS,
   type DeviceRole,
   type InstallationType,
+  type ValidationStatus,
 } from '../../domain/models/catalogs';
+import type { CreateInstallationInput } from '../../domain/models/schemas';
+import { SpainLocationAutocomplete } from '../../components/ui/SpainLocationAutocomplete';
 import {
   computeNetworkFromIpAndPrefix,
   isValidIpv4,
@@ -118,7 +129,42 @@ export const ImportsPage: React.FC = () => {
   );
   const [targetInstId, setTargetInstId] = useState<string>('');
   const [newInstName, setNewInstName] = useState('');
+  const [newInstCode, setNewInstCode] = useState('');
   const [newInstType, setNewInstType] = useState<InstallationType>('wind');
+  const [newInstStatus, setNewInstStatus] =
+    useState<ValidationStatus>('in_preparation');
+  const [newInstLocation, setNewInstLocation] = useState('');
+  const [newInstNominalMw, setNewInstNominalMw] = useState('');
+  const [newInstReleasedMw, setNewInstReleasedMw] = useState('');
+  const [newInstIsHeaderSet, setNewInstIsHeaderSet] = useState(false);
+  const [newInstEvacSetId, setNewInstEvacSetId] = useState('');
+  const [newInstEvacSetName, setNewInstEvacSetName] = useState('');
+  const [newInstTurbineCount, setNewInstTurbineCount] = useState('');
+  const [newInstSelectedTechs, setNewInstSelectedTechs] = useState<string[]>([]);
+  const [newInstCustomTechInput, setNewInstCustomTechInput] = useState('');
+  const [newInstAviEnabled, setNewInstAviEnabled] = useState(false);
+  const [newInstAviScope, setNewInstAviScope] = useState<
+    'specific' | 'all_auto' | 'all_manual'
+  >('specific');
+  const [newInstAviAutoList, setNewInstAviAutoList] = useState('');
+  const [newInstAviManualList, setNewInstAviManualList] = useState('');
+  const [newInstAviAutoTech, setNewInstAviAutoTech] = useState('');
+  const [newInstChiroEnabled, setNewInstChiroEnabled] = useState(false);
+  const [newInstChiroScope, setNewInstChiroScope] = useState<
+    'all' | 'specific'
+  >('all');
+  const [newInstChiroList, setNewInstChiroList] = useState('');
+  const [newInstChiroTech, setNewInstChiroTech] = useState('');
+  const [newInstFaunaPickerMode, setNewInstFaunaPickerMode] = useState<
+    'avi_auto' | 'avi_manual' | 'chiro' | null
+  >(null);
+  const [newInstPvCts, setNewInstPvCts] = useState('');
+  const [newInstPvInverters, setNewInstPvInverters] = useState('');
+  const [newInstPvStringBoxes, setNewInstPvStringBoxes] = useState('');
+  const [newInstPvTrackers, setNewInstPvTrackers] = useState('');
+  const [newInstPvPanels, setNewInstPvPanels] = useState('');
+  const [newInstNotes, setNewInstNotes] = useState('');
+  const [showNewInstParamsPanel, setShowNewInstParamsPanel] = useState(false);
 
   const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
   const [sheets, setSheets] = useState<ParsedWorkbookSheet[]>([]);
@@ -169,6 +215,123 @@ export const ImportsPage: React.FC = () => {
     if (!norm) return undefined;
     return installations.find((i) => normalizeForSearch(i.name) === norm);
   }, [installations, newInstName]);
+
+  const matchedExistingByNewCode = useMemo(() => {
+    const normCode = normalizeForSearch(newInstCode);
+    if (!normCode) return undefined;
+    return installations.find(
+      (i) => i.code && normalizeForSearch(i.code) === normCode
+    );
+  }, [installations, newInstCode]);
+
+  const substationInstallations = useMemo(
+    () =>
+      installations
+        .filter((i) => i.type === 'substation')
+        .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true })),
+    [installations]
+  );
+
+  const sortedNewInstWindTechs = useMemo(() => {
+    const extras = newInstSelectedTechs.filter(
+      (t) => !WIND_TECHNOLOGISTS.includes(t as never)
+    );
+    return Array.from(new Set([...WIND_TECHNOLOGISTS, ...extras])).sort(
+      (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })
+    );
+  }, [newInstSelectedTechs]);
+
+  const buildNewInstallationCreateInput = (): CreateInstallationInput => {
+    const effType: InstallationType =
+      importSection === 'wind_turbines' ? 'wind' : newInstType;
+    const chosenSet = newInstEvacSetId
+      ? substationInstallations.find((s) => s.id === newInstEvacSetId)
+      : undefined;
+
+    return {
+      name: newInstName.trim(),
+      code: newInstCode.trim() || undefined,
+      type: effType,
+      location: newInstLocation.trim(),
+      status: newInstStatus,
+      nominalPowerMw: newInstNominalMw.trim()
+        ? Number(newInstNominalMw)
+        : undefined,
+      releasedPowerMw:
+        effType !== 'substation' && newInstReleasedMw.trim()
+          ? Number(newInstReleasedMw)
+          : undefined,
+      isHeaderSubstation:
+        effType === 'substation' ? newInstIsHeaderSet : undefined,
+      evacuationSubstationId:
+        effType !== 'substation' ? newInstEvacSetId || undefined : undefined,
+      evacuationSubstationName:
+        effType !== 'substation'
+          ? chosenSet?.name || newInstEvacSetName.trim() || undefined
+          : undefined,
+      turbineCount:
+        effType === 'wind' && newInstTurbineCount.trim()
+          ? Number(newInstTurbineCount)
+          : undefined,
+      turbineTechnologists:
+        effType === 'wind' && newInstSelectedTechs.length > 0
+          ? newInstSelectedTechs
+          : undefined,
+      avifaunaConfig:
+        effType === 'wind'
+          ? {
+              enabled: newInstAviEnabled,
+              mode:
+                newInstAviScope === 'all_manual'
+                  ? 'manual'
+                  : 'auto',
+              scope: newInstAviScope === 'specific' ? 'specific' : 'all',
+              autoTurbineList:
+                newInstAviScope === 'all_auto'
+                  ? 'ALL'
+                  : newInstAviScope === 'specific'
+                    ? newInstAviAutoList
+                    : '',
+              manualTurbineList:
+                newInstAviScope === 'all_manual'
+                  ? 'ALL'
+                  : newInstAviScope === 'specific'
+                    ? newInstAviManualList
+                    : '',
+              technologist: newInstAviAutoTech || undefined,
+            }
+          : undefined,
+      chiropteraConfig:
+        effType === 'wind'
+          ? {
+              enabled: newInstChiroEnabled,
+              scope: newInstChiroScope,
+              turbineList:
+                newInstChiroScope === 'all' ? 'ALL' : newInstChiroList,
+              technologist: newInstChiroTech || undefined,
+            }
+          : undefined,
+      pvConfig:
+        effType === 'pv'
+          ? {
+              ctCount: newInstPvCts.trim() ? Number(newInstPvCts) : undefined,
+              invertersCount: newInstPvInverters.trim()
+                ? Number(newInstPvInverters)
+                : undefined,
+              stringBoxesCount: newInstPvStringBoxes.trim()
+                ? Number(newInstPvStringBoxes)
+                : undefined,
+              trackersCount: newInstPvTrackers.trim()
+                ? Number(newInstPvTrackers)
+                : undefined,
+              solarPanelsCount: newInstPvPanels.trim()
+                ? Number(newInstPvPanels)
+                : undefined,
+            }
+          : undefined,
+      notes: newInstNotes.trim(),
+    };
+  };
 
   const openDownloadTemplateModal = (target: TemplateDownloadTarget) => {
     setDownloadSourceSelection('empty');
@@ -396,16 +559,26 @@ export const ImportsPage: React.FC = () => {
         );
       }
 
-      const resolvedExistingId =
-        effectiveDestinationMode === 'existing'
-          ? effectiveInstId
-          : matchedExistingByNewName?.id;
-
-      if (!resolvedExistingId && !newInstName.trim()) {
-        throw new Error(
-          'Indica el nombre de la nueva instalación que deseas crear para cargar la plantilla.'
-        );
+      if (effectiveDestinationMode === 'new') {
+        if (!newInstName.trim()) {
+          throw new Error(
+            'Indica el nombre de la nueva instalación que deseas crear para cargar la plantilla.'
+          );
+        }
+        if (matchedExistingByNewName) {
+          throw new Error(
+            `Ya existe una instalación creada con el nombre «${matchedExistingByNewName.name}». Escribe un nombre nuevo que no exista o pulsa «Elegir instalación existente».`
+          );
+        }
+        if (matchedExistingByNewCode) {
+          throw new Error(
+            `El Código / Siglas «${newInstCode.trim()}» ya está en uso por «${matchedExistingByNewCode.name}». Indica unas siglas libres.`
+          );
+        }
       }
+
+      const resolvedExistingId =
+        effectiveDestinationMode === 'existing' ? effectiveInstId : undefined;
 
       if (importSection === 'wind_turbines') {
         const plan = await buildTurbinesSmartDiffPlan({
@@ -732,25 +905,67 @@ export const ImportsPage: React.FC = () => {
           `Plantilla de Instalaciones aplicada: +${res.created} creadas con todos sus elementos, ~${res.updated} actualizadas, -${res.deleted} eliminadas${res.skipped > 0 ? ` (${res.skipped} omitidas)` : ''}.`
         );
       } else if (diffModalPlan.domain === 'turbines') {
+        if (!diffModalPlan.targetInstallationExists) {
+          if (!newInstName.trim()) {
+            throw new Error('El nombre de la nueva instalación es obligatorio.');
+          }
+          if (matchedExistingByNewName) {
+            throw new Error(
+              `Ya existe una instalación llamada «${matchedExistingByNewName.name}». Elige otro nombre antes de aplicar.`
+            );
+          }
+          if (matchedExistingByNewCode) {
+            throw new Error(
+              `Las siglas «${newInstCode.trim()}» ya pertenecen a «${matchedExistingByNewCode.name}».`
+            );
+          }
+        }
+        const planWithLatestName = !diffModalPlan.targetInstallationExists
+          ? { ...diffModalPlan, targetInstallationName: newInstName.trim() }
+          : diffModalPlan;
         const res = await applyTurbinesSmartDiffPlan({
-          plan: diffModalPlan,
+          plan: planWithLatestName,
           applyDeletions: applyDeletionsInDiff,
+          newInstallationParams: !diffModalPlan.targetInstallationExists
+            ? buildNewInstallationCreateInput()
+            : undefined,
         });
         setTargetInstId(res.installationId);
         setDestinationMode('existing');
         setFeedback(
-          `Plantilla de Aerogeneradores aplicada en «${diffModalPlan.targetInstallationName}»: +${res.added} nuevos, ~${res.modified} actualizados, -${res.deleted} eliminados${res.skipped > 0 ? ` (${res.skipped} omitidos)` : ''}.`
+          `Plantilla de Aerogeneradores aplicada en «${planWithLatestName.targetInstallationName}»: +${res.added} nuevos, ~${res.modified} actualizados, -${res.deleted} eliminados${res.skipped > 0 ? ` (${res.skipped} omitidos)` : ''}.`
         );
       } else {
+        if (!diffModalPlan.targetInstallationExists) {
+          if (!newInstName.trim()) {
+            throw new Error('El nombre de la nueva instalación es obligatorio.');
+          }
+          if (matchedExistingByNewName) {
+            throw new Error(
+              `Ya existe una instalación llamada «${matchedExistingByNewName.name}». Elige otro nombre antes de aplicar.`
+            );
+          }
+          if (matchedExistingByNewCode) {
+            throw new Error(
+              `Las siglas «${newInstCode.trim()}» ya pertenecen a «${matchedExistingByNewCode.name}».`
+            );
+          }
+        }
+        const planWithLatestName = !diffModalPlan.targetInstallationExists
+          ? { ...diffModalPlan, targetInstallationName: newInstName.trim() }
+          : diffModalPlan;
         const res = await applyNetworkSmartDiffPlan({
-          plan: diffModalPlan,
+          plan: planWithLatestName,
           applyDeletions: applyDeletionsInDiff,
           newInstallationType: newInstType,
+          newInstallationParams: !diffModalPlan.targetInstallationExists
+            ? buildNewInstallationCreateInput()
+            : undefined,
         });
         setTargetInstId(res.installationId);
         setDestinationMode('existing');
         setFeedback(
-          `Plantilla de Red sincronizada en «${diffModalPlan.targetInstallationName}»: +${res.added} añadidos, ~${res.modified} modificados, -${res.deleted} eliminados.`
+          `Plantilla de Red sincronizada en «${planWithLatestName.targetInstallationName}»: +${res.added} añadidos, ~${res.modified} modificados, -${res.deleted} eliminados.`
         );
       }
       setDiffModalPlan(null);
@@ -799,12 +1014,12 @@ export const ImportsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => openDownloadTemplateModal({ family: 'network' })}
-            className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-left text-xs font-bold text-emerald-900 transition hover:bg-emerald-500/20 dark:text-emerald-200"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
           >
-            <Download className="h-4 w-4 shrink-0 text-emerald-500" />
+            <Network className="h-4 w-4 shrink-0 text-emerald-500" />
             <div>
               <span className="block">Plantilla de Red</span>
-              <span className="block text-[10px] font-normal opacity-80">
+              <span className="block text-[10px] font-normal text-slate-500">
                 Vacía o rellena por parque
               </span>
             </div>
@@ -1051,8 +1266,8 @@ export const ImportsPage: React.FC = () => {
                     </select>
                   </div>
                   {matchedExistingByNewName && (
-                    <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
-                      «{matchedExistingByNewName.name}» ya existe: al continuar se analizarán las diferencias y duplicados sobre esa instalación.
+                    <p className="rounded-lg border border-red-500/50 bg-red-500/10 px-2.5 py-1.5 text-[10.5px] font-bold text-red-700 dark:text-red-300">
+                      ⛔ La instalación «{matchedExistingByNewName.name}» ya está creada. Escribe un nombre distinto o pulsa «Elegir instalación existente».
                     </p>
                   )}
                 </div>
@@ -1243,36 +1458,710 @@ export const ImportsPage: React.FC = () => {
         </div>
       )}
 
-      {/* VENTANA EMERGENTE DE ANÁLISIS PREVIO, ANTI-DUPLICADOS CON CORRECCIÓN EN VIVO, MULTI-TECNÓLOGO Y DIFERENCIAS */}
+      {/* VENTANA EMERGENTE AMPLIA DE ANÁLISIS PREVIO, PARÁMETROS DE NUEVA INSTALACIÓN, ANTI-DUPLICADOS Y DIFERENCIAS */}
       {diffModalPlan && (
         <div
-          className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/80 p-2 backdrop-blur-sm md:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-[#223042]">
+          <div className="flex max-h-[94vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl md:p-6 xl:max-w-[1620px] dark:border-[#223042] dark:bg-[#121a24]">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3.5 dark:border-[#223042]">
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-base font-extrabold text-slate-900 md:text-lg dark:text-white">
                   Análisis Previo de Validación, Duplicados y Cambios del Excel
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Destino:{' '}
                   <strong className="text-slate-800 dark:text-slate-200">
-                    {diffModalPlan.targetInstallationName}
+                    {!diffModalPlan.targetInstallationExists &&
+                    diffModalPlan.domain !== 'installations'
+                      ? `${newInstName.trim() || diffModalPlan.targetInstallationName} (Nueva instalación a crear)`
+                      : diffModalPlan.targetInstallationName}
                   </strong>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setDiffModalPlan(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
+
+              <div className="flex items-center gap-2">
+                {!diffModalPlan.targetInstallationExists &&
+                  diffModalPlan.domain !== 'installations' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewInstParamsPanel((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/10 px-3.5 py-1.5 text-xs font-bold text-sky-900 transition hover:bg-sky-500/20 dark:text-sky-200"
+                    >
+                      <Settings2 className="h-3.5 w-3.5 text-sky-500" />
+                      <span>
+                        {showNewInstParamsPanel
+                          ? 'Ocultar parámetros de nueva instalación'
+                          : 'Parámetros de creación de nueva instalación'}
+                      </span>
+                      {showNewInstParamsPanel ? (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => setDiffModalPlan(null)}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
-            <div className="mt-4 space-y-4 text-xs">
+            <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
+              {/* BLOQUE DESPLEGABLE DE PARÁMETROS COMPLETOS DE NUEVA INSTALACIÓN (IDÉNTICO A LA SECCIÓN INSTALACIONES) */}
+              {!diffModalPlan.targetInstallationExists &&
+                diffModalPlan.domain !== 'installations' && (
+                  <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#223042] dark:bg-[#151f2c]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Settings2 className="h-4 w-4 text-emerald-500" />
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          Nueva instalación a crear:{' '}
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            {newInstName.trim() || '(Sin nombre)'}
+                          </span>{' '}
+                          ·{' '}
+                          {
+                            INSTALLATION_TYPE_LABELS[
+                              importSection === 'wind_turbines'
+                                ? 'wind'
+                                : newInstType
+                            ]
+                          }
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewInstParamsPanel((v) => !v)}
+                        className="text-xs font-bold text-sky-600 hover:underline dark:text-sky-400"
+                      >
+                        {showNewInstParamsPanel
+                          ? 'Contraer parámetros ▲'
+                          : 'Editar todos los parámetros de la instalación ▼'}
+                      </button>
+                    </div>
+
+                    {(matchedExistingByNewName ||
+                      matchedExistingByNewCode ||
+                      !newInstName.trim()) && (
+                      <div className="rounded-xl border border-red-500/55 bg-red-500/15 px-3 py-2 text-xs font-bold text-red-800 dark:text-red-200">
+                        {!newInstName.trim() && (
+                          <div>
+                            ⛔ El nombre de la nueva instalación es obligatorio.
+                          </div>
+                        )}
+                        {matchedExistingByNewName && (
+                          <div>
+                            ⛔ Ya existe una instalación con el nombre «
+                            {matchedExistingByNewName.name}». Indica un nombre
+                            libre para poder crearla.
+                          </div>
+                        )}
+                        {matchedExistingByNewCode && (
+                          <div>
+                            ⛔ El Código / Siglas «{newInstCode.trim()}» ya está
+                            en uso por «{matchedExistingByNewCode.name}».
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {showNewInstParamsPanel && (
+                      <div className="space-y-3.5 border-t border-slate-200 pt-3.5 dark:border-[#223042]">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                          <div className="sm:col-span-2 lg:col-span-2">
+                            <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                              Nombre de la instalación / parque *
+                            </label>
+                            <input
+                              type="text"
+                              value={newInstName}
+                              onChange={(e) => setNewInstName(e.target.value)}
+                              placeholder="Ej. PE Saso Plano / PFV Aljarafe"
+                              className={`mt-1 w-full rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                                matchedExistingByNewName || !newInstName.trim()
+                                  ? 'border-red-500 bg-red-500/10 text-red-800 dark:text-red-200'
+                                  : 'border-slate-300 bg-white text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white'
+                              }`}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                              Código / Siglas
+                            </label>
+                            <input
+                              type="text"
+                              value={newInstCode}
+                              onChange={(e) =>
+                                setNewInstCode(e.target.value.toUpperCase())
+                              }
+                              placeholder="Ej. ESP / ALJ"
+                              className={`mt-1 w-full rounded-xl border px-3 py-1.5 font-mono text-xs font-bold ${
+                                matchedExistingByNewCode
+                                  ? 'border-red-500 bg-red-500/10 text-red-800 dark:text-red-200'
+                                  : 'border-slate-300 bg-white text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white'
+                              }`}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                              Tipología *
+                            </label>
+                            <select
+                              disabled={importSection === 'wind_turbines'}
+                              value={
+                                importSection === 'wind_turbines'
+                                  ? 'wind'
+                                  : newInstType
+                              }
+                              onChange={(e) =>
+                                setNewInstType(
+                                  e.target.value as InstallationType
+                                )
+                              }
+                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                            >
+                              {[...INSTALLATION_TYPES]
+                                .sort((a, b) =>
+                                  INSTALLATION_TYPE_LABELS[a].localeCompare(
+                                    INSTALLATION_TYPE_LABELS[b],
+                                    'es'
+                                  )
+                                )
+                                .map((t) => (
+                                  <option key={t} value={t}>
+                                    {INSTALLATION_TYPE_LABELS[t]}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                              Potencia Nominal (MW)
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={newInstNominalMw}
+                              onChange={(e) =>
+                                setNewInstNominalMw(e.target.value)
+                              }
+                              placeholder="Ej. 50"
+                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                            />
+                          </div>
+
+                          {(importSection === 'wind_turbines'
+                            ? 'wind'
+                            : newInstType) !== 'substation' ? (
+                            <div>
+                              <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                                Potencia Liberada (MW)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={newInstReleasedMw}
+                                onChange={(e) =>
+                                  setNewInstReleasedMw(e.target.value)
+                                }
+                                placeholder="Ej. 48.5"
+                                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                                ¿SET de Cabecera?
+                              </label>
+                              <select
+                                value={newInstIsHeaderSet ? 'SI' : 'NO'}
+                                onChange={(e) =>
+                                  setNewInstIsHeaderSet(e.target.value === 'SI')
+                                }
+                                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                              >
+                                <option value="NO">NO (SET Planta)</option>
+                                <option value="SI">SÍ (SET Cabecera)</option>
+                              </select>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          <div className="lg:col-span-2">
+                            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                              Ubicación / Provincia (autocompletado España)
+                            </label>
+                            <SpainLocationAutocomplete
+                              value={newInstLocation}
+                              onChange={setNewInstLocation}
+                              placeholder="Escribe municipio o provincia…"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                              Estado
+                            </label>
+                            <select
+                              value={newInstStatus}
+                              onChange={(e) =>
+                                setNewInstStatus(
+                                  e.target.value as ValidationStatus
+                                )
+                              }
+                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                            >
+                              {VALIDATION_STATUSES.map((st) => (
+                                <option key={st} value={st}>
+                                  {VALIDATION_STATUS_LABELS[st]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {(importSection === 'wind_turbines'
+                            ? 'wind'
+                            : newInstType) !== 'substation' && (
+                            <div>
+                              <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                                SET asociada donde evacúa
+                              </label>
+                              <div className="mt-1 flex gap-1.5">
+                                <select
+                                  value={newInstEvacSetId}
+                                  onChange={(e) =>
+                                    setNewInstEvacSetId(e.target.value)
+                                  }
+                                  className="w-1/2 rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                >
+                                  <option value="">Manual / Ninguna</option>
+                                  {substationInstallations.map((sub) => (
+                                    <option key={sub.id} value={sub.id}>
+                                      {sub.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="text"
+                                  disabled={Boolean(newInstEvacSetId)}
+                                  value={newInstEvacSetName}
+                                  onChange={(e) =>
+                                    setNewInstEvacSetName(e.target.value)
+                                  }
+                                  placeholder="O nombre SET…"
+                                  className="w-1/2 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:opacity-50 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {(importSection === 'wind_turbines'
+                          ? 'wind'
+                          : newInstType) === 'wind' && (
+                          <div className="space-y-3 rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
+                            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                              <div>
+                                <label className="block font-bold text-slate-800 dark:text-slate-200">
+                                  Número de aerogeneradores
+                                </label>
+                                <select
+                                  value={newInstTurbineCount}
+                                  onChange={(e) =>
+                                    setNewInstTurbineCount(e.target.value)
+                                  }
+                                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                >
+                                  <option value="">—</option>
+                                  {Array.from({ length: 120 }, (_, i) => i + 1).map(
+                                    (n) => (
+                                      <option key={n} value={String(n)}>
+                                        {n}
+                                      </option>
+                                    )
+                                  )}
+                                </select>
+                              </div>
+
+                              <div className="lg:col-span-2">
+                                <label className="block font-bold text-slate-800 dark:text-slate-200">
+                                  Tecnólogos de máquinas del parque (A–Z, múltiples)
+                                </label>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {sortedNewInstWindTechs.map((tech) => {
+                                    const active =
+                                      newInstSelectedTechs.includes(tech);
+                                    return (
+                                      <button
+                                        key={tech}
+                                        type="button"
+                                        onClick={() =>
+                                          setNewInstSelectedTechs((prev) =>
+                                            prev.includes(tech)
+                                              ? prev.filter((x) => x !== tech)
+                                              : [...prev, tech]
+                                          )
+                                        }
+                                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                                          active
+                                            ? 'border-emerald-500 bg-emerald-500 text-slate-950 shadow-sm'
+                                            : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-500/60 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-300'
+                                        }`}
+                                      >
+                                        {tech}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <div className="mt-2 flex gap-2">
+                                  <input
+                                    type="text"
+                                    value={newInstCustomTechInput}
+                                    onChange={(e) =>
+                                      setNewInstCustomTechInput(e.target.value)
+                                    }
+                                    placeholder="Escribir otro tecnólogo manual…"
+                                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1 text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const c = newInstCustomTechInput.trim();
+                                      if (!c) return;
+                                      setNewInstSelectedTechs((prev) =>
+                                        prev.includes(c) ? prev : [...prev, c]
+                                      );
+                                      setNewInstCustomTechInput('');
+                                    }}
+                                    className="rounded-xl border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:border-emerald-500 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-200"
+                                  >
+                                    Añadir
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-[#223042] dark:bg-[#121a24]">
+                                <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
+                                  <input
+                                    type="checkbox"
+                                    checked={newInstAviEnabled}
+                                    onChange={(e) =>
+                                      setNewInstAviEnabled(e.target.checked)
+                                    }
+                                    className="h-4 w-4 rounded text-sky-500"
+                                  />
+                                  <span className="text-sky-500">
+                                    {renderIconBySpec('bird_avifauna', 'h-4 w-4')}
+                                  </span>
+                                  <span>Avifauna</span>
+                                </label>
+
+                                {newInstAviEnabled && (
+                                  <div className="space-y-2 pt-1">
+                                    <div className="flex flex-wrap gap-3 text-[11px] font-semibold">
+                                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                        <input
+                                          type="radio"
+                                          checked={
+                                            newInstAviScope === 'specific'
+                                          }
+                                          onChange={() =>
+                                            setNewInstAviScope('specific')
+                                          }
+                                        />
+                                        <span>Aeros específicos</span>
+                                      </label>
+                                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                        <input
+                                          type="radio"
+                                          checked={
+                                            newInstAviScope === 'all_auto'
+                                          }
+                                          onChange={() =>
+                                            setNewInstAviScope('all_auto')
+                                          }
+                                        />
+                                        <span>Todos Automático</span>
+                                      </label>
+                                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                        <input
+                                          type="radio"
+                                          checked={
+                                            newInstAviScope === 'all_manual'
+                                          }
+                                          onChange={() =>
+                                            setNewInstAviScope('all_manual')
+                                          }
+                                        />
+                                        <span>Todos Manual</span>
+                                      </label>
+                                    </div>
+
+                                    {newInstAviScope === 'specific' && (
+                                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/5 p-2">
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                                              AUTOMÁTICA
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setNewInstFaunaPickerMode(
+                                                  'avi_auto'
+                                                )
+                                              }
+                                              className="rounded bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-slate-950"
+                                            >
+                                              Elegir aeros…
+                                            </button>
+                                          </div>
+                                          <p className="mt-1 font-mono text-[10px] text-slate-500">
+                                            {newInstAviAutoList || 'Ninguno'}
+                                          </p>
+                                        </div>
+                                        <div className="rounded-lg border border-amber-500/35 bg-amber-500/5 p-2">
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">
+                                              MANUAL
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setNewInstFaunaPickerMode(
+                                                  'avi_manual'
+                                                )
+                                              }
+                                              className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-slate-950"
+                                            >
+                                              Elegir aeros…
+                                            </button>
+                                          </div>
+                                          <p className="mt-1 font-mono text-[10px] text-slate-500">
+                                            {newInstAviManualList || 'Ninguno'}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    <select
+                                      value={newInstAviAutoTech}
+                                      onChange={(e) =>
+                                        setNewInstAviAutoTech(e.target.value)
+                                      }
+                                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="">
+                                        — Tecnólogo Avifauna Automática —
+                                      </option>
+                                      {[...DEFAULT_AVIFAUNA_TECHNOLOGISTS]
+                                        .sort((a, b) => a.localeCompare(b, 'es'))
+                                        .map((t) => (
+                                          <option key={t} value={t}>
+                                            {t}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-[#223042] dark:bg-[#121a24]">
+                                <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
+                                  <input
+                                    type="checkbox"
+                                    checked={newInstChiroEnabled}
+                                    onChange={(e) =>
+                                      setNewInstChiroEnabled(e.target.checked)
+                                    }
+                                    className="h-4 w-4 rounded text-purple-500"
+                                  />
+                                  <span className="text-purple-400">
+                                    {renderIconBySpec(
+                                      'bat_chiroptera',
+                                      'h-4 w-4'
+                                    )}
+                                  </span>
+                                  <span>Quirópteros</span>
+                                </label>
+
+                                {newInstChiroEnabled && (
+                                  <div className="space-y-2 pt-1">
+                                    <div className="flex flex-wrap gap-3 text-[11px] font-semibold">
+                                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                        <input
+                                          type="radio"
+                                          checked={newInstChiroScope === 'all'}
+                                          onChange={() =>
+                                            setNewInstChiroScope('all')
+                                          }
+                                        />
+                                        <span>Todos los aeros</span>
+                                      </label>
+                                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                        <input
+                                          type="radio"
+                                          checked={
+                                            newInstChiroScope === 'specific'
+                                          }
+                                          onChange={() =>
+                                            setNewInstChiroScope('specific')
+                                          }
+                                        />
+                                        <span>Aeros específicos</span>
+                                      </label>
+                                    </div>
+
+                                    {newInstChiroScope === 'specific' && (
+                                      <div className="flex items-center justify-between rounded-lg border border-purple-500/35 bg-purple-500/5 p-2">
+                                        <span className="font-mono text-[10px]">
+                                          {newInstChiroList || 'Ninguno'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setNewInstFaunaPickerMode('chiro')
+                                          }
+                                          className="rounded bg-purple-500 px-2 py-0.5 text-[10px] font-bold text-white"
+                                        >
+                                          Elegir aeros…
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    <select
+                                      value={newInstChiroTech}
+                                      onChange={(e) =>
+                                        setNewInstChiroTech(e.target.value)
+                                      }
+                                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                                    >
+                                      <option value="">
+                                        — Tecnólogo Quirópteros —
+                                      </option>
+                                      {[...DEFAULT_CHIROPTERA_TECHNOLOGISTS]
+                                        .sort((a, b) => a.localeCompare(b, 'es'))
+                                        .map((t) => (
+                                          <option key={t} value={t}>
+                                            {t}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {newInstType === 'pv' &&
+                          importSection !== 'wind_turbines' && (
+                            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white/80 p-3.5 sm:grid-cols-5 dark:border-[#223042] dark:bg-[#182230]">
+                              <div>
+                                <label className="block text-[11px] font-semibold">
+                                  Nº CTs
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={newInstPvCts}
+                                  onChange={(e) =>
+                                    setNewInstPvCts(e.target.value)
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold">
+                                  Nº Inversores
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={newInstPvInverters}
+                                  onChange={(e) =>
+                                    setNewInstPvInverters(e.target.value)
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold">
+                                  Nº StringBox
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={newInstPvStringBoxes}
+                                  onChange={(e) =>
+                                    setNewInstPvStringBoxes(e.target.value)
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold">
+                                  Nº Trackers
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={newInstPvTrackers}
+                                  onChange={(e) =>
+                                    setNewInstPvTrackers(e.target.value)
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold">
+                                  Paneles solares
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={newInstPvPanels}
+                                  onChange={(e) =>
+                                    setNewInstPvPanels(e.target.value)
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                            Observaciones de la instalación (opcional)
+                          </label>
+                          <input
+                            type="text"
+                            value={newInstNotes}
+                            onChange={(e) => setNewInstNotes(e.target.value)}
+                            placeholder="Notas generales de la planta…"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               {/* Resumen numérico */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
@@ -1408,7 +2297,7 @@ export const ImportsPage: React.FC = () => {
               )}
 
               {/* Listado detallado fila por fila con validación, subsanación en vivo de duplicados y reparto multi-tecnólogo */}
-              <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-[#223042]">
+              <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 dark:border-[#223042]">
                 {diffModalPlan.entries.map((it) => {
                   const isSkipped = it.duplicateResolution === 'skip_row';
                   const isBlockedDup =
@@ -2209,6 +3098,11 @@ export const ImportsPage: React.FC = () => {
                     importing ||
                     planSummaryStats.unresolvedDuplicates > 0 ||
                     planSummaryStats.unresolvedErrors > 0 ||
+                    (!diffModalPlan.targetInstallationExists &&
+                      diffModalPlan.domain !== 'installations' &&
+                      (!newInstName.trim() ||
+                        Boolean(matchedExistingByNewName) ||
+                        Boolean(matchedExistingByNewCode))) ||
                     (applyDeletionsInDiff &&
                       diffModalPlan.deleted.length > 0 &&
                       typedChallengeCode.trim().toUpperCase() !==
@@ -2227,6 +3121,51 @@ export const ImportsPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {newInstFaunaPickerMode && (
+        <TurbineChecklistPickerModal
+          open
+          title={
+            newInstFaunaPickerMode === 'avi_auto'
+              ? 'Seleccionar aerogeneradores — Avifauna AUTOMÁTICA'
+              : newInstFaunaPickerMode === 'avi_manual'
+                ? 'Seleccionar aerogeneradores — Avifauna MANUAL'
+                : 'Seleccionar aerogeneradores — Quirópteros'
+          }
+          subtitle="Marca los aerogeneradores de la nueva instalación equipados con este sistema:"
+          totalTurbineCount={Number(newInstTurbineCount) || 20}
+          selectedListString={
+            newInstFaunaPickerMode === 'avi_auto'
+              ? newInstAviAutoList
+              : newInstFaunaPickerMode === 'avi_manual'
+                ? newInstAviManualList
+                : newInstChiroList
+          }
+          lockedListString={
+            newInstFaunaPickerMode === 'avi_auto'
+              ? newInstAviManualList
+              : newInstFaunaPickerMode === 'avi_manual'
+                ? newInstAviAutoList
+                : ''
+          }
+          lockedReasonLabel={
+            newInstFaunaPickerMode === 'avi_auto'
+              ? 'En Manual'
+              : 'En Automática'
+          }
+          onAccept={(nextStr) => {
+            if (newInstFaunaPickerMode === 'avi_auto') {
+              setNewInstAviAutoList(nextStr);
+            } else if (newInstFaunaPickerMode === 'avi_manual') {
+              setNewInstAviManualList(nextStr);
+            } else {
+              setNewInstChiroList(nextStr);
+            }
+            setNewInstFaunaPickerMode(null);
+          }}
+          onClose={() => setNewInstFaunaPickerMode(null)}
+        />
       )}
 
       {/* Modal de checks para repartir aerogeneradores entre varios tecnólogos durante el análisis del Excel eólico */}

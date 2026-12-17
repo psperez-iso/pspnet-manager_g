@@ -522,7 +522,8 @@ export const InventoryPage: React.FC = () => {
         const customTextCol = getDeviceEffectiveTextColor(
           dev.role,
           dev.textColorOverride,
-          settings?.roleTextColors
+          settings?.roleTextColors,
+          settings?.customDeviceTypes
         );
         return (
           <div

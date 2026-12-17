@@ -788,13 +788,21 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                         iconOverride={d.iconOverride}
                         roleDefaultIcons={d.roleDefaultIcons}
                         customDeviceTypes={d.customDeviceTypes}
-                        accentColor={zone.colorHex}
+                        accentColor={d.textColor || zone.colorHex}
                         size="sm"
                       />
                     )}
                     {d.showDeviceNames ? (
                       <span className="text-[11px] font-extrabold tracking-wide text-slate-900 dark:text-white">
-                        {zIdx === 0 && <span>{d.name} </span>}
+                        {zIdx === 0 && (
+                          <span
+                            style={
+                              d.textColor ? { color: d.textColor } : undefined
+                            }
+                          >
+                            {d.name}{' '}
+                          </span>
+                        )}
                         {d.showVlans && (
                           <span style={{ color: zone.colorHex }}>
                             {zIdx === 0 ? `· ${zone.vlanTitle}` : zone.vlanTitle}

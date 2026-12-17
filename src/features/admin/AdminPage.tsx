@@ -1769,7 +1769,7 @@ export const AdminPage: React.FC = () => {
           </div>
 
           {/* 4. Líneas de Interconexión entre plantas (por defecto rosa #ec4899 y etiqueta «enlace») */}
-          <div className="space-y-2.5 rounded-xl border border-pink-500/35 bg-pink-500/[0.04] p-3.5 text-xs dark:border-pink-500/30 dark:bg-[#182230]">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="block font-bold text-slate-900 dark:text-white">

@@ -26,6 +26,7 @@ import {
 import {
   evaluateIpCoherence,
   resolveNetworkColor,
+  sortByCorporateTechnicalIpv4Priority,
 } from '../../domain/ipv4/ipv4Engine';
 import type { IpCategory } from '../../domain/models/catalogs';
 
@@ -355,7 +356,10 @@ export class DeviceRepository {
         ? deviceMap.get(dev.clusterParentId)?.name
         : undefined;
       const ipSummaries = ipsByDevice.get(dev.id) ?? [];
-      const ipBadges = badgesByDevice.get(dev.id) ?? [];
+      const ipBadges = sortByCorporateTechnicalIpv4Priority(
+        badgesByDevice.get(dev.id) ?? [],
+        (b) => b.address
+      );
 
       if (q) {
         const customText = Object.entries(dev.customFields)

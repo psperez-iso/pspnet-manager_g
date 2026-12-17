@@ -47,13 +47,13 @@ export const PortSelectorControl: React.FC<PortSelectorControlProps> = ({
   );
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex min-w-0 items-center gap-1.5">
       <select
         aria-label={`${labelPrefix} tipo`}
         disabled={disabled}
         value={portType}
         onChange={(e) => onChangePortType(e.target.value as CablePortType)}
-        className="w-[138px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+        className="w-[130px] shrink-0 truncate rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
       >
         {CABLE_PORT_TYPES.map((pt) => (
           <option key={pt} value={pt}>
@@ -62,7 +62,7 @@ export const PortSelectorControl: React.FC<PortSelectorControlProps> = ({
         ))}
       </select>
 
-      <div className="relative flex-1">
+      <div className="relative min-w-0 flex-1">
         <input
           type="text"
           list={listId}
@@ -71,7 +71,7 @@ export const PortSelectorControl: React.FC<PortSelectorControlProps> = ({
           onChange={(e) => onChangePortNumberText(e.target.value)}
           placeholder={isCom ? '1–10' : '1–48'}
           aria-label={`${labelPrefix} número`}
-          className="w-full min-w-[68px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
+          className="w-full min-w-[54px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
         />
         <datalist id={listId}>
           {numericOptions.map((num) => (

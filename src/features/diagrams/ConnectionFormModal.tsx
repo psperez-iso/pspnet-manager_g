@@ -613,28 +613,16 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           </div>
 
           {/* Extremo B (Destino — misma planta o Interconexión con otra instalación) */}
-          <div
-            className={`rounded-xl border p-3.5 ${
-              isInterPlantLink
-                ? 'border-pink-500/45 bg-pink-500/[0.05] dark:bg-[#182230]'
-                : 'border-slate-200 bg-slate-50/70 dark:border-[#223042] dark:bg-[#182230]'
-            }`}
-          >
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`block text-xs font-bold uppercase ${
-                  isInterPlantLink
-                    ? 'text-pink-600 dark:text-pink-400'
-                    : 'text-sky-700 dark:text-sky-400'
-                }`}
-              >
+              <span className="block text-xs font-bold text-sky-700 uppercase dark:text-sky-400">
                 {isInterPlantLink
                   ? 'Extremo Destino (Interconexión con otra planta)'
                   : 'Extremo Destino'}
               </span>
 
               {allInstallationsInDb.length > 1 && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-pink-700 dark:text-pink-300">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-sky-700 dark:text-sky-300">
                   <input
                     type="checkbox"
                     disabled={readOnly || submitting}
@@ -658,7 +646,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                         setTargetInstallationId(effectiveSourceInstallationId);
                       }
                     }}
-                    className="h-3.5 w-3.5 rounded text-pink-500"
+                    className="h-3.5 w-3.5 rounded text-emerald-500"
                   />
                   <Link2 className="h-3.5 w-3.5" />
                   <span>Interconexión con otra instalación</span>
@@ -679,7 +667,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                     setTargetDeviceId('');
                     setTargetInterfaceId('');
                   }}
-                  className="mt-1 w-full rounded-xl border border-pink-500/45 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:bg-[#121a24] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-white"
                 >
                   <option value="">— Selecciona instalación vecina —</option>
                   {allInstallationsInDb

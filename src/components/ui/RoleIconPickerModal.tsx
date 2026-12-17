@@ -94,7 +94,17 @@ export const RoleIconPickerModal: React.FC<RoleIconPickerModalProps> = ({
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#223042] dark:bg-[#121a24]">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#223042]">
           <div className="flex items-center gap-3">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+            <span
+              style={
+                textColor
+                  ? {
+                      backgroundColor: `${textColor}22`,
+                      color: textColor,
+                    }
+                  : undefined
+              }
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500"
+            >
               {renderIconBySpec(selectedIcon, 'h-5 w-5')}
             </span>
             <div>
