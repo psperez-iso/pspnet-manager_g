@@ -111,7 +111,7 @@ function getEpistemicVisualStyle(kind: EpistemicStatementKind): {
           'border-slate-300 bg-slate-100/70 dark:border-[#2a3a4e] dark:bg-[#182230]',
         badgeCls:
           'bg-slate-200 text-slate-800 dark:bg-[#212e40] dark:text-slate-200 border-slate-400/40',
-        icon: <HelpCircle className="h-4 w-4 text-slate-500" />,
+        icon: <HelpCircle className="h-4 w-4 text-slate-500 dark:text-slate-400" />,
       };
   }
 }
@@ -617,7 +617,7 @@ export const LocalAssistantPage: React.FC = () => {
               </div>
 
               {installations.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Crea o importa primero una instalación para iniciar diagnósticos guiados.
                 </p>
               ) : (
@@ -702,7 +702,7 @@ export const LocalAssistantPage: React.FC = () => {
                         </option>
                       ))}
                     </select>
-                    <span className="mt-1 block text-[10.5px] text-slate-500">
+                    <span className="mt-1 block text-[10.5px] text-slate-500 dark:text-slate-400">
                       {
                         GUIDED_DIAGNOSTIC_PRESETS.find(
                           (p) => p.key === diagPresetKey
@@ -751,7 +751,7 @@ export const LocalAssistantPage: React.FC = () => {
               </h2>
 
               {allSessions.length === 0 ? (
-                <p className="py-4 text-center text-xs text-slate-500">
+                <p className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
                   Aún no hay sesiones de diagnóstico registradas.
                 </p>
               ) : (
@@ -803,7 +803,7 @@ export const LocalAssistantPage: React.FC = () => {
                           <p className="mt-1 line-clamp-2 font-medium text-slate-700 dark:text-slate-300">
                             {sess.symptom}
                           </p>
-                          <span className="mt-1 block font-mono text-[10px] text-slate-500">
+                          <span className="mt-1 block font-mono text-[10px] text-slate-500 dark:text-slate-400">
                             {okCnt}/{sess.checks.length} OK
                             {failCnt > 0 ? ` · ${failCnt} fallo(s)` : ''} ·{' '}
                             {formatDateTimeEs(sess.updatedAt)}

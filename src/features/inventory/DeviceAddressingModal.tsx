@@ -654,7 +654,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
                   />
                   {parsedPreviewPrefix !== null && (
-                    <span className="mt-0.5 block font-mono text-[10px] text-slate-500">
+                    <span className="mt-0.5 block font-mono text-[10px] text-slate-500 dark:text-slate-400">
                       /{parsedPreviewPrefix} ({prefixToMask(parsedPreviewPrefix)})
                     </span>
                   )}
@@ -875,7 +875,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                           <span className="font-mono text-sm font-bold text-slate-900 dark:text-white">
                             {item.ip.address}/{item.ip.prefixLength}
                           </span>
-                          <span className="font-mono text-[11px] text-slate-500">
+                          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                             ({item.subnetMask})
                           </span>
                           <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-800 dark:bg-[#212e40] dark:text-slate-200">
@@ -1309,7 +1309,7 @@ export const DeviceAddressingModal: React.FC<DeviceAddressingModalProps> = ({
                         )}
 
                         {iface.notes && (
-                          <span className="block text-[11px] text-slate-500">
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                             {iface.notes}
                           </span>
                         )}

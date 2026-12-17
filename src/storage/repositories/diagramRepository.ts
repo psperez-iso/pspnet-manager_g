@@ -401,6 +401,7 @@ export class DiagramRepository {
     mode: DiagramCabinetViewMode;
     compactSimpleNodes: boolean;
     resizedPlantFrameId?: string;
+    tightenPlantFrameIds?: Set<string>;
   }): Promise<void> {
     const {
       sharedInstallationIds,
@@ -408,6 +409,7 @@ export class DiagramRepository {
       mode,
       compactSimpleNodes,
       resizedPlantFrameId,
+      tightenPlantFrameIds,
     } = params;
 
     const orderedIds = await this.orderInterconnectedPlantsChain(
@@ -615,6 +617,19 @@ export class DiagramRepository {
       const reqRight = Math.round(maxX + padX);
       const reqBottom = Math.round(maxY + padBottom);
 
+      const forceSnug = Boolean(tightenPlantFrameIds?.has(instId));
+      if (forceSnug) {
+        layouts[frameKey] = {
+          ...curFrame,
+          x: reqLeft,
+          y: reqTop,
+          width: Math.max(400, reqRight - reqLeft),
+          height: Math.max(280, reqBottom - reqTop),
+          manualSize: false,
+        };
+        return;
+      }
+
       const curLeft = curFrame.x;
       const curTop = curFrame.y;
       const curRight = curFrame.x + (curFrame.width ?? 860);
@@ -629,13 +644,13 @@ export class DiagramRepository {
         ...curFrame,
         x: finalLeft,
         y: finalTop,
-        width: Math.max(420, finalRight - finalLeft),
-        height: Math.max(300, finalBottom - finalTop),
+        width: Math.max(400, finalRight - finalLeft),
+        height: Math.max(280, finalBottom - finalTop),
       };
     });
 
-    // 2. Evitar solapamiento entre recuadros `plant::` de distintas instalaciones (manteniendo pasillo >= 160 px para líneas inter-planta)
-    const minPlantCorridorGap = 160;
+    // 2. Evitar solapamiento físico real entre recuadros `plant::` de distintas instalaciones (manteniendo pasillo compacto de 120 px)
+    const minPlantCorridorGap = 120;
     const frameEntries = orderedIds
       .map((instId) => ({
         instId,
@@ -656,14 +671,14 @@ export class DiagramRepository {
         const fbW = fb.width ?? 860;
         const fbH = fb.height ?? 560;
 
-        const overlapX =
-          Math.min(fa.x + faW + minPlantCorridorGap, fb.x + fbW + minPlantCorridorGap) -
-          Math.max(fa.x, fb.x);
-        const overlapY =
-          Math.min(fa.y + faH + 90, fb.y + fbH + 90) -
-          Math.max(fa.y, fb.y);
+        // Comprobar intersección real con margen vertical de 40 px y pasillo horizontal de 120 px
+        const intersectsX =
+          fa.x < fb.x + fbW + minPlantCorridorGap &&
+          fb.x < fa.x + faW + minPlantCorridorGap;
+        const intersectsY =
+          fa.y < fb.y + fbH + 40 && fb.y < fa.y + faH + 40;
 
-        if (overlapX > minPlantCorridorGap && overlapY > 90) {
+        if (intersectsX && intersectsY) {
           const shiftX = Math.round(fa.x + faW + minPlantCorridorGap - fb.x);
           if (shiftX > 0) {
             fb.x += shiftX;
@@ -694,10 +709,10 @@ export class DiagramRepository {
     );
     const combined: Record<string, NodeLayoutEntry> = {};
     let cursorX = 80;
-    const plantGapX = 220;
-    const padX = 60;
-    const padTop = 92;
-    const padBottom = 56;
+    const plantGapX = 130;
+    const padX = 48;
+    const padTop = 84;
+    const padBottom = 46;
 
     for (const instId of orderedIds) {
       const [devs, grps, conns, hints] = await Promise.all([
@@ -716,11 +731,26 @@ export class DiagramRepository {
           (!c.targetInstallationId || c.targetInstallationId === instId)
       );
 
+      // IMPORTANTE: pasar únicamente el flag `hidden` (sin arrastrar coordenadas X/Y globales ni anchos manuales inflados)
+      // para que cada planta calcule su geometría local limpia y ceñida antes de trasladarse a su columna `cursorX`!
+      const cleanHiddenOnlyLayouts: Record<string, NodeLayoutEntry> = {};
+      for (const d of devs) {
+        if (existingLayouts[d.id]?.hidden) {
+          cleanHiddenOnlyLayouts[d.id] = {
+            entityId: d.id,
+            entityKind: 'device',
+            x: 0,
+            y: 0,
+            hidden: true,
+          };
+        }
+      }
+
       const raw = computeDeterministicAutoLayout({
         devices: devs,
         groups: grps,
         connections: intraConns,
-        existingLayouts,
+        existingLayouts: cleanHiddenOnlyLayouts,
         options: {
           viewMode: mode,
           compactSimpleNodes,
@@ -830,25 +860,18 @@ export class DiagramRepository {
         };
       }
 
-      const frameW = Math.max(440, Math.round(maxX - minX + padX * 2));
-      const frameH = Math.max(320, Math.round(maxY - minY + padTop + padBottom));
+      const frameW = Math.max(420, Math.round(maxX - minX + padX * 2));
+      const frameH = Math.max(300, Math.round(maxY - minY + padTop + padBottom));
       const frameKey = `plant::${instId}`;
-      const prevFrame = existingLayouts[frameKey];
 
       combined[frameKey] = {
         entityId: frameKey,
         entityKind: 'plant_frame',
         x: Math.round(cursorX),
         y: 110,
-        width:
-          prevFrame?.manualSize && prevFrame.width
-            ? Math.max(frameW, prevFrame.width)
-            : frameW,
-        height:
-          prevFrame?.manualSize && prevFrame.height
-            ? Math.max(frameH, prevFrame.height)
-            : frameH,
-        manualSize: prevFrame?.manualSize ?? false,
+        width: frameW,
+        height: frameH,
+        manualSize: false,
         hidden: false,
       };
 
@@ -959,6 +982,111 @@ export class DiagramRepository {
     const updated = this.normalizeDiagram({
       ...existing,
       plantFrameLabels: nextMap,
+      updatedAt: nowIso(),
+    });
+    await this.database.diagrams.put(updated);
+    return updated;
+  }
+
+  /**
+   * Ciñe y ajusta el recuadro `plant::<targetInstallationId>` exactamente alrededor de los dispositivos
+   * y armarios que alberga esa instalación en el modo activo del esquema interconectado.
+   */
+  async compactPlantFrameInSharedDiagram(
+    diagramId: string,
+    targetInstallationId: string,
+    targetViewMode?: DiagramCabinetViewMode
+  ): Promise<Diagram> {
+    this.database.assertWritable();
+    if (this.database === db) {
+      await appActionUndoService.captureBeforeAction(
+        'Ceñir recuadro de instalación en esquema interconectado'
+      );
+    }
+    const rawExisting = await this.database.diagrams.get(diagramId);
+    if (!rawExisting) throw new Error('Esquema no encontrado.');
+    const existing = this.normalizeDiagram(rawExisting);
+    const mode = targetViewMode ?? existing.viewMode ?? 'with_cabinets';
+    if (existing.lockedModes?.[mode] || !existing.isSharedDiagram) {
+      return existing;
+    }
+
+    const nextLayouts = { ...getDiagramModeNodeLayouts(existing, mode) };
+    const modeFlags = getDiagramModeLayerFlags(existing, mode);
+    const compactSimpleNodes =
+      mode === 'simple' ||
+      (!modeFlags.showDeviceNames && !modeFlags.showDeviceIps);
+
+    // Si estamos en modo Con armarios, ceñir primero los armarios desplegados de esa instalación para un ajuste limpio
+    if (mode === 'with_cabinets') {
+      const [pDevs, pGrps, pConns] = await Promise.all([
+        this.database.devices
+          .where('installationId')
+          .equals(targetInstallationId)
+          .toArray(),
+        this.database.groups
+          .where('installationId')
+          .equals(targetInstallationId)
+          .toArray(),
+        this.database.connections
+          .where('installationId')
+          .equals(targetInstallationId)
+          .toArray(),
+      ]);
+      const visDevs = pDevs.filter((d) => !d.isHidden);
+      const devMap = new Map(visDevs.map((d) => [d.id, d]));
+      const rootDevs = visDevs.filter(
+        (d) => resolveRootHostDeviceId(d.id, devMap) === d.id
+      );
+      const childCountMap = new Map<string, number>();
+      for (const d of visDevs) {
+        if (d.parentDeviceId && devMap.has(d.parentDeviceId)) {
+          const r = resolveRootHostDeviceId(d.id, devMap);
+          if (r !== d.id) childCountMap.set(r, (childCountMap.get(r) ?? 0) + 1);
+        }
+      }
+      const degMap = new Map<string, number>();
+      for (const c of pConns) {
+        const s = resolveRootHostDeviceId(c.sourceDeviceId, devMap);
+        const t = resolveRootHostDeviceId(c.targetDeviceId, devMap);
+        if (s === t) continue;
+        degMap.set(s, (degMap.get(s) ?? 0) + 1);
+        degMap.set(t, (degMap.get(t) ?? 0) + 1);
+      }
+
+      for (const grp of pGrps.filter((g) => !g.hidden && !g.collapsed)) {
+        const env = computeExpandedGroupEnvelope({
+          groupId: grp.id,
+          devices: rootDevs,
+          layouts: nextLayouts,
+          degMap,
+          childCountMap,
+          forceTighten: true,
+          compactMode: compactSimpleNodes,
+        });
+        if (env) {
+          nextLayouts[grp.id] = env;
+        }
+      }
+    }
+
+    await this.enforceSharedPlantContainmentAndNonOverlap({
+      sharedInstallationIds: existing.sharedInstallationIds ?? [
+        targetInstallationId,
+      ],
+      layouts: nextLayouts,
+      mode,
+      compactSimpleNodes,
+      tightenPlantFrameIds: new Set([targetInstallationId]),
+    });
+
+    const updated = this.normalizeDiagram({
+      ...existing,
+      ...(mode === 'simple'
+        ? { nodeLayoutsSimple: nextLayouts }
+        : mode === 'without_cabinets'
+          ? { nodeLayoutsNoCabinets: nextLayouts }
+          : { nodeLayouts: nextLayouts }),
       updatedAt: nowIso(),
     });
     await this.database.diagrams.put(updated);
@@ -1956,11 +2084,19 @@ export class DiagramRepository {
                 !c.isInterPlantLink &&
                 (!c.targetInstallationId || c.targetInstallationId === instId)
             );
+            const plantEntityIds = new Set<string>([
+              ...pDevs.map((d) => d.id),
+              ...pGrps.map((g) => g.id),
+            ]);
+            const scopedLayouts: Record<string, NodeLayoutEntry> = {};
+            for (const eid of plantEntityIds) {
+              if (alignedMap[eid]) scopedLayouts[eid] = { ...alignedMap[eid] };
+            }
             const plantAligned = computeSnapAlignAdjustment({
               devices: pDevs,
               groups: pGrps,
               connections: intraConns,
-              currentLayouts: alignedMap,
+              currentLayouts: scopedLayouts,
               viewMode: mode,
               adjustCabinetsToo,
               compactSimpleNodes,
@@ -1974,10 +2110,6 @@ export class DiagramRepository {
               compactSimpleNodes,
               switchZoneCounts: hints.switchZoneCounts,
             });
-            const plantEntityIds = new Set<string>([
-              ...pDevs.map((d) => d.id),
-              ...pGrps.map((g) => g.id),
-            ]);
             for (const eid of plantEntityIds) {
               if (plantAligned[eid]) {
                 alignedMap[eid] = plantAligned[eid];
@@ -1989,6 +2121,9 @@ export class DiagramRepository {
             layouts: alignedMap,
             mode,
             compactSimpleNodes,
+            tightenPlantFrameIds: adjustCabinetsToo
+              ? new Set(existing.sharedInstallationIds)
+              : undefined,
           });
         } else {
           const [devices, groups, connections] = await Promise.all([

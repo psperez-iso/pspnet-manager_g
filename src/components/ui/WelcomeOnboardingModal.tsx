@@ -182,7 +182,7 @@ export const WelcomeOnboardingModal: React.FC = () => {
               placeholder="Ej. Portátil Campo, PC Oficina, PC Casa…"
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 dark:border-[#2a3a4e] dark:bg-[#182230] dark:text-white"
             />
-            <span className="mt-1 block text-[10.5px] text-slate-500">
+            <span className="mt-1 block text-[10.5px] text-slate-500 dark:text-slate-400">
               Se guardará en la subcarpeta <code>_pspnet_sync_control/</code> para saber desde qué equipo hay cambios pendientes. Podrás renombrarlo cuando quieras.
             </span>
           </div>

@@ -260,7 +260,7 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-5 w-5" />
             </button>
@@ -375,7 +375,7 @@ export const FaunaTurbinesModal: React.FC<FaunaTurbinesModalProps> = ({
         {/* Tabla */}
         <div className="mt-4 max-h-[50vh] overflow-auto rounded-xl border border-slate-200 dark:border-[#223042]">
           {rows.length === 0 ? (
-            <p className="py-8 text-center text-xs text-slate-500">
+            <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
               No hay aerogeneradores que coincidan con el filtro seleccionado.
             </p>
           ) : (

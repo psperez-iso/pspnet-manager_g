@@ -709,7 +709,7 @@ export const ValidationDossierPage: React.FC = () => {
                                       VERSIÓN DE REFERENCIA
                                     </span>
                                   )}
-                                  <span className="font-mono text-[11px] text-slate-500">
+                                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                     {formatDateTimeEs(ver.createdAt)}
                                   </span>
                                 </div>

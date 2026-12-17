@@ -126,7 +126,7 @@ export const WindSyncDiscrepancyModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setDismissedSignature(currentSignature)}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             title="Posponer aviso"
           >
             <X className="h-5 w-5" />
@@ -218,7 +218,7 @@ export const WindSyncDiscrepancyModal: React.FC = () => {
         </div>
 
         <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-3 text-xs dark:border-[#223042]">
-          <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
             Al corregir todos los parques, esta ventana se cerrará{autoSaveJsonAfterApply ? ' y guardará el JSON sincronizado' : ''}.
           </span>

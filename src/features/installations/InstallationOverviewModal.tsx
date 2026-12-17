@@ -220,7 +220,7 @@ export const InstallationOverviewModal: React.FC<
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-5 w-5" />
             </button>
@@ -390,7 +390,7 @@ export const InstallationOverviewModal: React.FC<
           {activeTab === 'devices' && (
             <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
               {devices.length === 0 ? (
-                <p className="py-6 text-center text-slate-500">
+                <p className="py-6 text-center text-slate-500 dark:text-slate-400">
                   No hay dispositivos registrados en esta instalación.
                 </p>
               ) : (
@@ -415,7 +415,7 @@ export const InstallationOverviewModal: React.FC<
                         <span className="font-bold text-slate-900 dark:text-white">
                           {dev.name}
                         </span>
-                        <span className="ml-2 text-slate-500">
+                        <span className="ml-2 text-slate-500 dark:text-slate-400">
                           {getRoleDisplayLabel(
                             dev.role,
                             settings?.roleCustomLabels,
@@ -464,7 +464,7 @@ export const InstallationOverviewModal: React.FC<
               )}
 
               {groups.length === 0 ? (
-                <p className="py-6 text-center text-slate-500">
+                <p className="py-6 text-center text-slate-500 dark:text-slate-400">
                   No hay armarios ni ubicaciones registradas en esta planta.
                 </p>
               ) : (
@@ -500,7 +500,7 @@ export const InstallationOverviewModal: React.FC<
                           <span className="font-bold text-slate-900 dark:text-white">
                             {grp.name}
                           </span>
-                          <span className="ml-2 text-slate-500">
+                          <span className="ml-2 text-slate-500 dark:text-slate-400">
                             {GROUP_TYPE_LABELS[grp.type]} · {grpMembers.length} equipo(s)
                           </span>
                         </div>
@@ -697,7 +697,7 @@ export const InstallationOverviewModal: React.FC<
                               disabled={idx === 0}
                               onClick={() => moveIpColumn(colId, -1)}
                               title="Mover columna a la izquierda"
-                              className="rounded p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                              className="rounded p-0.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
                             >
                               <ArrowLeft className="h-3 w-3" />
                             </button>
@@ -707,7 +707,7 @@ export const InstallationOverviewModal: React.FC<
                               disabled={idx === activeIpCols.length - 1}
                               onClick={() => moveIpColumn(colId, 1)}
                               title="Mover columna a la derecha"
-                              className="rounded p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                              className="rounded p-0.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
                             >
                               <ArrowRight className="h-3 w-3" />
                             </button>
@@ -728,7 +728,7 @@ export const InstallationOverviewModal: React.FC<
 
                     {ALL_IP_COLS.some((c) => !activeIpCols.includes(c.id)) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
                           Columnas disponibles para añadir:
                         </span>
                         {ALL_IP_COLS.filter(
@@ -750,13 +750,13 @@ export const InstallationOverviewModal: React.FC<
 
                 <div className="overflow-x-auto">
                   {sortedIps.length === 0 ? (
-                    <p className="py-6 text-center text-slate-500">
+                    <p className="py-6 text-center text-slate-500 dark:text-slate-400">
                       No hay direcciones IP registradas todavía.
                     </p>
                   ) : (
                     <table className="w-full border-collapse text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase dark:border-[#223042]">
+                        <tr className="border-b border-slate-200 text-[11px] text-slate-500 dark:text-slate-400 uppercase dark:border-[#223042]">
                           {activeIpCols.map((colId) => {
                             const meta = ALL_IP_COLS.find(
                               (c) => c.id === colId
@@ -897,7 +897,7 @@ export const InstallationOverviewModal: React.FC<
                 </Link>
               </div>
               {turbines.length === 0 ? (
-                <p className="py-4 text-center text-slate-500">
+                <p className="py-4 text-center text-slate-500 dark:text-slate-400">
                   Aún no hay aerogeneradores individuales cargados en este parque.
                 </p>
               ) : (

@@ -147,7 +147,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>
@@ -219,7 +219,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
         {/* Tabla principal interactiva */}
         <div className="mt-3 flex-1 overflow-auto rounded-xl border border-slate-200 dark:border-[#223042]">
           {filteredItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-xs text-slate-500">
+            <div className="flex flex-col items-center justify-center py-10 text-xs text-slate-500 dark:text-slate-400">
               <CheckCircle2 className="h-7 w-7 text-emerald-500" />
               <p className="mt-2 font-semibold">
                 No hay discrepancias que coincidan con el filtro seleccionado.
@@ -274,7 +274,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
                         </td>
 
                         <td className="px-3 py-2.5">
-                          <span className="block text-[10px] font-semibold text-slate-500 uppercase">
+                          <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">
                             {row.category}
                           </span>
                           <span className="font-bold text-slate-900 dark:text-white">
@@ -466,7 +466,7 @@ export const SyncDiscrepanciesInspectorModal: React.FC<
 
         {/* Pie de acciones globales */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs dark:border-[#223042]">
-          <span className="text-slate-500">
+          <span className="text-slate-500 dark:text-slate-400">
             Mostrando {filteredItems.length} de {items.length} discrepancia(s).
           </span>
 

@@ -1131,7 +1131,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   Conectar bocas directamente (ETH 1–48, Fibra rosa, COM 1–10 gris; o escribe ej. 64)
                 </span>
               </div>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 Conversores NPort: puedes añadir un cable por ETH al Switch y otro por COM al Contador
               </span>
             </div>
@@ -1229,7 +1229,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                     ))}
                 </select>
 
-                <span className="ml-1 text-[11px] text-slate-500">
+                <span className="ml-1 text-[11px] text-slate-500 dark:text-slate-400">
                   Estado:
                 </span>
                 <select
@@ -1285,7 +1285,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                       {c.localIpOrVlanLabel ? ` (${c.localIpOrVlanLabel})` : ''} ↔{' '}
                       {c.remoteDeviceQuery} [
                       <strong>{c.remotePortName}</strong>] ·{' '}
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
                         {CONNECTION_STATE_LABELS[c.validationState]}
                       </span>
                     </span>
@@ -1649,7 +1649,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               <button
                 type="button"
                 onClick={() => setRealisticPickerOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>

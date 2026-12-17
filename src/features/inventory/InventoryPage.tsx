@@ -614,7 +614,7 @@ export const InventoryPage: React.FC = () => {
               </div>
 
               {showIds && (
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500">
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                   ID: {dev.id.slice(0, 8)}…
                 </div>
               )}
@@ -666,7 +666,7 @@ export const InventoryPage: React.FC = () => {
         return (
           <div className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
             <span className="block">{dev.model || '—'}</span>
-            <span className="block text-slate-500">
+            <span className="block text-slate-500 dark:text-slate-400">
               {dev.serialNumber ? `S/N: ${dev.serialNumber}` : 'Sin S/N'}
             </span>
           </div>

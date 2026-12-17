@@ -83,7 +83,7 @@ export const MultiDeviceActivityPanel: React.FC<
                 <strong className="truncate text-xs text-slate-900 dark:text-white">
                   {report.currentDevice.alias}
                 </strong>
-                <span className="text-[10.5px] text-slate-500">
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
                   ({report.currentDevice.browserOs})
                 </span>
               </div>
@@ -139,7 +139,7 @@ export const MultiDeviceActivityPanel: React.FC<
       {report.supportedAndLinked && report.permissionGranted && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+            <span className="text-[11px] font-bold text-slate-900 dark:text-white">
               Actividad registrada:
             </span>
 
@@ -237,7 +237,7 @@ export const MultiDeviceActivityPanel: React.FC<
                             </span>
                           )}
                         </div>
-                        <span className="block truncate text-[10px] text-slate-500">
+                        <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
                           {dev.browserOs}
                         </span>
                       </td>

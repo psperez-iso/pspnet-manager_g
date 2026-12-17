@@ -138,6 +138,10 @@ import {
 import { FreeLinkStyleModal } from './FreeLinkStyleModal';
 import { CabinetStyleModal } from './CabinetStyleModal';
 import {
+  buildSharedIpConflictGroups,
+  SharedIpConflictsModal,
+} from './SharedIpConflictsModal';
+import {
   PortLabeledEdge,
   type DraggableEdgeLabelSlot,
   type TopologyEdgeData,
@@ -304,6 +308,7 @@ const TopologyCanvasInner: React.FC<{
     useState<boolean>(false);
   const [dismissedSharedIpAlert, setDismissedSharedIpAlert] =
     useState<boolean>(false);
+  const [sharedIpModalOpen, setSharedIpModalOpen] = useState<boolean>(false);
 
   const installation = useLiveQuery(
     () => installationRepository.getById(installationId),
@@ -404,9 +409,35 @@ const TopologyCanvasInner: React.FC<{
     [] as IpAddress[]
   );
 
+  const clusterAllDevices = useLiveQuery(
+    async (): Promise<Device[]> =>
+      interconnectedClusterIds.length > 1
+        ? db.devices
+            .where('installationId')
+            .anyOf(interconnectedClusterIds)
+            .toArray()
+        : [],
+    [interconnectedClusterIds.join(',')],
+    [] as Device[]
+  );
+
+  const clusterAllGroups = useLiveQuery(
+    async (): Promise<Group[]> =>
+      interconnectedClusterIds.length > 1
+        ? db.groups
+            .where('installationId')
+            .anyOf(interconnectedClusterIds)
+            .toArray()
+        : [],
+    [interconnectedClusterIds.join(',')],
+    [] as Group[]
+  );
+
+  const activePlantIdsKey = activePlantIds.join(',');
+
   const networks = useLiveQuery(
     () => db.networks.where('installationId').anyOf(activePlantIds).toArray(),
-    [activePlantIds.join(',')],
+    [activePlantIdsKey],
     []
   );
 
@@ -415,40 +446,56 @@ const TopologyCanvasInner: React.FC<{
       activePlantIds.length > 1
         ? connectionRepository.listForInstallationSet(activePlantIds)
         : connectionRepository.listByInstallation(installationId),
-    [activePlantIds.join(','), installationId],
+    [activePlantIdsKey, installationId],
     []
   );
 
   const appSettings = useLiveQuery(() => db.appSettings.get('global'), [], undefined);
 
+  const sharedIpConflictGroups = useMemo(
+    () =>
+      buildSharedIpConflictGroups({
+        interconnectedClusterIds,
+        clusterAllIps,
+        allDevices: clusterAllDevices,
+        allGroups: clusterAllGroups,
+        allInstallations,
+      }),
+    [
+      allInstallations,
+      clusterAllDevices,
+      clusterAllGroups,
+      clusterAllIps,
+      interconnectedClusterIds,
+    ]
+  );
+
   // Vigilancia no bloqueante de IPs duplicadas entre plantas interconectadas (red compartida)
   const crossPlantDuplicateIpSummary = useMemo(() => {
-    if (interconnectedClusterIds.length <= 1 || clusterAllIps.length === 0) {
-      return [];
-    }
-    const instNameMap = new Map(allInstallations.map((i) => [i.id, i.name]));
-    const byAddr = new Map<string, Set<string>>();
-    for (const ip of clusterAllIps) {
-      const set = byAddr.get(ip.address) ?? new Set<string>();
-      set.add(instNameMap.get(ip.installationId) ?? ip.installationId);
-      byAddr.set(ip.address, set);
-    }
-    const conflicts: string[] = [];
-    for (const [addr, plantNames] of byAddr.entries()) {
-      if (plantNames.size >= 2) {
-        conflicts.push(`${addr} (${Array.from(plantNames).join(' / ')})`);
-      }
-    }
-    return conflicts;
-  }, [allInstallations, clusterAllIps, interconnectedClusterIds.length]);
+    return sharedIpConflictGroups.map((grp) => {
+      const plantNames = Array.from(
+        new Set(
+          grp.occurrences.map(
+            (o) => o.installation?.name ?? o.ip.installationId
+          )
+        )
+      );
+      return `${grp.ipAddress} (${plantNames.join(' / ')})`;
+    });
+  }, [sharedIpConflictGroups]);
+
+  // Solo restablecer modo Visualización al cambiar de instalación base en el selector superior
+  useEffect(() => {
+    setEditMode(false);
+    setDismissedLockedBannerModes({});
+  }, [installationId]);
 
   useEffect(() => {
     let active = true;
-    setEditMode(false);
-    setDismissedLockedBannerModes({});
+    const targetIds = activePlantIdsKey ? activePlantIdsKey.split(',') : [installationId];
     const loaderPromise =
-      isInterconnectedView && activePlantIds.length > 1
-        ? diagramRepository.getOrCreateSharedDiagram(activePlantIds)
+      isInterconnectedView && targetIds.length > 1
+        ? diagramRepository.getOrCreateSharedDiagram(targetIds)
         : diagramRepository.getOrCreatePrimaryDiagram(installationId);
 
     void loaderPromise.then(async (initialD) => {
@@ -494,7 +541,7 @@ const TopologyCanvasInner: React.FC<{
     return () => {
       active = false;
     };
-  }, [activeDiagramLookupKey, activePlantIds, installationId, isInterconnectedView, reactFlow, readOnly]);
+  }, [activeDiagramLookupKey, activePlantIdsKey, installationId, isInterconnectedView, reactFlow, readOnly]);
 
   useEffect(() => {
     if (liveDiagram) {
@@ -791,6 +838,25 @@ const TopologyCanvasInner: React.FC<{
       });
     },
     [allInstallations, diagram, isCurrentModeLocked, readOnly]
+  );
+
+  const handleCompactPlantFrame = useCallback(
+    async (targetInstId: string) => {
+      if (!diagram || readOnly || isCurrentModeLocked) return;
+      const upd = await diagramRepository.compactPlantFrameInSharedDiagram(
+        diagram.id,
+        targetInstId,
+        activeViewMode
+      );
+      setDiagram(upd);
+      setUndoState((prev) =>
+        prev ? pushUndoSnapshot(prev, extractSnapshot(upd)) : null
+      );
+      setFeedback(
+        'Recuadro de instalación ceñido alrededor de sus dispositivos y armarios.'
+      );
+    },
+    [activeViewMode, diagram, isCurrentModeLocked, readOnly]
   );
 
   const handleDeleteBus = useCallback(
@@ -1411,6 +1477,7 @@ const TopologyCanvasInner: React.FC<{
           styleOverride: diagram.cabinetStyles?.[frameKey],
           onRenameFrame: handleRenamePlantFrame,
           onEditFrameStyle: handleOpenPlantFrameStyle,
+          onCompactFrame: handleCompactPlantFrame,
           onResizeEnd: handleNodeResizeEnd,
         };
 
@@ -2356,6 +2423,7 @@ const TopologyCanvasInner: React.FC<{
     activePlantIds,
     handleRenamePlantFrame,
     handleOpenPlantFrameStyle,
+    handleCompactPlantFrame,
     isCurrentModeLocked,
     readOnly,
     handleDeleteBus,
@@ -3069,6 +3137,10 @@ const TopologyCanvasInner: React.FC<{
     ? nodes.find((n) => n.selected && n.type === 'groupNode')
     : undefined;
 
+  const selectedPlantFrameNodeForToolbar = canMoveTopology
+    ? nodes.find((n) => n.selected && n.type === 'plantFrameNode')
+    : undefined;
+
   const showLockedUnconfBanner =
     isCurrentModeLocked &&
     lockedUnconfiguredIdsForMode.length > 0 &&
@@ -3525,6 +3597,21 @@ const TopologyCanvasInner: React.FC<{
               </button>
             )}
 
+            {selectedPlantFrameNodeForToolbar && (
+              <button
+                type="button"
+                onClick={() =>
+                  void handleCompactPlantFrame(
+                    selectedPlantFrameNodeForToolbar.id.replace('plant::', '')
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-500"
+              >
+                <AlignCenterHorizontal className="h-3.5 w-3.5" />
+                <span>Ceñir recuadro de instalación</span>
+              </button>
+            )}
+
             <div className="mx-1 h-5 w-px bg-slate-300 dark:bg-slate-700" />
 
             <button
@@ -3672,22 +3759,30 @@ const TopologyCanvasInner: React.FC<{
         </div>
       )}
 
-      {/* AVISO NO BLOQUEANTE DE VIGILANCIA DE IPS REPETIDAS ENTRE PLANTAS INTERCONECTADAS */}
+      {/* AVISO CLICABLE NO BLOQUEANTE DE VIGILANCIA DE IPS REPETIDAS ENTRE PLANTAS INTERCONECTADAS */}
       {crossPlantDuplicateIpSummary.length > 0 && !dismissedSharedIpAlert && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-4 py-2 text-xs text-amber-950 dark:text-amber-200"
+          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-4 py-2 text-xs text-amber-950 transition hover:border-amber-500/75 hover:bg-amber-500/15 dark:text-amber-200"
         >
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSharedIpModalOpen(true)}
+            title="Haz clic para abrir el detalle de IPs repetidas entre plantas y editarlas si es necesario"
+            className="flex flex-1 cursor-pointer items-center gap-2 text-left"
+          >
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
             <span>
               <strong>Vigilancia de red compartida:</strong> detectada(s){' '}
               {crossPlantDuplicateIpSummary.length} IP(s) repetidas entre plantas
               interconectadas ({crossPlantDuplicateIpSummary.slice(0, 3).join(' · ')}
               {crossPlantDuplicateIpSummary.length > 3 ? '…' : ''}). Se permiten en
-              el sistema, pero verifica que no colisionen en la misma VLAN.
+              el sistema, pero verifica que no colisionen en la misma VLAN.{' '}
+              <span className="font-bold underline">
+                Revisar / Editar IPs ↗
+              </span>
             </span>
-          </div>
+          </button>
           <button
             type="button"
             onClick={() => setDismissedSharedIpAlert(true)}
@@ -3765,7 +3860,7 @@ const TopologyCanvasInner: React.FC<{
             </label>
 
             {isInterconnectedView && activePlantIds.length > 1 && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-pink-700 dark:text-pink-300">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={activeModeFlags.showPlantFrames !== false}
@@ -3774,7 +3869,7 @@ const TopologyCanvasInner: React.FC<{
                       showPlantFrames: e.target.checked,
                     })
                   }
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-pink-500"
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-500"
                 />
                 <span>Marcos plantas</span>
               </label>
@@ -4061,7 +4156,7 @@ const TopologyCanvasInner: React.FC<{
                 {hoveredDevice.name}
               </span>
               {hoveredDevice.serialNumber && (
-                <span className="block font-mono text-[10px] text-slate-500">
+                <span className="block font-mono text-[10px] text-slate-500 dark:text-slate-400">
                   S/N: {hoveredDevice.serialNumber}
                 </span>
               )}
@@ -4346,6 +4441,15 @@ const TopologyCanvasInner: React.FC<{
         }}
         onFeedback={(msg) => setFeedback(msg)}
         onClose={() => setEditingFreeLink(null)}
+      />
+
+      <SharedIpConflictsModal
+        open={sharedIpModalOpen}
+        conflictGroups={sharedIpConflictGroups}
+        readOnly={readOnly}
+        onClose={() => setSharedIpModalOpen(false)}
+        onOpenDeviceAddressing={(dev) => setAddressingDevice(dev)}
+        onFeedback={(msg) => setFeedback(msg)}
       />
 
       <CabinetStyleModal

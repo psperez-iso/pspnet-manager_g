@@ -1033,7 +1033,7 @@ export const InstallationsPage: React.FC = () => {
       {showColumnConfig && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-[#223042] dark:bg-[#121a24]">
           <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 dark:border-[#223042]">
-            <span className="font-bold text-slate-800 dark:text-slate-200">
+            <span className="font-bold text-slate-900 dark:text-white">
               Columnas visibles en Instalaciones
             </span>
             <button
@@ -1362,7 +1362,7 @@ export const InstallationsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1488,7 +1488,7 @@ export const InstallationsPage: React.FC = () => {
               <div className="rounded-xl border border-purple-500/30 bg-purple-500/[0.04] dark:bg-[#182230] p-3.5">
                 {type === 'substation' ? (
                   <div className="space-y-3">
-                    <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
+                    <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-900 dark:text-white">
                       <input
                         type="checkbox"
                         checked={isHeaderSubstation}
@@ -1511,7 +1511,7 @@ export const InstallationsPage: React.FC = () => {
                           Parques que evacúan en esta SET:
                         </span>
                         {nonSubstationParks.length === 0 ? (
-                          <p className="mt-1 text-[11px] text-slate-500">
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                             Aún no hay parques creados; podrás asociarlos aquí o desde la ficha de cada parque.
                           </p>
                         ) : (
@@ -1731,7 +1731,7 @@ export const InstallationsPage: React.FC = () => {
                 <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.04] dark:bg-[#182230] p-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
-                      <label className="block font-bold text-slate-800 dark:text-slate-200">
+                      <label className="block font-bold text-slate-900 dark:text-white">
                         Número de aerogeneradores
                       </label>
                       {/* Desplegable limpio SÓLO con el número (sin repetir la palabra "aerogeneradores") */}
@@ -1750,7 +1750,7 @@ export const InstallationsPage: React.FC = () => {
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block font-bold text-slate-800 dark:text-slate-200">
+                      <label className="block font-bold text-slate-900 dark:text-white">
                         Tecnólogos de máquinas del parque (puedes elegir varios)
                       </label>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1776,7 +1776,7 @@ export const InstallationsPage: React.FC = () => {
                       {/* Tecnólogos añadidos manualmente por el usuario mostrados debajo con botón para marcar/desmarcar y PAPELERA para eliminar */}
                       {allCustomTechsForModal.length > 0 && (
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-[#223042]">
-                          <span className="text-[10px] font-semibold text-slate-500">
+                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                             Añadidos manualmente:
                           </span>
                           {allCustomTechsForModal.map((ct) => {
@@ -1840,7 +1840,7 @@ export const InstallationsPage: React.FC = () => {
                                 className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-[#223042] dark:bg-[#182230]"
                               >
                                 <div className="flex items-center justify-between gap-1.5">
-                                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                                  <span className="font-bold text-slate-900 dark:text-white">
                                     {tName}
                                   </span>
                                   <button
@@ -2214,7 +2214,7 @@ export const InstallationsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFaunaSummaryPopup(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2349,7 +2349,7 @@ export const InstallationsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setExportModalOpen(false)}
-                className="rounded-lg p-1 text-slate-500"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400"
               >
                 <X className="h-5 w-5" />
               </button>

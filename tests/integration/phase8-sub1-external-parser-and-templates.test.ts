@@ -5,6 +5,7 @@ import { InstallationRepository } from '../../src/storage/repositories/installat
 import { buildLocalZipArchiveBytes } from '../../src/utils/localZipArchive';
 import { parsePrefixOrMask, recoverExcelDotStrippedIpv4, sortByCorporateTechnicalIpv4Priority } from '../../src/domain/ipv4/ipv4Engine';
 import { DeviceRepository } from '../../src/storage/repositories/deviceRepository';
+import { buildSharedIpConflictGroups } from '../../src/features/diagrams/SharedIpConflictsModal';
 import { ConnectionRepository } from '../../src/storage/repositories/connectionRepository';
 import { DiagramRepository } from '../../src/storage/repositories/diagramRepository';
 import { IpAddressRepository } from '../../src/storage/repositories/ipAddressRepository';
@@ -951,5 +952,147 @@ iRMC: 10.205.19.72</Text></Shape>
     const ind1Check = await diagRepo.getOrCreatePrimaryDiagram(applied.installationId);
     expect(ind1Check.nodeLayouts[sw1Id].x).toBe(140);
     expect(ind1Check.nodeLayouts[sw1Id].y).toBe(210);
+  });
+
+  it('v0.9.5: Auto-ordenar repetido en esquemas interconectados mantiene recuadros compactos sin agrandar ni solapar parques, soporta Ceñir recuadro de instalación y agrupa conflictos de IP compartida', async () => {
+    const db95 = new PSPnetDatabase(`test-v095-${Date.now()}`);
+    await initializeDatabase(db95);
+
+    const instRepo = new InstallationRepository(db95);
+    const diagRepo = new DiagramRepository(db95);
+    const ipRepo = new IpAddressRepository(db95);
+
+    const p1 = await instRepo.create({ name: 'PE Inter A', type: 'wind' });
+    const p2 = await instRepo.create({ name: 'PE Inter B', type: 'wind' });
+    const now = new Date().toISOString();
+
+    await db95.groups.bulkAdd([
+      {
+        id: 'cab-a1',
+        installationId: p1.installation.id,
+        name: 'Armario A1',
+        type: 'cabinet',
+        collapsed: false,
+        hidden: false,
+        sortOrder: 0,
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'cab-b1',
+        installationId: p2.installation.id,
+        name: 'Armario B1',
+        type: 'cabinet',
+        collapsed: false,
+        hidden: false,
+        sortOrder: 0,
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    await db95.devices.bulkAdd([
+      {
+        id: 'dev-a1',
+        installationId: p1.installation.id,
+        groupId: 'cab-a1',
+        name: 'Switch A',
+        role: 'switch',
+        vendor: 'Cisco',
+        isHidden: false,
+        isVirtual: false,
+        customFields: {},
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'dev-b1',
+        installationId: p2.installation.id,
+        groupId: 'cab-b1',
+        name: 'Switch B',
+        role: 'switch',
+        vendor: 'Cisco',
+        isHidden: false,
+        isVirtual: false,
+        customFields: {},
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const shared0 = await diagRepo.getOrCreateSharedDiagram([
+      p1.installation.id,
+      p2.installation.id,
+    ]);
+    const wInitial1 = shared0.nodeLayouts[`plant::${p1.installation.id}`].width!;
+    const wInitial2 = shared0.nodeLayouts[`plant::${p2.installation.id}`].width!;
+
+    // Simular un recuadro de planta agrandado manualmente a 1800 px y pulsar «Ceñir recuadro de instalación»
+    await diagRepo.updateNodePositions(shared0.id, [
+      {
+        entityId: `plant::${p1.installation.id}`,
+        entityKind: 'plant_frame',
+        width: 1800,
+        height: 1100,
+        manualSize: true,
+      },
+    ]);
+    const compacted = await diagRepo.compactPlantFrameInSharedDiagram(
+      shared0.id,
+      p1.installation.id,
+      'with_cabinets'
+    );
+    expect(
+      compacted.nodeLayouts[`plant::${p1.installation.id}`].width!
+    ).toBeLessThan(900);
+
+    // Ejecutar Auto-ordenar 2 veces seguidas: no debe inflar los recuadros ni solapar un parque sobre otro ni separarlos miles de píxeles
+    await diagRepo.runAutoLayout(shared0.id, {
+      viewMode: 'with_cabinets',
+      preserveManualHandles: false,
+    });
+    const afterSecondAuto = await diagRepo.runAutoLayout(shared0.id, {
+      viewMode: 'with_cabinets',
+      preserveManualHandles: false,
+    });
+
+    const fA = afterSecondAuto.nodeLayouts[`plant::${p1.installation.id}`];
+    const fB = afterSecondAuto.nodeLayouts[`plant::${p2.installation.id}`];
+    expect(fA.width).toBe(wInitial1);
+    expect(fB.width).toBe(wInitial2);
+
+    const [leftF, rightF] = fA.x <= fB.x ? [fA, fB] : [fB, fA];
+    const gapBetweenPlants = rightF.x - (leftF.x + (leftF.width ?? 0));
+    expect(gapBetweenPlants).toBeGreaterThanOrEqual(110);
+    expect(gapBetweenPlants).toBeLessThanOrEqual(260);
+
+    // Verificar agrupación de IPs repetidas para el modal interactivo de Vigilancia de Red Compartida
+    await ipRepo.create({
+      deviceId: 'dev-a1',
+      address: '10.205.33.33',
+      prefixOrMask: 24,
+      category: 'local',
+    });
+    await ipRepo.create({
+      deviceId: 'dev-b1',
+      address: '10.205.33.33',
+      prefixOrMask: 24,
+      category: 'local',
+    });
+
+    const groups = buildSharedIpConflictGroups({
+      interconnectedClusterIds: [p1.installation.id, p2.installation.id],
+      clusterAllIps: await db95.ipAddresses.toArray(),
+      allDevices: await db95.devices.toArray(),
+      allGroups: await db95.groups.toArray(),
+      allInstallations: await db95.installations.toArray(),
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0].ipAddress).toBe('10.205.33.33');
+    expect(groups[0].occurrences).toHaveLength(2);
   });
 });

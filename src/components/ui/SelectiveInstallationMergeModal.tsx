@@ -156,7 +156,7 @@ export const SelectiveInstallationMergeModal: React.FC<
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>
@@ -170,7 +170,7 @@ export const SelectiveInstallationMergeModal: React.FC<
           )}
 
           {loading ? (
-            <div className="py-12 text-center text-slate-500">
+            <div className="py-12 text-center text-slate-500 dark:text-slate-400">
               Analizando instalaciones del archivo JSON frente a tu base local…
             </div>
           ) : report ? (
@@ -291,7 +291,7 @@ export const SelectiveInstallationMergeModal: React.FC<
                               {entry.diffSummary}
                             </p>
 
-                            <span className="mt-0.5 block font-mono text-[10px] text-slate-500">
+                            <span className="mt-0.5 block font-mono text-[10px] text-slate-500 dark:text-slate-400">
                               JSON: {formatDateTimeEs(entry.jsonUpdatedAt)}
                               {entry.localUpdatedAt
                                 ? `  |  Local: ${formatDateTimeEs(entry.localUpdatedAt)}`

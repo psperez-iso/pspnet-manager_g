@@ -917,7 +917,7 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                           : 'Sin Armarios'}
                       )
                     </span>
-                    <span className="block text-[11px] text-slate-500">
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                       Cualquier cambio de color, trazo o grosor aquí sólo afecta a esta línea y a este modo de esquema.
                     </span>
                   </div>

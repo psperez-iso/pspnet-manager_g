@@ -305,7 +305,7 @@ export const DiagramRealisticIconsModal: React.FC<
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>
@@ -391,7 +391,7 @@ export const DiagramRealisticIconsModal: React.FC<
                                 ×{cl.memberCount}
                               </span>
                             </span>
-                            <span className="block text-[10px] text-slate-500">
+                            <span className="block text-[10px] text-slate-500 dark:text-slate-400">
                               {isCustomOnCluster
                                 ? 'Icono propio en este conjunto'
                                 : 'Icono 3D de conjunto por defecto'}
@@ -441,7 +441,7 @@ export const DiagramRealisticIconsModal: React.FC<
               </span>
 
               {individualDevices.length === 0 && sortedClusters.length === 0 ? (
-                <p className="py-6 text-center text-slate-500">
+                <p className="py-6 text-center text-slate-500 dark:text-slate-400">
                   Esta instalación aún no tiene dispositivos registrados.
                 </p>
               ) : (
@@ -477,7 +477,7 @@ export const DiagramRealisticIconsModal: React.FC<
                             <span className="block truncate font-bold text-slate-900 dark:text-white">
                               {dev.name}
                             </span>
-                            <span className="block text-[10px] text-slate-500">
+                            <span className="block text-[10px] text-slate-500 dark:text-slate-400">
                               {isCustomOnDev
                                 ? 'Icono personalizado en este equipo'
                                 : 'Icono 3D por defecto'}

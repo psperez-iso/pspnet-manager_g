@@ -1322,7 +1322,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                         >
                           {child.name}
                         </span>
-                        <span className="block truncate text-[9px] text-slate-500">
+                        <span className="block truncate text-[9px] text-slate-500 dark:text-slate-400">
                           {childRoleLbl}
                         </span>
                       </div>
@@ -1346,7 +1346,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
                           e.stopPropagation();
                           d.onSelectEdit?.(child.deviceId);
                         }}
-                        className="rounded p-0.5 text-slate-500 hover:text-emerald-600"
+                        className="rounded p-0.5 text-slate-500 dark:text-slate-400 hover:text-emerald-600"
                       >
                         <Pencil className="h-2.5 w-2.5" />
                       </button>
@@ -1672,6 +1672,7 @@ export interface PlantFrameNodeData extends Record<string, unknown> {
   styleOverride?: CabinetVisualStyleOverride;
   onRenameFrame?: (installationId: string, nextTitle: string) => void;
   onEditFrameStyle?: (installationId: string) => void;
+  onCompactFrame?: (installationId: string) => void;
   onResizeEnd?: (
     entityId: string,
     kind: 'device' | 'group' | 'bus' | 'plant_frame',
@@ -1822,6 +1823,26 @@ export const PlantContainerFrameNode: React.FC<NodeProps> = memo(
               >
                 <Palette className="h-3 w-3" />
                 <span>Estilo</span>
+              </button>
+            )}
+
+            {pf.editMode && pf.onCompactFrame && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  pf.onCompactFrame?.(pf.installationId);
+                }}
+                title="Ceñir este recuadro de instalación alrededor de los dispositivos y armarios que alberga"
+                style={{
+                  borderColor: `${effColor}70`,
+                  backgroundColor: `${effColor}18`,
+                  color: effColor,
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold transition hover:opacity-85"
+              >
+                <AlignCenterHorizontal className="h-3 w-3" />
+                <span>Ceñir</span>
               </button>
             )}
           </div>

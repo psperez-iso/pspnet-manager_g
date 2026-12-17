@@ -130,7 +130,7 @@ export const ClusterMembersModal: React.FC<ClusterMembersModalProps> = ({
                     <span className="font-bold text-slate-900 dark:text-white">
                       {m.name}
                     </span>
-                    <span className="ml-2 text-slate-500">
+                    <span className="ml-2 text-slate-500 dark:text-slate-400">
                       {getRoleDisplayLabel(m.role, settings?.roleCustomLabels, settings?.customDeviceTypes)}
                       {m.vendor ? ` · ${m.vendor}` : ''}
                     </span>

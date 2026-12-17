@@ -67,7 +67,7 @@ export const CustomFieldsEditor: React.FC<CustomFieldsEditorProps> = ({
     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#223042] dark:bg-[#182230]">
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <div>
-          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+          <span className="block text-xs font-bold text-slate-900 dark:text-white">
             Campos ampliables personalizados
           </span>
           <span className="block text-[11px] text-slate-500 dark:text-slate-400">

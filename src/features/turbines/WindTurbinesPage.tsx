@@ -1167,7 +1167,7 @@ export const WindTurbinesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1364,7 +1364,7 @@ export const WindTurbinesPage: React.FC = () => {
                     </div>
 
                     <div className="border-t border-slate-200/70 pt-2.5 dark:border-[#223042]">
-                      <span className="block text-[10px] font-semibold text-slate-500">
+                      <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                         Gestionar catálogo de tecnólogos ambientales (pulsar papelera para quitar):
                       </span>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1511,7 +1511,7 @@ export const WindTurbinesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setExportOpen(false)}
-                className="rounded-lg p-1 text-slate-500"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400"
               >
                 <X className="h-5 w-5" />
               </button>

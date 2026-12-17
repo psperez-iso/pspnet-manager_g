@@ -347,7 +347,7 @@ export const InventoryExportModal: React.FC<InventoryExportModalProps> = ({
         <div className="mt-4 space-y-4 text-xs">
           {/* Selección de alcance */}
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[#223042] dark:bg-[#182230]">
-            <span className="block font-bold text-slate-800 dark:text-slate-200">
+            <span className="block font-bold text-slate-900 dark:text-white">
               1. Alcance de los datos a extraer
             </span>
 

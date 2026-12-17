@@ -2715,7 +2715,7 @@ export const ExternalDiagramConverterPanel: React.FC<
               {activeTab === 'networks' && (
                 <div className="space-y-2.5">
                   {draft.networks.length === 0 ? (
-                    <p className="py-4 text-center text-slate-500">
+                    <p className="py-4 text-center text-slate-500 dark:text-slate-400">
                       No se detectaron barras CIDR explícitas. Pulsa «Añadir VLAN / Subred» arriba a la derecha.
                     </p>
                   ) : (
@@ -2828,7 +2828,7 @@ export const ExternalDiagramConverterPanel: React.FC<
               {activeTab === 'links' && (
                 <div className="space-y-2.5">
                   {draft.links.length === 0 ? (
-                    <p className="py-4 text-center text-slate-500">
+                    <p className="py-4 text-center text-slate-500 dark:text-slate-400">
                       No hay bocas ETH definidas aún. Pulsa «Añadir unión ETH entre equipos» arriba a la derecha.
                     </p>
                   ) : (

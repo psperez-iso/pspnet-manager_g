@@ -49,7 +49,7 @@ export const IconRestoreChoiceModal: React.FC<IconRestoreChoiceModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>

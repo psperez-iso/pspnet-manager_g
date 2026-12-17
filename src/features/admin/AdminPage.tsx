@@ -1031,7 +1031,7 @@ export const AdminPage: React.FC = () => {
               <span className="block font-semibold text-slate-800 dark:text-slate-200">
                 Auto-ocultar otros equipos inactivos (sólo si tienen 0 cambios pendientes)
               </span>
-              <span className="block text-[11px] text-slate-500">
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                 Los equipos con cambios sin exportar nunca se ocultan automáticamente.
               </span>
             </div>
@@ -1171,7 +1171,7 @@ export const AdminPage: React.FC = () => {
                   <span className="font-semibold text-slate-900 dark:text-white">
                     {entry.label}
                   </span>
-                  <span className="ml-2 font-mono text-[11px] text-slate-500">
+                  <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                     {formatDateTimeEs(entry.deletedAt)}
                   </span>
                 </div>
@@ -1288,7 +1288,7 @@ export const AdminPage: React.FC = () => {
 
           <div className="mt-4 space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
                 Tema visual de la aplicación
               </span>
               <div className="inline-flex rounded-xl border border-slate-300 p-1 dark:border-[#2a3a4e]">
@@ -1324,10 +1324,10 @@ export const AdminPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <FileDown className="h-4 w-4 text-sky-500" />
                 <div>
-                  <span className="block font-semibold text-slate-800 dark:text-slate-200">
+                  <span className="block font-bold text-slate-900 dark:text-white">
                     Modo por defecto al exportar Esquemas en PDF
                   </span>
-                  <span className="block text-[10px] text-slate-500">
+                  <span className="block text-[10px] text-slate-500 dark:text-slate-400">
                     También podrás elegirlo al momento desde el botón PDF en Esquemas
                   </span>
                 </div>
@@ -1365,7 +1365,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-[#223042] dark:bg-[#182230]">
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <span className="font-bold text-slate-900 dark:text-white">
                 Mostrar IDs técnicos internos (UUID)
               </span>
               <input
@@ -1635,7 +1635,7 @@ export const AdminPage: React.FC = () => {
                 <span className="block font-bold text-slate-900 dark:text-white">
                   Color y borde predeterminado de Recuadros de Armarios
                 </span>
-                <span className="block text-[11px] text-slate-500">
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                   Para los esquemas «Con armarios».
                 </span>
               </div>
@@ -1696,7 +1696,7 @@ export const AdminPage: React.FC = () => {
                   <span className="block font-bold text-slate-900 dark:text-white">
                     Color global de recuadros de elementos combinados
                   </span>
-                  <span className="block text-[11px] text-slate-500">
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                     Borde, icono y etiquetas de agrupaciones contraídas.
                   </span>
                 </div>
@@ -1737,7 +1737,7 @@ export const AdminPage: React.FC = () => {
                   <span className="block font-bold text-slate-900 dark:text-white">
                     Color predeterminado de líneas de iconos libres
                   </span>
-                  <span className="block text-[11px] text-slate-500">
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                     Enlaces de iconos sin dispositivo (ej. Nube WAN).
                   </span>
                 </div>
@@ -1775,7 +1775,7 @@ export const AdminPage: React.FC = () => {
                 <span className="block font-bold text-slate-900 dark:text-white">
                   Línea de Interconexión entre plantas
                 </span>
-                <span className="block text-[11px] text-slate-500">
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                   Color, trazo y etiqueta por defecto (ej. «enlace»).
                 </span>
               </div>
@@ -1872,7 +1872,7 @@ export const AdminPage: React.FC = () => {
                         type={instType}
                         typeColors={settings?.installationTypeColors}
                       />
-                      <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="truncate font-bold text-slate-900 dark:text-white">
                         {INSTALLATION_TYPE_LABELS[instType]}
                       </span>
                     </div>
@@ -2298,7 +2298,7 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setEditingRealisticCatalogItem(null)}
-                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   ✕
                 </button>
@@ -2458,7 +2458,7 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingRealisticRole(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 ✕
               </button>
@@ -2709,7 +2709,7 @@ export const AdminPage: React.FC = () => {
               className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200/70 px-3 py-1.5 text-xs sm:flex-row sm:items-center dark:border-[#223042]"
             >
               <span className="text-slate-800 dark:text-slate-200">{log.summary}</span>
-              <span className="shrink-0 font-mono text-[11px] text-slate-500">
+              <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                 {formatDateTimeEs(log.timestamp)}
               </span>
             </div>

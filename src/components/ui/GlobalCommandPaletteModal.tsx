@@ -622,7 +622,7 @@ export const GlobalCommandPaletteModal: React.FC<
                 return (
                   <React.Fragment key={item.id}>
                     {showGroupHeader && (
-                      <div className="px-2.5 pt-2 pb-1 text-[10px] font-extrabold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                      <div className="px-2.5 pt-2 pb-1 text-[10px] font-extrabold tracking-wider text-slate-400 uppercase dark:text-slate-500 dark:text-slate-400">
                         {KIND_SECTION_TITLES[item.kind]}
                       </div>
                     )}

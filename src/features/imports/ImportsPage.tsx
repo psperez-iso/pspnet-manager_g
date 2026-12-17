@@ -164,7 +164,7 @@ export const ImportsPage: React.FC = () => {
   const [newInstPvTrackers, setNewInstPvTrackers] = useState('');
   const [newInstPvPanels, setNewInstPvPanels] = useState('');
   const [newInstNotes, setNewInstNotes] = useState('');
-  const [showNewInstParamsPanel, setShowNewInstParamsPanel] = useState(false);
+  const [showNewInstParamsPanel, setShowNewInstParamsPanel] = useState(true);
 
   const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
   const [sheets, setSheets] = useState<ParsedWorkbookSheet[]>([]);
@@ -538,6 +538,7 @@ export const ImportsPage: React.FC = () => {
         setTypedChallengeCode('');
         setRenameDrafts({});
         setManuallyEditingKeys(new Set());
+        setShowNewInstParamsPanel(true);
         setDiffModalPlan(plan);
         return;
       }
@@ -584,6 +585,7 @@ export const ImportsPage: React.FC = () => {
         setTypedChallengeCode('');
         setRenameDrafts({});
         setManuallyEditingKeys(new Set());
+        setShowNewInstParamsPanel(true);
         setDiffModalPlan(plan);
         return;
       }
@@ -604,7 +606,8 @@ export const ImportsPage: React.FC = () => {
       setApplyDeletionsInDiff(false);
       setDeleteChallengeCode(generateChallengeCode(5));
       setTypedChallengeCode('');
-      setDiffModalPlan(plan);
+      setShowNewInstParamsPanel(true);
+        setDiffModalPlan(plan);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'No se pudo analizar la plantilla.'
@@ -1008,7 +1011,7 @@ export const ImportsPage: React.FC = () => {
             <Network className="h-4 w-4 shrink-0 text-emerald-500" />
             <div>
               <span className="block">Plantilla de Red</span>
-              <span className="block text-[10px] font-normal text-slate-500">
+              <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                 Vacía o rellena por parque
               </span>
             </div>
@@ -1027,7 +1030,7 @@ export const ImportsPage: React.FC = () => {
             <Wind className="h-4 w-4 shrink-0 text-emerald-500" />
             <div>
               <span className="block">Instalaciones Eólica</span>
-              <span className="block text-[10px] font-normal text-slate-500">
+              <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                 Vacía o rellena (MW, Aeros…)
               </span>
             </div>
@@ -1046,7 +1049,7 @@ export const ImportsPage: React.FC = () => {
             <Sun className="h-4 w-4 shrink-0 text-amber-500" />
             <div>
               <span className="block">Instalaciones Solar FV</span>
-              <span className="block text-[10px] font-normal text-slate-500">
+              <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                 Vacía o rellena (CTs, Trackers)
               </span>
             </div>
@@ -1067,7 +1070,7 @@ export const ImportsPage: React.FC = () => {
             </span>
             <div>
               <span className="block">Instalaciones SET</span>
-              <span className="block text-[10px] font-normal text-slate-500">
+              <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                 Vacía o rellena (Cabecera SI/NO)
               </span>
             </div>
@@ -1081,7 +1084,7 @@ export const ImportsPage: React.FC = () => {
             <Download className="h-4 w-4 shrink-0 text-sky-500" />
             <div>
               <span className="block">Plantilla Aeros</span>
-              <span className="block text-[10px] font-normal text-slate-500">
+              <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                 Vacía o rellena por parque
               </span>
             </div>
@@ -1386,7 +1389,7 @@ export const ImportsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDownloadModalTarget(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1496,7 +1499,7 @@ export const ImportsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setDiffModalPlan(null)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1921,7 +1924,7 @@ export const ImportsPage: React.FC = () => {
                                               Elegir aeros…
                                             </button>
                                           </div>
-                                          <p className="mt-1 font-mono text-[10px] text-slate-500">
+                                          <p className="mt-1 font-mono text-[10px] text-slate-500 dark:text-slate-400">
                                             {newInstAviAutoList || 'Ninguno'}
                                           </p>
                                         </div>
@@ -1942,7 +1945,7 @@ export const ImportsPage: React.FC = () => {
                                               Elegir aeros…
                                             </button>
                                           </div>
-                                          <p className="mt-1 font-mono text-[10px] text-slate-500">
+                                          <p className="mt-1 font-mono text-[10px] text-slate-500 dark:text-slate-400">
                                             {newInstAviManualList || 'Ninguno'}
                                           </p>
                                         </div>
@@ -2183,7 +2186,7 @@ export const ImportsPage: React.FC = () => {
                     Bajas detectadas
                   </span>
                   <span className="text-xl font-extrabold text-red-800 dark:text-red-200">
-                    -{diffModalPlan.deleted.length}
+                    {diffModalPlan.deleted.length}
                   </span>
                 </div>
               </div>

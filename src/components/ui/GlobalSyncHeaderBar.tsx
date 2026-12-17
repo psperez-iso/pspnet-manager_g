@@ -736,7 +736,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmSaveOverPeerPending(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -759,7 +759,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
                   </li>
                 ))}
               </ul>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 ¿Deseas guardar igualmente tu copia JSON actual en la carpeta compartida?
               </p>
             </div>
@@ -802,7 +802,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingJsonImport(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -898,7 +898,7 @@ export const GlobalSyncHeaderBar: React.FC<GlobalSyncHeaderBarProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmHistoryModal(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>

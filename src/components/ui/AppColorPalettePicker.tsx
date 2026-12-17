@@ -118,7 +118,7 @@ export const AppColorPalettePicker: React.FC<AppColorPalettePickerProps> = ({
             type="button"
             disabled={disabled}
             onClick={onClear}
-            className="text-[11px] font-semibold text-slate-500 underline hover:text-slate-800 dark:hover:text-slate-200"
+            className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 underline hover:text-slate-800 dark:hover:text-slate-200"
           >
             Restablecer
           </button>

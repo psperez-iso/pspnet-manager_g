@@ -713,7 +713,7 @@ export const DashboardPage: React.FC = () => {
               </h2>
             </div>
             {installationTypeEntries.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">Sin instalaciones aún.</p>
+              <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">Sin instalaciones aún.</p>
             ) : (
               <div className="mt-4 space-y-2.5">
                 {installationTypeEntries.map(([t, count]) => {
@@ -763,7 +763,7 @@ export const DashboardPage: React.FC = () => {
               </h2>
             </div>
             {deviceRoleEntries.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">
+              <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
                 Sin dispositivos visibles registrados todavía.
               </p>
             ) : (
@@ -826,7 +826,7 @@ export const DashboardPage: React.FC = () => {
               </h2>
             </div>
             {turbineTechEntries.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">
+              <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
                 Sin aerogeneradores cargados todavía.
               </p>
             ) : (
@@ -877,31 +877,31 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-[#182230]">
-                <span className="block text-[11px] text-slate-500">CTs</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">CTs</span>
                 <span className="text-lg font-bold text-slate-900 dark:text-white">
                   {pv.cts}
                 </span>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-[#182230]">
-                <span className="block text-[11px] text-slate-500">Inversores</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">Inversores</span>
                 <span className="text-lg font-bold text-slate-900 dark:text-white">
                   {pv.inverters}
                 </span>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-[#182230]">
-                <span className="block text-[11px] text-slate-500">StringBox</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">StringBox</span>
                 <span className="text-lg font-bold text-slate-900 dark:text-white">
                   {pv.stringBoxes}
                 </span>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-[#182230]">
-                <span className="block text-[11px] text-slate-500">Trackers</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">Trackers</span>
                 <span className="text-lg font-bold text-slate-900 dark:text-white">
                   {pv.trackers}
                 </span>
               </div>
               <div className="col-span-2 rounded-xl bg-slate-50 p-3 dark:bg-[#182230]">
-                <span className="block text-[11px] text-slate-500">Paneles solares</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">Paneles solares</span>
                 <span className="text-lg font-bold text-slate-900 dark:text-white">
                   {pv.panels}
                 </span>
@@ -925,7 +925,7 @@ export const DashboardPage: React.FC = () => {
               </h2>
             </div>
             {statusEntries.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">Sin datos aún.</p>
+              <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">Sin datos aún.</p>
             ) : (
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {statusEntries.map(([st, count]) => (
@@ -959,7 +959,7 @@ export const DashboardPage: React.FC = () => {
             </h2>
           </div>
           {recentLogs.length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">Sin actividad reciente.</p>
+            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Sin actividad reciente.</p>
           ) : (
             <div className="mt-3 space-y-1.5 text-xs">
               {recentLogs.map((l) => (
@@ -1046,7 +1046,7 @@ export const DashboardPage: React.FC = () => {
             title="Restaurar ajuste y orden inicial del Dashboard"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-[#2a3a4e] dark:bg-[#121a24] dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+            <RotateCcw className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             <span>Restaurar</span>
           </button>
 
@@ -1148,7 +1148,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setDesignerOpen(false)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1187,7 +1187,7 @@ export const DashboardPage: React.FC = () => {
                                 <span className="block font-bold text-slate-900 dark:text-white">
                                   {widget.title}
                                 </span>
-                                <span className="mt-0.5 block text-[11px] text-slate-500">
+                                <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
                                   {widget.subtitle}
                                 </span>
                               </div>
