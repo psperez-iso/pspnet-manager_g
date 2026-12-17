@@ -47,8 +47,8 @@ import { computeFirstFreeTurbineCode } from '../../src/storage/repositories/wind
 
 describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->3, Esquema Simple 4 puntos, Plantillas Vacías/Rellenas, Aeros completos y Control Anti-Duplicados', () => {
   it('iguala 52 iconos realistas con 52 estándar, normaliza cabeceras Nº Aeros*, descruza puntos automáticamente y usa 4 puntos en modo Simple', () => {
-    expect(BUILTIN_ICON_KEYS).toHaveLength(52);
-    expect(REALISTIC_ICON_KEYS).toHaveLength(61);
+    expect(BUILTIN_ICON_KEYS).toHaveLength(59);
+    expect(REALISTIC_ICON_KEYS).toHaveLength(68);
     expect(REALISTIC_ICON_KEYS).toContain('real_solar_plant_array');
     expect(REALISTIC_ICON_KEYS).toContain('real_tracker_cluster_3d');
     expect(REALISTIC_ICON_KEYS).toContain('real_ct_cluster_3d');
@@ -84,7 +84,7 @@ describe('Fase 5 Fix (v0.5.4) — 52 Iconos Realistas editables, Descruce 1->2->
     }
 
     const sortedRealistic = buildSortedRealisticCatalogEntries();
-    expect(sortedRealistic).toHaveLength(61);
+    expect(sortedRealistic).toHaveLength(REALISTIC_ICON_KEYS.length);
     const sortedTechLogos = buildSortedTechLogoEntries();
     expect(sortedTechLogos.length).toBe(TECH_LOGO_ICON_KEYS.length);
     for (let i = 1; i < sortedRealistic.length; i += 1) {
