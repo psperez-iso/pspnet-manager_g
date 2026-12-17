@@ -281,33 +281,22 @@ export const ImportsPage: React.FC = () => {
         effType === 'wind'
           ? {
               enabled: newInstAviEnabled,
-              mode:
-                newInstAviScope === 'all_manual'
-                  ? 'manual'
-                  : 'auto',
-              scope: newInstAviScope === 'specific' ? 'specific' : 'all',
-              autoTurbineList:
-                newInstAviScope === 'all_auto'
-                  ? 'ALL'
-                  : newInstAviScope === 'specific'
-                    ? newInstAviAutoList
-                    : '',
-              manualTurbineList:
-                newInstAviScope === 'all_manual'
-                  ? 'ALL'
-                  : newInstAviScope === 'specific'
-                    ? newInstAviManualList
-                    : '',
-              technologist: newInstAviAutoTech || undefined,
+              allTurbinesAuto: newInstAviScope === 'all_auto',
+              allTurbinesManual: newInstAviScope === 'all_manual',
+              autoTurbinesList:
+                newInstAviScope === 'specific' ? newInstAviAutoList : '',
+              manualTurbinesList:
+                newInstAviScope === 'specific' ? newInstAviManualList : '',
+              autoTechnologist: newInstAviAutoTech || undefined,
             }
           : undefined,
       chiropteraConfig:
         effType === 'wind'
           ? {
               enabled: newInstChiroEnabled,
-              scope: newInstChiroScope,
-              turbineList:
-                newInstChiroScope === 'all' ? 'ALL' : newInstChiroList,
+              allTurbinesAuto: newInstChiroScope === 'all',
+              autoTurbinesList:
+                newInstChiroScope === 'specific' ? newInstChiroList : '',
               technologist: newInstChiroTech || undefined,
             }
           : undefined,

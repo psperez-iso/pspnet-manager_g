@@ -899,7 +899,7 @@ iRMC: 10.205.19.72</Text></Shape>
     expect(autoTurbines).toHaveLength(5);
 
     const devRepo = new DeviceRepository(db93);
-    const listedDevs = await devRepo.listFiltered({
+    const listedDevs = await devRepo.search({
       installationId: applied.installationId,
     });
     expect(listedDevs).toHaveLength(1);
