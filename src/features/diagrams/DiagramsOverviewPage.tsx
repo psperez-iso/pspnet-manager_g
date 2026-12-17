@@ -83,6 +83,7 @@ import {
   stepRedo,
   stepUndo,
   type ObstacleBox,
+  type PerimeterSide,
   type UndoRedoState,
 } from '../../domain/topology/topologyEngine';
 import {
@@ -290,6 +291,9 @@ const TopologyCanvasInner: React.FC<{
     useState<Group | null>(null);
 
   const hoverTimerRef = useRef<number | null>(null);
+  const isReconnectingEdgeRef = useRef<boolean>(false);
+  const suppressEdgeClickUntilRef = useRef<number>(0);
+  const canvasPointerDownPosRef = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
   const [hoveredDevice, setHoveredDevice] = useState<Device | null>(null);
 
   const groupDragStartRef = useRef<{
@@ -892,6 +896,12 @@ const TopologyCanvasInner: React.FC<{
   const handleSelectConnection = useCallback(
     (connId: string) => {
       if (readOnly) return;
+      if (
+        isReconnectingEdgeRef.current ||
+        Date.now() < suppressEdgeClickUntilRef.current
+      ) {
+        return;
+      }
       if (isCurrentModeLocked) {
         setFeedback(
           'Este modo de esquema está validado y bloqueado. Quita su bloqueo si deseas editar el estilo de la línea.'
@@ -1440,6 +1450,7 @@ const TopologyCanvasInner: React.FC<{
         isSwitchBus?: boolean;
         isMultiVlanSwitch?: boolean;
         singleSlotPerSide?: boolean;
+        forbiddenSides?: ReadonlySet<PerimeterSide>;
       }
     >();
     const allObstacleBoxes: ObstacleBox[] = [];
@@ -1829,6 +1840,10 @@ const TopologyCanvasInner: React.FC<{
             dev.realisticIconOverride !== 'real_lon_u60' &&
             dev.iconOverride !== 'lon_u60'
           ),
+        forbiddenSides:
+          isSimpleView && linkedChildrenInSimple > 0
+            ? (new Set(['right']) as ReadonlySet<PerimeterSide>)
+            : undefined,
       });
 
       allObstacleBoxes.push({
@@ -1963,6 +1978,76 @@ const TopologyCanvasInner: React.FC<{
     const rawSpecs: RawEdgeSpec[] = [];
     const seenRootPairsForClusters = new Set<string>();
     const usedSwitchZonesByDevPair = new Map<string, Set<string>>();
+    const usedSimpleChildHandles = new Set<string>();
+
+    const isInvalidSimpleInteriorHandle = (
+      handleId: string | undefined,
+      rootDevId: string
+    ): boolean => {
+      if (!handleId || activeViewMode !== 'simple') return false;
+      const linkedKids = (childrenByRootId.get(rootDevId) ?? []).filter((ch) =>
+        connectedChildIds.has(ch.id)
+      );
+      if (linkedKids.length === 0) return false;
+
+      // En el anfitrión (izquierda del recuadro), su lado derecho es interior
+      if (
+        handleId.startsWith('perim-in-right-') ||
+        handleId.startsWith('perim-out-right-')
+      ) {
+        return true;
+      }
+      // En cualquier equipo alojado, su lado izquierdo es siempre interior
+      if (
+        handleId.startsWith('child-in-left-') ||
+        handleId.startsWith('child-out-left-')
+      ) {
+        return true;
+      }
+      // En equipos alojados intermedios (no el último de la derecha), su lado derecho también es interior
+      const mRight = /^child-(?:in|out)-right-(.+)$/.exec(handleId);
+      if (mRight) {
+        const kidId = mRight[1];
+        const lastKidId = linkedKids[linkedKids.length - 1]?.id;
+        if (kidId !== lastKidId) return true;
+      }
+      return false;
+    };
+
+    const pickExteriorSimpleChildHandle = (
+      dir: 'in' | 'out',
+      rootDevId: string,
+      childDevId: string,
+      dxToPeer: number,
+      dyToPeer: number
+    ): string => {
+      const linkedKids = (childrenByRootId.get(rootDevId) ?? []).filter((ch) =>
+        connectedChildIds.has(ch.id)
+      );
+      const isRightmostKid =
+        linkedKids.length > 0 &&
+        linkedKids[linkedKids.length - 1]?.id === childDevId;
+
+      const primaryVert: 'top' | 'bottom' = dyToPeer < 0 ? 'top' : 'bottom';
+      const secondaryVert: 'top' | 'bottom' = dyToPeer < 0 ? 'bottom' : 'top';
+
+      const candidateSides: Array<'top' | 'bottom' | 'right'> = isRightmostKid
+        ? dxToPeer > 0 && Math.abs(dxToPeer) > Math.abs(dyToPeer) * 1.15
+          ? ['right', primaryVert, secondaryVert]
+          : dxToPeer >= 0
+            ? [primaryVert, 'right', secondaryVert]
+            : [primaryVert, secondaryVert, 'right']
+        : [primaryVert, secondaryVert];
+
+      for (const s of candidateSides) {
+        const slotKey = `${childDevId}::${s}`;
+        if (!usedSimpleChildHandles.has(slotKey)) {
+          usedSimpleChildHandles.add(slotKey);
+          return `child-${dir}-${s}-${childDevId}`;
+        }
+      }
+      return `child-${dir}-${candidateSides[0]}-${childDevId}`;
+    };
 
     for (const conn of connections) {
       if (
@@ -2026,20 +2111,47 @@ const TopologyCanvasInner: React.FC<{
 
       const isSimpleModeEdges = activeViewMode === 'simple';
 
+      const cleanSavedSrcHandle = isInvalidSimpleInteriorHandle(
+        savedEdgeLayout?.manualSourceHandle,
+        sourceRootId
+      )
+        ? undefined
+        : savedEdgeLayout?.manualSourceHandle;
+
+      const cleanSavedTgtHandle = isInvalidSimpleInteriorHandle(
+        savedEdgeLayout?.manualTargetHandle,
+        targetRootId
+      )
+        ? undefined
+        : savedEdgeLayout?.manualTargetHandle;
+
+      if (isSimpleModeEdges && cleanSavedSrcHandle?.startsWith('child-')) {
+        const m = /^child-(?:in|out)-(top|bottom|right)-(.+)$/.exec(
+          cleanSavedSrcHandle
+        );
+        if (m) usedSimpleChildHandles.add(`${m[2]}::${m[1]}`);
+      }
+      if (isSimpleModeEdges && cleanSavedTgtHandle?.startsWith('child-')) {
+        const m = /^child-(?:in|out)-(top|bottom|right)-(.+)$/.exec(
+          cleanSavedTgtHandle
+        );
+        if (m) usedSimpleChildHandles.add(`${m[2]}::${m[1]}`);
+      }
+
       let childSourceHandle: string | undefined;
       if (conn.sourceDeviceId !== sourceRootId) {
         if (isSimpleModeEdges) {
-          const dyChild = (tgtBox?.y ?? 0) - (srcBox?.y ?? 0);
-          const dxChild = (tgtBox?.x ?? 0) - (srcBox?.x ?? 0);
-          const side: 'top' | 'bottom' | 'left' | 'right' =
-            Math.abs(dyChild) >= Math.abs(dxChild) * 0.55
-              ? dyChild < 0
-                ? 'top'
-                : 'bottom'
-              : dxChild >= 0
-                ? 'right'
-                : 'left';
-          childSourceHandle = `child-out-${side}-${conn.sourceDeviceId}`;
+          if (!cleanSavedSrcHandle) {
+            const dyChild = (tgtBox?.y ?? 0) - (srcBox?.y ?? 0);
+            const dxChild = (tgtBox?.x ?? 0) - (srcBox?.x ?? 0);
+            childSourceHandle = pickExteriorSimpleChildHandle(
+              'out',
+              sourceRootId,
+              conn.sourceDeviceId,
+              dxChild,
+              dyChild
+            );
+          }
         } else {
           const peerRight = (tgtBox?.x ?? 0) > (srcBox?.x ?? 0) + 110;
           childSourceHandle = `child-out-${peerRight ? 'right' : 'left'}-${conn.sourceDeviceId}`;
@@ -2049,17 +2161,17 @@ const TopologyCanvasInner: React.FC<{
       let childTargetHandle: string | undefined;
       if (conn.targetDeviceId !== targetRootId) {
         if (isSimpleModeEdges) {
-          const dyChild = (srcBox?.y ?? 0) - (tgtBox?.y ?? 0);
-          const dxChild = (srcBox?.x ?? 0) - (tgtBox?.x ?? 0);
-          const side: 'top' | 'bottom' | 'left' | 'right' =
-            Math.abs(dyChild) >= Math.abs(dxChild) * 0.55
-              ? dyChild < 0
-                ? 'top'
-                : 'bottom'
-              : dxChild >= 0
-                ? 'right'
-                : 'left';
-          childTargetHandle = `child-in-${side}-${conn.targetDeviceId}`;
+          if (!cleanSavedTgtHandle) {
+            const dyChild = (srcBox?.y ?? 0) - (tgtBox?.y ?? 0);
+            const dxChild = (srcBox?.x ?? 0) - (tgtBox?.x ?? 0);
+            childTargetHandle = pickExteriorSimpleChildHandle(
+              'in',
+              targetRootId,
+              conn.targetDeviceId,
+              dxChild,
+              dyChild
+            );
+          }
         } else {
           const peerRight = (srcBox?.x ?? 0) > (tgtBox?.x ?? 0) + 110;
           childTargetHandle = `child-in-${peerRight ? 'right' : 'left'}-${conn.targetDeviceId}`;
@@ -2133,11 +2245,11 @@ const TopologyCanvasInner: React.FC<{
         sourceRootId,
         targetRootId,
         fixedSourceHandle:
-          savedEdgeLayout?.manualSourceHandle ??
+          cleanSavedSrcHandle ??
           childSourceHandle ??
           preferredPeerHandleForChildSrc,
         fixedTargetHandle:
-          savedEdgeLayout?.manualTargetHandle ??
+          cleanSavedTgtHandle ??
           childTargetHandle ??
           preferredPeerHandleForChildTgt,
         preferredSourceSlotRange: srcZoneMatch?.slotRange,
@@ -4026,6 +4138,30 @@ const TopologyCanvasInner: React.FC<{
       ) : (
         <div
           ref={canvasWrapperRef}
+          onPointerDownCapture={(e) => {
+            canvasPointerDownPosRef.current = {
+              x: e.clientX,
+              y: e.clientY,
+              dragged: false,
+            };
+          }}
+          onPointerMoveCapture={(e) => {
+            const start = canvasPointerDownPosRef.current;
+            if (!start || start.dragged) return;
+            if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) {
+              start.dragged = true;
+            }
+          }}
+          onPointerUpCapture={() => {
+            const start = canvasPointerDownPosRef.current;
+            canvasPointerDownPosRef.current = null;
+            if (start?.dragged) {
+              suppressEdgeClickUntilRef.current = Math.max(
+                suppressEdgeClickUntilRef.current,
+                Date.now() + 260
+              );
+            }
+          }}
           className="pspnet-diagram-canvas relative h-[68vh] min-h-[530px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 shadow-inner dark:border-[#223042] dark:bg-[#0b1118]"
         >
           <ReactFlow
@@ -4037,8 +4173,17 @@ const TopologyCanvasInner: React.FC<{
             nodesDraggable={canMoveTopology}
             nodesConnectable={canMoveTopology}
             edgesReconnectable={canMoveTopology}
+            onReconnectStart={() => {
+              isReconnectingEdgeRef.current = true;
+              suppressEdgeClickUntilRef.current = Date.now() + 700;
+            }}
             onReconnect={(oldEdge, newConn) => {
+              suppressEdgeClickUntilRef.current = Date.now() + 700;
               void handleReconnectEdge(oldEdge, newConn);
+            }}
+            onReconnectEnd={() => {
+              isReconnectingEdgeRef.current = false;
+              suppressEdgeClickUntilRef.current = Date.now() + 450;
             }}
             reconnectRadius={24}
             nodeTypes={NODE_TYPES}
@@ -4115,6 +4260,12 @@ const TopologyCanvasInner: React.FC<{
               void persistDraggedNodes(list);
             }}
             onEdgeClick={(_evt, edge) => {
+              if (
+                isReconnectingEdgeRef.current ||
+                Date.now() < suppressEdgeClickUntilRef.current
+              ) {
+                return;
+              }
               handleSelectConnection(edge.id);
             }}
             onNodeMouseEnter={(_evt, node) => {

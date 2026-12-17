@@ -185,9 +185,18 @@ const MULTI_VLAN_8_PERCENTAGES = [
   '91%',
 ];
 
+interface OuterBoxHandleOffsets {
+  top?: string;
+  bottom?: string;
+  left?: string;
+  right?: string;
+}
+
 interface PerimeterHandleColorOptions {
   networkColors?: string[];
   vlanZones?: SwitchVlanZoneVisual[];
+  omitSides?: ReadonlySet<'top' | 'bottom' | 'left' | 'right'>;
+  outerOffsets?: OuterBoxHandleOffsets;
 }
 
 function renderPerimeterHandles(
@@ -254,75 +263,95 @@ function renderPerimeterHandles(
   };
 
   const defaultColor = pickTopBottomColor(Math.floor(topBotSlots.length / 2));
+  const omit = colorOpts?.omitSides;
+  const off = colorOpts?.outerOffsets;
 
   return (
     <>
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="default-in"
-        style={{
-          left: useMultiVlan8Slots ? '20%' : '50%',
-          ...(defaultColor ? { backgroundColor: defaultColor } : {}),
-        }}
-        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} ${hasCustomNetColors ? '' : '!bg-emerald-500'}`}
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="default-out"
-        style={{
-          left: useMultiVlan8Slots ? '20%' : '50%',
-          ...(defaultColor ? { backgroundColor: defaultColor } : {}),
-        }}
-        className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} ${hasCustomNetColors ? '' : '!bg-sky-500'}`}
-      />
+      {!omit?.has('top') && (
+        <Handle
+          type="target"
+          position={Position.Top}
+          id="default-in"
+          style={{
+            left: useMultiVlan8Slots ? '20%' : '50%',
+            ...(off?.top ? { top: off.top } : {}),
+            ...(defaultColor ? { backgroundColor: defaultColor } : {}),
+          }}
+          className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} ${hasCustomNetColors ? '' : '!bg-emerald-500'}`}
+        />
+      )}
+      {!omit?.has('bottom') && (
+        <Handle
+          type="source"
+          position={Position.Bottom}
+          id="default-out"
+          style={{
+            left: useMultiVlan8Slots ? '20%' : '50%',
+            ...(off?.bottom ? { bottom: off.bottom, top: 'auto' } : {}),
+            ...(defaultColor ? { backgroundColor: defaultColor } : {}),
+          }}
+          className={`${useMultiVlan8Slots ? hiddenCls : visibilityCls} ${hasCustomNetColors ? '' : '!bg-sky-500'}`}
+        />
+      )}
 
       {topBotSlots.map((slot, idx) => {
         const pct = topBotPcts[slot];
         const slotColor = pickTopBottomColor(idx);
         return (
           <React.Fragment key={`tb-${slot}`}>
-            <Handle
-              type="target"
-              position={Position.Top}
-              id={`perim-in-top-${slot}`}
-              style={{
-                left: pct,
-                ...(slotColor ? { backgroundColor: slotColor } : {}),
-              }}
-              className={`${visibilityCls} ${slotColor ? '' : '!bg-emerald-500'}`}
-            />
-            <Handle
-              type="source"
-              position={Position.Top}
-              id={`perim-out-top-${slot}`}
-              style={{
-                left: pct,
-                ...(slotColor ? { backgroundColor: slotColor } : {}),
-              }}
-              className={`${visibilityCls} ${slotColor ? '' : '!bg-sky-500'}`}
-            />
-            <Handle
-              type="target"
-              position={Position.Bottom}
-              id={`perim-in-bottom-${slot}`}
-              style={{
-                left: pct,
-                ...(slotColor ? { backgroundColor: slotColor } : {}),
-              }}
-              className={`${visibilityCls} ${slotColor ? '' : '!bg-emerald-500'}`}
-            />
-            <Handle
-              type="source"
-              position={Position.Bottom}
-              id={`perim-out-bottom-${slot}`}
-              style={{
-                left: pct,
-                ...(slotColor ? { backgroundColor: slotColor } : {}),
-              }}
-              className={`${visibilityCls} ${slotColor ? '' : '!bg-sky-500'}`}
-            />
+            {!omit?.has('top') && (
+              <>
+                <Handle
+                  type="target"
+                  position={Position.Top}
+                  id={`perim-in-top-${slot}`}
+                  style={{
+                    left: pct,
+                    ...(off?.top ? { top: off.top } : {}),
+                    ...(slotColor ? { backgroundColor: slotColor } : {}),
+                  }}
+                  className={`${visibilityCls} ${slotColor ? '' : '!bg-emerald-500'}`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Top}
+                  id={`perim-out-top-${slot}`}
+                  style={{
+                    left: pct,
+                    ...(off?.top ? { top: off.top } : {}),
+                    ...(slotColor ? { backgroundColor: slotColor } : {}),
+                  }}
+                  className={`${visibilityCls} ${slotColor ? '' : '!bg-sky-500'}`}
+                />
+              </>
+            )}
+            {!omit?.has('bottom') && (
+              <>
+                <Handle
+                  type="target"
+                  position={Position.Bottom}
+                  id={`perim-in-bottom-${slot}`}
+                  style={{
+                    left: pct,
+                    ...(off?.bottom ? { bottom: off.bottom, top: 'auto' } : {}),
+                    ...(slotColor ? { backgroundColor: slotColor } : {}),
+                  }}
+                  className={`${visibilityCls} ${slotColor ? '' : '!bg-emerald-500'}`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Bottom}
+                  id={`perim-out-bottom-${slot}`}
+                  style={{
+                    left: pct,
+                    ...(off?.bottom ? { bottom: off.bottom, top: 'auto' } : {}),
+                    ...(slotColor ? { backgroundColor: slotColor } : {}),
+                  }}
+                  className={`${visibilityCls} ${slotColor ? '' : '!bg-sky-500'}`}
+                />
+              </>
+            )}
           </React.Fragment>
         );
       })}
@@ -333,46 +362,58 @@ function renderPerimeterHandles(
         const rightCol = pickSideColor('right', idx);
         return (
           <React.Fragment key={`lr-${slot}`}>
-            <Handle
-              type="target"
-              position={Position.Left}
-              id={`perim-in-left-${slot}`}
-              style={{
-                top: pct,
-                ...(leftCol ? { backgroundColor: leftCol } : {}),
-              }}
-              className={`${visibilityCls} ${leftCol ? '' : '!bg-emerald-500'}`}
-            />
-            <Handle
-              type="source"
-              position={Position.Left}
-              id={`perim-out-left-${slot}`}
-              style={{
-                top: pct,
-                ...(leftCol ? { backgroundColor: leftCol } : {}),
-              }}
-              className={`${visibilityCls} ${leftCol ? '' : '!bg-sky-500'}`}
-            />
-            <Handle
-              type="target"
-              position={Position.Right}
-              id={`perim-in-right-${slot}`}
-              style={{
-                top: pct,
-                ...(rightCol ? { backgroundColor: rightCol } : {}),
-              }}
-              className={`${visibilityCls} ${rightCol ? '' : '!bg-emerald-500'}`}
-            />
-            <Handle
-              type="source"
-              position={Position.Right}
-              id={`perim-out-right-${slot}`}
-              style={{
-                top: pct,
-                ...(rightCol ? { backgroundColor: rightCol } : {}),
-              }}
-              className={`${visibilityCls} ${rightCol ? '' : '!bg-sky-500'}`}
-            />
+            {!omit?.has('left') && (
+              <>
+                <Handle
+                  type="target"
+                  position={Position.Left}
+                  id={`perim-in-left-${slot}`}
+                  style={{
+                    top: pct,
+                    ...(off?.left ? { left: off.left } : {}),
+                    ...(leftCol ? { backgroundColor: leftCol } : {}),
+                  }}
+                  className={`${visibilityCls} ${leftCol ? '' : '!bg-emerald-500'}`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Left}
+                  id={`perim-out-left-${slot}`}
+                  style={{
+                    top: pct,
+                    ...(off?.left ? { left: off.left } : {}),
+                    ...(leftCol ? { backgroundColor: leftCol } : {}),
+                  }}
+                  className={`${visibilityCls} ${leftCol ? '' : '!bg-sky-500'}`}
+                />
+              </>
+            )}
+            {!omit?.has('right') && (
+              <>
+                <Handle
+                  type="target"
+                  position={Position.Right}
+                  id={`perim-in-right-${slot}`}
+                  style={{
+                    top: pct,
+                    ...(off?.right ? { right: off.right, left: 'auto' } : {}),
+                    ...(rightCol ? { backgroundColor: rightCol } : {}),
+                  }}
+                  className={`${visibilityCls} ${rightCol ? '' : '!bg-emerald-500'}`}
+                />
+                <Handle
+                  type="source"
+                  position={Position.Right}
+                  id={`perim-out-right-${slot}`}
+                  style={{
+                    top: pct,
+                    ...(off?.right ? { right: off.right, left: 'auto' } : {}),
+                    ...(rightCol ? { backgroundColor: rightCol } : {}),
+                  }}
+                  className={`${visibilityCls} ${rightCol ? '' : '!bg-sky-500'}`}
+                />
+              </>
+            )}
           </React.Fragment>
         );
       })}
@@ -381,69 +422,121 @@ function renderPerimeterHandles(
 }
 
 
-function renderSimpleFourHandles(editMode: boolean) {
+function renderSimpleFourHandles(
+  editMode: boolean,
+  omitSides?: ReadonlySet<'top' | 'bottom' | 'left' | 'right'>,
+  outerOffsets?: OuterBoxHandleOffsets
+) {
   const visibilityCls = editMode
     ? '!h-2.5 !w-2.5 !border !border-white opacity-85 hover:opacity-100 hover:scale-125 transition'
     : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
 
   return (
     <>
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="perim-in-top-3"
-        style={{ left: '50%' }}
-        className={`${visibilityCls} !bg-emerald-500`}
-      />
-      <Handle
-        type="source"
-        position={Position.Top}
-        id="perim-out-top-3"
-        style={{ left: '50%' }}
-        className={`${visibilityCls} !bg-sky-500`}
-      />
-      <Handle
-        type="target"
-        position={Position.Bottom}
-        id="perim-in-bottom-3"
-        style={{ left: '50%' }}
-        className={`${visibilityCls} !bg-emerald-500`}
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="perim-out-bottom-3"
-        style={{ left: '50%' }}
-        className={`${visibilityCls} !bg-sky-500`}
-      />
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="perim-in-left-3"
-        style={{ top: '50%' }}
-        className={`${visibilityCls} !bg-emerald-500`}
-      />
-      <Handle
-        type="source"
-        position={Position.Left}
-        id="perim-out-left-3"
-        style={{ top: '50%' }}
-        className={`${visibilityCls} !bg-sky-500`}
-      />
-      <Handle
-        type="target"
-        position={Position.Right}
-        id="perim-in-right-3"
-        style={{ top: '50%' }}
-        className={`${visibilityCls} !bg-emerald-500`}
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="perim-out-right-3"
-        style={{ top: '50%' }}
-        className={`${visibilityCls} !bg-sky-500`}
-      />
+      {!omitSides?.has('top') && (
+        <>
+          <Handle
+            type="target"
+            position={Position.Top}
+            id="perim-in-top-3"
+            style={{
+              left: '50%',
+              ...(outerOffsets?.top ? { top: outerOffsets.top } : {}),
+            }}
+            className={`${visibilityCls} !bg-emerald-500`}
+          />
+          <Handle
+            type="source"
+            position={Position.Top}
+            id="perim-out-top-3"
+            style={{
+              left: '50%',
+              ...(outerOffsets?.top ? { top: outerOffsets.top } : {}),
+            }}
+            className={`${visibilityCls} !bg-sky-500`}
+          />
+        </>
+      )}
+      {!omitSides?.has('bottom') && (
+        <>
+          <Handle
+            type="target"
+            position={Position.Bottom}
+            id="perim-in-bottom-3"
+            style={{
+              left: '50%',
+              ...(outerOffsets?.bottom
+                ? { bottom: outerOffsets.bottom, top: 'auto' }
+                : {}),
+            }}
+            className={`${visibilityCls} !bg-emerald-500`}
+          />
+          <Handle
+            type="source"
+            position={Position.Bottom}
+            id="perim-out-bottom-3"
+            style={{
+              left: '50%',
+              ...(outerOffsets?.bottom
+                ? { bottom: outerOffsets.bottom, top: 'auto' }
+                : {}),
+            }}
+            className={`${visibilityCls} !bg-sky-500`}
+          />
+        </>
+      )}
+      {!omitSides?.has('left') && (
+        <>
+          <Handle
+            type="target"
+            position={Position.Left}
+            id="perim-in-left-3"
+            style={{
+              top: '50%',
+              ...(outerOffsets?.left ? { left: outerOffsets.left } : {}),
+            }}
+            className={`${visibilityCls} !bg-emerald-500`}
+          />
+          <Handle
+            type="source"
+            position={Position.Left}
+            id="perim-out-left-3"
+            style={{
+              top: '50%',
+              ...(outerOffsets?.left ? { left: outerOffsets.left } : {}),
+            }}
+            className={`${visibilityCls} !bg-sky-500`}
+          />
+        </>
+      )}
+      {!omitSides?.has('right') && (
+        <>
+          <Handle
+            type="target"
+            position={Position.Right}
+            id="perim-in-right-3"
+            style={{
+              top: '50%',
+              ...(outerOffsets?.right
+                ? { right: outerOffsets.right, left: 'auto' }
+                : {}),
+            }}
+            className={`${visibilityCls} !bg-emerald-500`}
+          />
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="perim-out-right-3"
+            style={{
+              top: '50%',
+              ...(outerOffsets?.right
+                ? { right: outerOffsets.right, left: 'auto' }
+                : {}),
+            }}
+            className={`${visibilityCls} !bg-sky-500`}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -497,8 +590,16 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
       (ch) => ch.hasAnyConnection
     );
 
+    const hasHostedBox = linkedHostedChildren.length > 0;
+    const hostOmitSides = hasHostedBox
+      ? (new Set(['right']) as ReadonlySet<'top' | 'bottom' | 'left' | 'right'>)
+      : undefined;
+    const hostOuterOffsets: OuterBoxHandleOffsets | undefined = hasHostedBox
+      ? { top: '-8px', bottom: '-6px', left: '-10px' }
+      : undefined;
+
     const childHandleCls = d.editMode
-      ? '!h-2.5 !w-2.5 !border !border-white opacity-85 hover:opacity-100 transition'
+      ? '!h-2.5 !w-2.5 !border !border-white opacity-85 hover:opacity-100 hover:scale-125 transition'
       : '!h-1 !w-1 !opacity-0 !pointer-events-none !border-0';
 
     return (
@@ -513,13 +614,15 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           e.stopPropagation();
           if (d.editMode) d.onSelectEdit?.(d.deviceId);
         }}
-        className={`group relative flex items-start gap-2 px-1 py-0.5 transition ${
+        className={`group relative flex gap-2 px-1 py-0.5 transition ${
+          hasHostedBox ? 'items-stretch' : 'items-start'
+        } ${
           selected || d.highlighted
             ? 'rounded-xl ring-2 ring-emerald-500/80'
             : ''
         } ${
-          linkedHostedChildren.length > 0
-            ? 'rounded-2xl border border-dashed border-sky-500/45 bg-sky-500/[0.04] dark:bg-[#182230] px-2.5 pt-2 pb-1.5'
+          hasHostedBox
+            ? 'rounded-2xl border border-dashed border-sky-500/45 bg-sky-500/[0.04] px-2.5 pt-2 pb-1.5 dark:bg-[#182230]'
             : ''
         }`}
       >
@@ -533,8 +636,15 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           (d.role === 'lonwork' &&
             d.realisticIconOverride !== 'real_lon_u60' &&
             d.iconOverride !== 'lon_u60')
-            ? renderPerimeterHandles(d.editMode, false)
-            : renderSimpleFourHandles(d.editMode)}
+            ? renderPerimeterHandles(d.editMode, false, {
+                omitSides: hostOmitSides,
+                outerOffsets: hostOuterOffsets,
+              })
+            : renderSimpleFourHandles(
+                d.editMode,
+                hostOmitSides,
+                hostOuterOffsets
+              )}
 
           <RealisticDeviceIllustration
             spec={realisticSpec}
@@ -571,7 +681,8 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           )}
         </div>
 
-        {linkedHostedChildren.map((ch) => {
+        {linkedHostedChildren.map((ch, cIdx) => {
+          const isLastHostedChild = cIdx === linkedHostedChildren.length - 1;
           const childRealisticSpec = resolveRealisticIconSpec(
             ch.role,
             d.realisticRoleIcons,
@@ -582,7 +693,7 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
           const chIps = d.showDeviceIps ? ch.ipLines : [];
           return (
             <React.Fragment key={ch.deviceId}>
-              <div className="mt-6 flex flex-col items-center justify-center">
+              <div className="flex flex-col items-center justify-center self-center">
                 <div className="h-[2px] w-3.5 bg-sky-400/80" />
                 <span className="mt-0.5 rounded bg-sky-500/20 px-1 py-0.2 text-[7.5px] font-bold tracking-tight text-sky-600 uppercase dark:text-sky-300">
                   Alojado
@@ -590,62 +701,53 @@ export const DeviceTopologyNode: React.FC<NodeProps> = memo(({ data, selected })
               </div>
 
               <div className="relative flex flex-col items-center justify-center">
+                {/* Solo puntos de unión EXTERIORES al recuadro discontinuo (nunca puntos interiores entre Hyper-V e iRMC) */}
                 <Handle
                   type="target"
                   position={Position.Top}
                   id={`child-in-top-${ch.deviceId}`}
-                  style={{ left: '50%' }}
+                  style={{ left: '50%', top: '-8px' }}
                   className={`${childHandleCls} !bg-emerald-500`}
                 />
                 <Handle
                   type="source"
                   position={Position.Top}
                   id={`child-out-top-${ch.deviceId}`}
-                  style={{ left: '50%' }}
+                  style={{ left: '50%', top: '-8px' }}
                   className={`${childHandleCls} !bg-sky-500`}
                 />
                 <Handle
                   type="target"
                   position={Position.Bottom}
                   id={`child-in-bottom-${ch.deviceId}`}
-                  style={{ left: '50%' }}
+                  style={{ left: '50%', bottom: '-6px', top: 'auto' }}
                   className={`${childHandleCls} !bg-emerald-500`}
                 />
                 <Handle
                   type="source"
                   position={Position.Bottom}
                   id={`child-out-bottom-${ch.deviceId}`}
-                  style={{ left: '50%' }}
+                  style={{ left: '50%', bottom: '-6px', top: 'auto' }}
                   className={`${childHandleCls} !bg-sky-500`}
                 />
-                <Handle
-                  type="target"
-                  position={Position.Left}
-                  id={`child-in-left-${ch.deviceId}`}
-                  style={{ top: '34%' }}
-                  className={`${childHandleCls} !bg-emerald-500`}
-                />
-                <Handle
-                  type="source"
-                  position={Position.Left}
-                  id={`child-out-left-${ch.deviceId}`}
-                  style={{ top: '34%' }}
-                  className={`${childHandleCls} !bg-sky-500`}
-                />
-                <Handle
-                  type="target"
-                  position={Position.Right}
-                  id={`child-in-right-${ch.deviceId}`}
-                  style={{ top: '34%' }}
-                  className={`${childHandleCls} !bg-emerald-500`}
-                />
-                <Handle
-                  type="source"
-                  position={Position.Right}
-                  id={`child-out-right-${ch.deviceId}`}
-                  style={{ top: '34%' }}
-                  className={`${childHandleCls} !bg-sky-500`}
-                />
+                {isLastHostedChild && (
+                  <>
+                    <Handle
+                      type="target"
+                      position={Position.Right}
+                      id={`child-in-right-${ch.deviceId}`}
+                      style={{ right: '-10px', left: 'auto', top: '50%' }}
+                      className={`${childHandleCls} !bg-emerald-500`}
+                    />
+                    <Handle
+                      type="source"
+                      position={Position.Right}
+                      id={`child-out-right-${ch.deviceId}`}
+                      style={{ right: '-10px', left: 'auto', top: '50%' }}
+                      className={`${childHandleCls} !bg-sky-500`}
+                    />
+                  </>
+                )}
 
                 <RealisticDeviceIllustration
                   spec={childRealisticSpec}

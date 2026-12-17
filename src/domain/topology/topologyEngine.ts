@@ -1453,7 +1453,16 @@ export function chooseDistributedHandlesForEdges(params: {
   }>;
   nodePositions: Map<
     string,
-    { x: number; y: number; width?: number; height?: number; isSwitchBus?: boolean; isMultiVlanSwitch?: boolean; singleSlotPerSide?: boolean }
+    {
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+      isSwitchBus?: boolean;
+      isMultiVlanSwitch?: boolean;
+      singleSlotPerSide?: boolean;
+      forbiddenSides?: ReadonlySet<PerimeterSide>;
+    }
   >;
 }): Map<
   string,
@@ -1483,6 +1492,9 @@ export function chooseDistributedHandlesForEdges(params: {
   const effectiveFixedTgt = new Map<string, string>();
 
   for (const edge of edges) {
+    const srcForbidden = nodePositions.get(edge.sourceId)?.forbiddenSides;
+    const tgtForbidden = nodePositions.get(edge.targetId)?.forbiddenSides;
+
     if (
       edge.fixedSourceHandle &&
       isHandleCompatibleWithVlanSlotRange(
@@ -1492,7 +1504,10 @@ export function chooseDistributedHandlesForEdges(params: {
     ) {
       const parsed = parseHandleSideAndSlot(edge.fixedSourceHandle);
       if (parsed) {
-        if (!getUsed(edge.sourceId, parsed.side).has(parsed.slot)) {
+        if (
+          !srcForbidden?.has(parsed.side) &&
+          !getUsed(edge.sourceId, parsed.side).has(parsed.slot)
+        ) {
           markUsed(edge.sourceId, parsed.side, parsed.slot);
           effectiveFixedSrc.set(edge.id, edge.fixedSourceHandle);
         }
@@ -1510,7 +1525,10 @@ export function chooseDistributedHandlesForEdges(params: {
     ) {
       const parsed = parseHandleSideAndSlot(edge.fixedTargetHandle);
       if (parsed) {
-        if (!getUsed(edge.targetId, parsed.side).has(parsed.slot)) {
+        if (
+          !tgtForbidden?.has(parsed.side) &&
+          !getUsed(edge.targetId, parsed.side).has(parsed.slot)
+        ) {
           markUsed(edge.targetId, parsed.side, parsed.slot);
           effectiveFixedTgt.set(edge.id, edge.fixedTargetHandle);
         }
@@ -1534,6 +1552,7 @@ export function chooseDistributedHandlesForEdges(params: {
       isSw: Boolean(raw.isSwitchBus),
       isMultiVlan: Boolean(raw.isMultiVlanSwitch),
       singleSlot: Boolean(raw.singleSlotPerSide),
+      forbiddenSides: raw.forbiddenSides,
     };
   };
 
@@ -1568,7 +1587,13 @@ export function chooseDistributedHandlesForEdges(params: {
       return true;
     });
 
-    const sideOrder = [preferredSide, ...validFallbacks];
+    const allAllowedSides = (
+      ['top', 'bottom', 'left', 'right'] as PerimeterSide[]
+    ).filter((s) => !box.forbiddenSides?.has(s));
+    const sideOrder = [preferredSide, ...validFallbacks, ...allAllowedSides].filter(
+      (side, index, arr) =>
+        !box.forbiddenSides?.has(side) && arr.indexOf(side) === index
+    );
     for (const side of sideOrder) {
       const used = getUsed(nodeId, side);
       const rangeForSide =
@@ -1602,10 +1627,11 @@ export function chooseDistributedHandlesForEdges(params: {
         };
       }
     }
+    const safeSide = sideOrder[0] ?? preferredSide;
     const safeDefault = box.singleSlot ? 3 : preferredSlotRange ? preferredSlotRange[0] : 3;
     return {
-      handle: `perim-${dirPrefix}-${preferredSide}-${safeDefault}`,
-      side: preferredSide,
+      handle: `perim-${dirPrefix}-${safeSide}-${safeDefault}`,
+      side: safeSide,
       slot: safeDefault,
     };
   };

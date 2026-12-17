@@ -6,6 +6,7 @@ import { buildLocalZipArchiveBytes } from '../../src/utils/localZipArchive';
 import { parsePrefixOrMask, recoverExcelDotStrippedIpv4, sortByCorporateTechnicalIpv4Priority } from '../../src/domain/ipv4/ipv4Engine';
 import { DeviceRepository } from '../../src/storage/repositories/deviceRepository';
 import { buildSharedIpConflictGroups } from '../../src/features/diagrams/SharedIpConflictsModal';
+import { chooseDistributedHandlesForEdges, type PerimeterSide } from '../../src/domain/topology/topologyEngine';
 import { ConnectionRepository } from '../../src/storage/repositories/connectionRepository';
 import { DiagramRepository } from '../../src/storage/repositories/diagramRepository';
 import { IpAddressRepository } from '../../src/storage/repositories/ipAddressRepository';
@@ -1094,5 +1095,54 @@ iRMC: 10.205.19.72</Text></Shape>
     expect(groups).toHaveLength(1);
     expect(groups[0].ipAddress).toBe('10.205.33.33');
     expect(groups[0].occurrences).toHaveLength(2);
+  });
+
+  it('v0.9.6: en Esquemas Simples con equipos alojados (ej. iRMC en Hyper-V) omite puntos de unión interiores (forbiddenSides) usando únicamente puntos exteriores del recuadro', () => {
+    // Simular un Servidor Hyper-V en (100, 200) con iRMC alojado a su derecha (lado 'right' prohibido en Hyper-V porque es interior)
+    // conectado a un Switch situado a la derecha en (520, 205)
+    const nodePositions = new Map([
+      [
+        'hyper-v',
+        {
+          x: 100,
+          y: 200,
+          width: 184,
+          height: 104,
+          singleSlotPerSide: true,
+          forbiddenSides: new Set<PerimeterSide>(['right']),
+        },
+      ],
+      [
+        'switch-1',
+        {
+          x: 520,
+          y: 205,
+          width: 124,
+          height: 104,
+          isSwitchBus: true,
+        },
+      ],
+    ]);
+
+    const routed = chooseDistributedHandlesForEdges({
+      edges: [
+        {
+          id: 'e-host',
+          sourceId: 'hyper-v',
+          targetId: 'switch-1',
+          // Incluso si antes tenía guardado un handle manual interior 'perim-out-right-3', debe descartarlo y salir por el exterior ('top', 'bottom' o 'left')
+          fixedSourceHandle: 'perim-out-right-3',
+        },
+      ],
+      nodePositions,
+    });
+
+    const assignedSrc = routed.get('e-host')!.sourceHandle;
+    expect(assignedSrc.includes('-right-')).toBe(false);
+    expect(
+      assignedSrc.startsWith('perim-out-top-') ||
+        assignedSrc.startsWith('perim-out-bottom-') ||
+        assignedSrc.startsWith('perim-out-left-')
+    ).toBe(true);
   });
 });
